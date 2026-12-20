@@ -1,0 +1,523 @@
+package ua.ham.repeaters;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Bundle;
+import android.webkit.*;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.IntentFilter;
+import android.hardware.usb.UsbDeviceConnection;
+import android.hardware.usb.UsbManager;
+import android.os.Build;
+import com.hoho.android.usbserial.driver.*;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.file.Files;
+import java.util.List;
+
+public class MainActivity extends Activity {
+  private WebView web;
+  private WebView printView;
+  private volatile double headingDeg = -1;
+  private android.hardware.SensorEventListener sensorListener;
+  void startCompass() {
+    if (sensorListener != null) return;
+    android.hardware.SensorManager sm = (android.hardware.SensorManager) getSystemService(SENSOR_SERVICE);
+    android.hardware.Sensor rv = sm.getDefaultSensor(android.hardware.Sensor.TYPE_ROTATION_VECTOR);
+    if (rv == null) return;
+    sensorListener = new android.hardware.SensorEventListener() {
+      final float[] R = new float[9], o = new float[3];
+      @Override public void onSensorChanged(android.hardware.SensorEvent e) {
+        android.hardware.SensorManager.getRotationMatrixFromVector(R, e.values);
+        android.hardware.SensorManager.getOrientation(R, o);
+        headingDeg = (Math.toDegrees(o[0]) + 360) % 360;
+      }
+      @Override public void onAccuracyChanged(android.hardware.Sensor s, int a) {}
+    };
+    sm.registerListener(sensorListener, rv, android.hardware.SensorManager.SENSOR_DELAY_UI);
+  }
+  private android.speech.tts.TextToSpeech tts;
+  private GeolocationPermissions.Callback geoCb;
+  private String geoOrigin;
+
+  @Override protected void onCreate(Bundle b) {
+    super.onCreate(b);
+    web = new WebView(this);
+    WebSettings s = web.getSettings();
+    s.setJavaScriptEnabled(true);
+    s.setDomStorageEnabled(true);
+    s.setGeolocationEnabled(true);
+    web.addJavascriptInterface(new Bridge(), "Android");
+    web.setWebViewClient(new WebViewClient() {
+      @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+        Uri u = r.getUrl();
+        if ("tile.openstreetmap.org".equals(u.getHost())) return tile(u);
+        return null;
+      }
+      @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+        Uri u = r.getUrl();
+        if ("file".equals(u.getScheme())) return false;
+        startActivity(new Intent(Intent.ACTION_VIEW, u)); return true;
+      }
+    });
+    web.setWebChromeClient(new WebChromeClient() {
+      @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+        if (fileCb != null) fileCb.onReceiveValue(null);
+        fileCb = cb;
+        Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+        try { startActivityForResult(i, 7); } catch (Exception e) { fileCb = null; return false; }
+        return true;
+      }
+      @Override public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback cb) {
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) { cb.invoke(origin, true, false); return; }
+        geoCb = cb; geoOrigin = origin;
+        requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, 1);
+      }
+    });
+    setContentView(web);
+    web.loadUrl("file:///android_asset/index.html");
+    tts = new android.speech.tts.TextToSpeech(this, st -> { if (st == android.speech.tts.TextToSpeech.SUCCESS) tts.setLanguage(new java.util.Locale("uk", "UA")); });
+    Reminders.createChannel(this);
+  }
+
+  @Override public void onRequestPermissionsResult(int c, String[] p, int[] r) {
+    if (c == 2) return;
+    if (c == 3) { if (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) CheckIn.schedule(this); web.evaluateJavascript("checkinPerm(" + (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) + ")", null); return; }
+    if (geoCb != null) { geoCb.invoke(geoOrigin, r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED, false); geoCb = null; }
+  }
+
+  @Override public void onBackPressed() {
+    web.evaluateJavascript("goBack()", v -> { if (!"true".equals(v)) MainActivity.super.onBackPressed(); });
+  }
+
+  private static final String ACTION_USB = "ua.ham.repeaters.USB_PERMISSION";
+  private volatile boolean busy;
+
+  void updMsg(String m) {
+    runOnUiThread(() -> web.evaluateJavascript("updMsg(" + JSONObject.quote(m) + ")", null));
+  }
+
+  void msg(String m, boolean done) {
+    runOnUiThread(() -> web.evaluateJavascript("radioMsg(" + JSONObject.quote(m) + "," + done + ")", null));
+  }
+
+  void radio(String op, String json, int start, boolean narrow, int power) {
+    if (busy) { msg("Зачекайте: попередня операція ще триває", false); return; }
+    UsbManager um = (UsbManager) getSystemService(Context.USB_SERVICE);
+    List<UsbSerialDriver> ds = UsbSerialProber.getDefaultProber().findAllDrivers(um);
+    if (ds.isEmpty()) { msg("Кабель не знайдено. Підключіть кабель через OTG і ввімкніть рацію.", true); return; }
+    UsbSerialDriver drv = ds.get(0);
+    if (!um.hasPermission(drv.getDevice())) {
+      Intent pi = new Intent(ACTION_USB).setPackage(getPackageName());
+      int fl = Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0;
+      BroadcastReceiver r = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+          unregisterReceiver(this);
+          if (i.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) radio(op, json, start, narrow, power);
+          else msg("Доступ до USB не надано", true);
+        }
+      };
+      IntentFilter f = new IntentFilter(ACTION_USB);
+      if (Build.VERSION.SDK_INT >= 33) registerReceiver(r, f, Context.RECEIVER_NOT_EXPORTED); else registerReceiver(r, f);
+      um.requestPermission(drv.getDevice(), PendingIntent.getBroadcast(this, 0, pi, fl));
+      msg("Дозвольте доступ до USB-кабелю", false);
+      return;
+    }
+    busy = true;
+    new Thread(() -> {
+      UsbSerialPort port = drv.getPorts().get(0);
+      try {
+        UsbDeviceConnection conn = um.openDevice(drv.getDevice());
+        port.open(conn);
+        port.setParameters(38400, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE);
+        try { port.setDTR(true); port.setRTS(true); } catch (Exception ignored) {}
+        UvK1 r = new UvK1(port);
+        msg("З'єднання з рацією…", false);
+        String fw = r.hello();
+        msg("Прошивка: " + fw, false);
+        if (!fw.startsWith("7.03.")) throw new Exception("Прошивка " + fw + " не підтримується. Підтримується лише оригінальна прошивка UV-K1 версії 7.03.x (як у CHIRP).");
+        if (op.equals("restore")) {
+          File[] bs = getExternalFilesDir(null).listFiles((d, n) -> n.startsWith("uvk1_backup_"));
+          if (bs == null || bs.length == 0) throw new Exception("Резервних копій немає");
+          java.util.Arrays.sort(bs);
+          File src = bs[bs.length - 1];
+          if (json != null && !json.isEmpty()) {
+            src = null;
+            for (File f : bs) if (f.getName().equals(json)) src = f;
+            if (src == null) throw new Exception("Копію не знайдено: " + json);
+          }
+          bs = new File[]{src};
+          byte[] img = Files.readAllBytes(src.toPath());
+          if (img.length != UvK1.PROG_SIZE) throw new Exception("Пошкоджена резервна копія");
+          for (int a = 0; a < UvK1.PROG_SIZE; a += UvK1.BLOCK) {
+            byte[] b = new byte[UvK1.BLOCK]; System.arraycopy(img, a, b, 0, UvK1.BLOCK);
+            r.writeMem(a, b);
+            msg("Відновлення… " + (a * 100 / UvK1.PROG_SIZE) + "%", false);
+          }
+          r.reset();
+          msg("Відновлено з " + bs[bs.length - 1].getName() + ". Рація перезавантажується.", true);
+          return;
+        }
+        byte[] img = new byte[UvK1.PROG_SIZE];
+        for (int a = 0; a < UvK1.PROG_SIZE; a += UvK1.BLOCK) {
+          System.arraycopy(r.readMem(a, UvK1.BLOCK), 0, img, a, UvK1.BLOCK);
+          msg("Читання пам'яті… " + (a * 100 / UvK1.PROG_SIZE) + "%", false);
+        }
+        File bf = new File(getExternalFilesDir(null), "uvk1_backup_" + System.currentTimeMillis() + ".bin");
+        try (FileOutputStream o = new FileOutputStream(bf)) { o.write(img); }
+        if (op.equals("read")) {
+          JSONArray out = decodeChannels(img);
+          final String js = out.toString();
+          runOnUiThread(() -> web.evaluateJavascript("radioChannels(" + js + ")", null));
+          msg("Прочитано каналів: " + out.length() + ". Резервну копію збережено: " + bf.getName(), true);
+          return;
+        }
+        if (op.equals("edit")) {
+          byte[] orig = img.clone();
+          JSONArray arr = new JSONArray(json);
+          for (int i = 0; i < arr.length(); i++) {
+            JSONObject c = arr.getJSONObject(i);
+            int n = c.getInt("n") - 1;
+            if (n < 0 || n > 199) continue;
+            if (c.optBoolean("empty")) { UvK1.clearChannel(img, n); continue; }
+            UvK1.setChannel(img, n, c.optString("name"), c.getDouble("rx"), c.optDouble("off", 0), c.optString("tone", ""),
+                c.optBoolean("narrow"), c.optBoolean("am"), c.optInt("power", 2), c.optBoolean("scan1"), c.optBoolean("scan2"));
+            if (c.optBoolean("txoff")) UvK1.setTxOff(img, n);
+          }
+          int changed = writeChanged(r, img, orig);
+          r.reset();
+          msg("Готово: змінено каналів " + arr.length() + " (блоків " + changed + "). Рація перезавантажується. Резервна копія: " + bf.getName(), true);
+          return;
+        }
+        byte[] orig = img.clone();
+        JSONArray arr = new JSONArray(json);
+        for (int i = 0; i < arr.length(); i++) {
+          JSONObject c = arr.getJSONObject(i);
+          int n = start - 1 + i;
+          if (n > 199) break;
+          UvK1.setChannel(img, n, c.optString("name"), c.getDouble("rx"), c.optDouble("off", 0), c.optString("tone", ""), narrow, power, true);
+        }
+        writeChanged(r, img, orig);
+        r.reset();
+        msg("Готово: записано каналів " + Math.min(arr.length(), 201 - start) + " (з №" + start + "). Рація перезавантажується. Резервна копія: " + bf.getName(), true);
+      } catch (Exception e) {
+        msg("Помилка: " + e.getMessage(), true);
+      } finally {
+        try { port.close(); } catch (Exception ignored) {}
+        busy = false;
+      }
+    }).start();
+  }
+
+  static byte[] httpGet(String url) throws java.io.IOException {
+    java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+    c.setConnectTimeout(15000); c.setReadTimeout(30000);
+    c.setRequestProperty("User-Agent", "RepeatersUA-Android/1.8 (amateur radio repeater app)");
+    if (c.getResponseCode() != 200) throw new java.io.IOException("HTTP " + c.getResponseCode() + " " + url);
+    try (java.io.InputStream in = c.getInputStream()) {
+      java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); byte[] b = new byte[16384]; int n;
+      while ((n = in.read(b)) > 0) o.write(b, 0, n); return o.toByteArray();
+    }
+  }
+  static void sizeOf(File f, long[] t) {
+    File[] l = f.listFiles(); if (l == null) return;
+    for (File x : l) { if (x.isDirectory()) sizeOf(x, t); else { t[0]++; t[1] += x.length(); } }
+  }
+  static void delTree(File f) {
+    File[] l = f.listFiles(); if (l != null) for (File x : l) delTree(x); f.delete();
+  }
+
+  /** Тайли OSM, які ви переглядали, зберігаються й показуються без інтернету (масове завантаження заборонене правилами OSM). */
+  WebResourceResponse tile(Uri u) {
+    try {
+      java.util.List<String> p = u.getPathSegments();
+      if (p.size() != 3 || !p.get(2).endsWith(".png")) return null;
+      File f = new File(getFilesDir(), "tiles/" + p.get(0) + "/" + p.get(1) + "/" + p.get(2));
+      boolean fresh = f.exists() && System.currentTimeMillis() - f.lastModified() < 30L * 86400000L;
+      if (!fresh) {
+        try {
+          byte[] d = httpGet(u.toString());
+          f.getParentFile().mkdirs();
+          try (FileOutputStream o = new FileOutputStream(f)) { o.write(d); }
+        } catch (Exception e) { if (!f.exists()) return null; }
+      }
+      return new WebResourceResponse("image/png", null, new java.io.FileInputStream(f));
+    } catch (Exception e) { return null; }
+  }
+
+  private ValueCallback<Uri[]> fileCb;
+  @Override protected void onActivityResult(int req, int res, Intent data) {
+    if (req == 7 && fileCb != null) {
+      fileCb.onReceiveValue(res == RESULT_OK && data != null && data.getData() != null ? new Uri[]{data.getData()} : null);
+      fileCb = null;
+    } else super.onActivityResult(req, res, data);
+  }
+
+  /** Розбір каналів 1..200 з образу пам'яті UV-K1. */
+  static JSONArray decodeChannels(byte[] img) throws org.json.JSONException {
+    JSONArray out = new JSONArray();
+    for (int n = 0; n < 200; n++) {
+      int a = n * 16;
+      if ((img[a] & 0xff) == 0xff) continue;
+      long f = u32(img, a), o = u32(img, a + 4);
+      StringBuilder nm = new StringBuilder();
+      for (int i = 0; i < 10; i++) { int c = img[UvK1.NAME_BASE + n*16 + i] & 0xff; if (c == 0 || c == 0xff) break; nm.append((char) c); }
+      int shift = img[a + 11] & 3;
+      boolean txoff = shift == 2 && o == f;
+      double off = txoff ? 0 : shift == 2 ? -o / 100000.0 : shift == 1 ? o / 100000.0 : 0;
+      int tf = (img[a + 10] >> 4) & 0x0f, tc = img[a + 9] & 0xff;
+      String tone = "";
+      if (tf == 1 && tc < UvK1.TONES.length) tone = String.valueOf(UvK1.TONES[tc]);
+      else if ((tf == 2 || tf == 3) && tc < UvK1.DCS.length) tone = String.format(java.util.Locale.US, "D%03d%s", UvK1.DCS[tc], tf == 3 ? "I" : "N");
+      int attr = img[UvK1.ATTR_BASE + n] & 0xff;
+      out.put(new JSONObject().put("n", n + 1).put("rx", f / 100000.0).put("off", off).put("tone", tone).put("txoff", txoff)
+          .put("name", nm.toString().trim()).put("am", (img[a + 11] & 0x10) != 0).put("narrow", (img[a + 12] & 0x02) != 0)
+          .put("power", (img[a + 12] >> 2) & 3).put("scan1", (attr & 0x80) != 0).put("scan2", (attr & 0x40) != 0));
+    }
+    return out;
+  }
+
+  static long u32(byte[] b, int a) {
+    return (b[a] & 0xffL) | (b[a+1] & 0xffL) << 8 | (b[a+2] & 0xffL) << 16 | (b[a+3] & 0xffL) << 24;
+  }
+
+  int writeChanged(UvK1 r, byte[] img, byte[] orig) throws java.io.IOException {
+    int changed = 0;
+    for (int a = 0; a < UvK1.PROG_SIZE; a += UvK1.BLOCK) {
+      boolean diff = false;
+      for (int k = a; k < a + UvK1.BLOCK; k++) if (img[k] != orig[k]) { diff = true; break; }
+      if (!diff) continue;
+      byte[] b = new byte[UvK1.BLOCK]; System.arraycopy(img, a, b, 0, UvK1.BLOCK);
+      r.writeMem(a, b); changed++;
+      msg("Запис… блок " + changed, false);
+    }
+    return changed;
+  }
+
+  class Bridge {
+    @JavascriptInterface public void share(String name, String text) {
+      runOnUiThread(() -> {
+        Intent i = new Intent(Intent.ACTION_SEND);
+        i.setType("text/plain"); i.putExtra(Intent.EXTRA_SUBJECT, name); i.putExtra(Intent.EXTRA_TEXT, text);
+        startActivity(Intent.createChooser(i, name));
+      });
+    }
+    @JavascriptInterface public void radioRead() { radio("read", null, 0, false, 2); }
+    @JavascriptInterface public void radioWrite(String json, int start, boolean narrow, int power) { radio("write", json, start, narrow, power); }
+    /** HearHam не віддає CORS-заголовків, тому завантажуємо нативно й відбираємо лише Україну. */
+    @JavascriptInterface public void fetchHearham() {
+      new Thread(() -> {
+        try {
+          java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL("https://hearham.com/api/repeaters/v1").openConnection();
+          c.setConnectTimeout(20000); c.setReadTimeout(60000);
+          c.setRequestProperty("User-Agent", "RepeatersUA-Android");
+          if (c.getResponseCode() != 200) throw new Exception("HTTP " + c.getResponseCode());
+          StringBuilder sb = new StringBuilder(12 << 20);
+          try (java.io.Reader rd = new java.io.InputStreamReader(c.getInputStream(), "UTF-8")) {
+            char[] buf = new char[65536]; int n; while ((n = rd.read(buf)) > 0) sb.append(buf, 0, n);
+          }
+          JSONArray all = new JSONArray(sb.toString()); sb.setLength(0);
+          JSONArray ua = new JSONArray();
+          for (int i = 0; i < all.length(); i++) {
+            JSONObject r = all.getJSONObject(i);
+            String city = r.optString("city", "").toLowerCase(), cs = r.optString("callsign", "").toUpperCase();
+            double la = r.optDouble("latitude", 0), lo = r.optDouble("longitude", 0);
+            boolean pfx = cs.matches("^(U[R-Z]|E[M-O])\\d.*");
+            if (city.contains("ukrain") || (pfx && la >= 44 && la <= 52.4 && lo >= 22.1 && lo <= 40.2)) ua.put(r);
+          }
+          final String js = ua.toString();
+          runOnUiThread(() -> web.evaluateJavascript("hearhamDone(" + js + ")", null));
+        } catch (Throwable e) {
+          final String msg = JSONObject.quote(String.valueOf(e.getMessage()));
+          runOnUiThread(() -> web.evaluateJavascript("hearhamFail(" + msg + ")", null));
+        }
+      }).start();
+    }
+    @JavascriptInterface public String appVersion() {
+      try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { return "0"; }
+    }
+    /** Завантажує APK нового випуску й відкриває системне встановлення. */
+    @JavascriptInterface public void installUpdate(String url) {
+      try {
+        android.app.DownloadManager dm = (android.app.DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+        android.app.DownloadManager.Request rq = new android.app.DownloadManager.Request(Uri.parse(url))
+            .setTitle("Репітери — оновлення").setMimeType("application/vnd.android.package-archive")
+            .setDestinationInExternalFilesDir(MainActivity.this, null, "update-" + System.currentTimeMillis() + ".apk")
+            .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE);
+        final long id = dm.enqueue(rq);
+        updMsg("Завантаження оновлення…");
+        BroadcastReceiver done = new BroadcastReceiver() {
+          @Override public void onReceive(Context c, Intent i) {
+            if (i.getLongExtra(android.app.DownloadManager.EXTRA_DOWNLOAD_ID, -1) != id) return;
+            unregisterReceiver(this);
+            Uri u = dm.getUriForDownloadedFile(id);
+            if (u == null) { updMsg("Не вдалося завантажити оновлення"); return; }
+            if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+              updMsg("Дозвольте застосунку встановлювати оновлення й натисніть «Оновити» ще раз");
+              startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+              return;
+            }
+            Intent in = new Intent(Intent.ACTION_VIEW).setDataAndType(u, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(in);
+          }
+        };
+        IntentFilter f = new IntentFilter(android.app.DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(done, f, Context.RECEIVER_EXPORTED); else registerReceiver(done, f);
+      } catch (Exception e) { updMsg("Помилка оновлення: " + e.getMessage()); }
+    }
+    @JavascriptInterface public void radioEdit(String json) { radio("edit", json, 0, false, 2); }
+    @JavascriptInterface public void radioRestore() { radio("restore", null, 0, false, 2); }
+    /** Друк або збереження в PDF через системний діалог. */
+    @JavascriptInterface public void printHtml(String title, String html) {
+      runOnUiThread(() -> {
+        WebView pw = new WebView(MainActivity.this);
+        pw.setWebViewClient(new WebViewClient() {
+          @Override public void onPageFinished(WebView v, String u) {
+            android.print.PrintManager pm = (android.print.PrintManager) getSystemService(Context.PRINT_SERVICE);
+            pm.print(title, v.createPrintDocumentAdapter(title), new android.print.PrintAttributes.Builder().build());
+          }
+        });
+        pw.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
+        printView = pw;
+      });
+    }
+    /** Азимут телефона (градуси від півночі) з датчика орієнтації; -1, якщо датчика немає. */
+    @JavascriptInterface public double heading() { startCompass(); return headingDeg; }
+    @JavascriptInterface public void stopCompass() { if (sensorListener != null) { ((android.hardware.SensorManager) getSystemService(SENSOR_SERVICE)).unregisterListener(sensorListener); sensorListener = null; } }
+    /** Таймер «на зв'язку»: дані для SMS зберігаються, будильник надсилає SMS, якщо ви не відмітилися вчасно. */
+    @JavascriptInterface public String setCheckin(String json) {
+      try {
+        JSONObject j = new JSONObject(json);
+        getSharedPreferences("checkin", 0).edit().putString("cfg", json).apply();
+        if (j.optBoolean("on") && checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
+          requestPermissions(new String[]{Manifest.permission.SEND_SMS}, 3);
+          return "need-permission";
+        }
+        CheckIn.schedule(MainActivity.this);
+        return "ok";
+      } catch (Exception e) { return "error: " + e.getMessage(); }
+    }
+    @JavascriptInterface public boolean smsAllowed() { return checkSelfPermission(Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED; }
+    @JavascriptInterface public void openAppSettings() {
+      runOnUiThread(() -> startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))));
+    }
+    @JavascriptInterface public String locPermission() {
+      return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ? "granted" : "denied";
+    }
+    @JavascriptInterface public void speak(String t) { if (tts != null) tts.speak(t, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "r"); }
+    @JavascriptInterface public void vibrate(int ms) {
+      android.os.Vibrator v = (android.os.Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+      if (v != null) { if (Build.VERSION.SDK_INT >= 26) v.vibrate(android.os.VibrationEffect.createOneShot(ms, 255)); else v.vibrate(ms); }
+    }
+    @JavascriptInterface public String backupChannels(String name) {
+      try {
+        if (!name.startsWith("uvk1_backup_") || name.contains("/")) return "[]";
+        return decodeChannels(Files.readAllBytes(new File(getExternalFilesDir(null), name).toPath())).toString();
+      } catch (Exception e) { return "[]"; }
+    }
+    @JavascriptInterface public void setWidget(String title, String line1, String line2) {
+      getSharedPreferences("widget", 0).edit().putString("t", title).putString("a", line1).putString("b", line2).apply();
+      RepeaterWidget.updateAll(MainActivity.this);
+    }
+    @JavascriptInterface public void setReminders(String json) {
+      getSharedPreferences("rem", 0).edit().putString("list", json).apply();
+      if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED)
+        requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2);
+      Reminders.scheduleAll(MainActivity.this);
+    }
+    @JavascriptInterface public void radioRestoreFile(String name) { radio("restore", name, 0, false, 2); }
+    @JavascriptInterface public String listBackups() {
+      JSONArray a = new JSONArray();
+      File[] bs = getExternalFilesDir(null).listFiles((d, n) -> n.startsWith("uvk1_backup_"));
+      if (bs != null) { java.util.Arrays.sort(bs); for (File f : bs) try { a.put(new JSONObject().put("name", f.getName()).put("time", f.lastModified()).put("size", f.length())); } catch (Exception ignored) {} }
+      return a.toString();
+    }
+    @JavascriptInterface public void deleteBackup(String name) {
+      File f = new File(getExternalFilesDir(null), name);
+      if (name.startsWith("uvk1_backup_") && !name.contains("/")) f.delete();
+    }
+    /** Копіює резервну копію в «Завантаження» (Android 10+). */
+    @JavascriptInterface public String exportBackup(String name) {
+      try {
+        if (!name.startsWith("uvk1_backup_") || name.contains("/")) return "Невірна назва";
+        File f = new File(getExternalFilesDir(null), name);
+        if (Build.VERSION.SDK_INT < 29) return "Потрібен Android 10+. Файл лежить у: " + f.getAbsolutePath();
+        android.content.ContentValues v = new android.content.ContentValues();
+        v.put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name);
+        v.put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/octet-stream");
+        Uri u = getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+        try (java.io.OutputStream o = getContentResolver().openOutputStream(u)) { o.write(Files.readAllBytes(f.toPath())); }
+        return "Збережено в «Завантаження»: " + name;
+      } catch (Exception e) { return "Помилка: " + e.getMessage(); }
+    }
+    @JavascriptInterface public void torch(boolean on) {
+      try {
+        android.hardware.camera2.CameraManager cm = (android.hardware.camera2.CameraManager) getSystemService(Context.CAMERA_SERVICE);
+        for (String id : cm.getCameraIdList()) {
+          Boolean fl = cm.getCameraCharacteristics(id).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE);
+          if (fl != null && fl) { cm.setTorchMode(id, on); return; }
+        }
+      } catch (Exception ignored) {}
+    }
+    @JavascriptInterface public int battery() {
+      android.os.BatteryManager bm = (android.os.BatteryManager) getSystemService(Context.BATTERY_SERVICE);
+      return bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY);
+    }
+    @JavascriptInterface public void keepOn(boolean on) {
+      runOnUiThread(() -> { if (on) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); });
+    }
+    @JavascriptInterface public String tileCacheInfo() {
+      long[] t = {0, 0}; sizeOf(new File(getFilesDir(), "tiles"), t);
+      return t[0] + " тайлів, " + (t[1] / 1048576) + " МБ";
+    }
+    @JavascriptInterface public void clearTiles() { delTree(new File(getFilesDir(), "tiles")); }
+    /** Висоти точок (м) за відкритими тайлами рельєфу Terrarium (AWS Open Data). */
+    @JavascriptInterface public void elevations(String json) {
+      new Thread(() -> {
+        try {
+          JSONArray pts = new JSONArray(json), out = new JSONArray();
+          java.util.HashMap<String, android.graphics.Bitmap> mem = new java.util.HashMap<>();
+          int z = 12, n = 1 << z;
+          for (int i = 0; i < pts.length(); i++) {
+            JSONArray p = pts.getJSONArray(i);
+            double la = p.getDouble(0), lo = p.getDouble(1);
+            double xf = (lo + 180) / 360 * n, lr = Math.toRadians(la);
+            double yf = (1 - Math.log(Math.tan(lr) + 1 / Math.cos(lr)) / Math.PI) / 2 * n;
+            int tx = (int) xf, ty = (int) yf, px = (int) ((xf - tx) * 256), py = (int) ((yf - ty) * 256);
+            String key = z + "/" + tx + "/" + ty;
+            android.graphics.Bitmap bm = mem.get(key);
+            if (bm == null) {
+              File f = new File(getFilesDir(), "elev/" + key + ".png");
+              if (!f.exists()) {
+                f.getParentFile().mkdirs();
+                byte[] d = httpGet("https://s3.amazonaws.com/elevation-tiles-prod/terrarium/" + key + ".png");
+                try (FileOutputStream o = new FileOutputStream(f)) { o.write(d); }
+              }
+              bm = android.graphics.BitmapFactory.decodeFile(f.getAbsolutePath());
+              mem.put(key, bm);
+            }
+            int c = bm.getPixel(Math.min(255, px), Math.min(255, py));
+            double h = (((c >> 16) & 0xff) * 256 + ((c >> 8) & 0xff) + (c & 0xff) / 256.0) - 32768;
+            out.put(Math.round(h * 10) / 10.0);
+          }
+          final String js = out.toString();
+          runOnUiThread(() -> web.evaluateJavascript("elevDone(" + js + ")", null));
+        } catch (Throwable e) {
+          final String m = JSONObject.quote(String.valueOf(e.getMessage()));
+          runOnUiThread(() -> web.evaluateJavascript("elevFail(" + m + ")", null));
+        }
+      }).start();
+    }
+    @JavascriptInterface public void dial(String n) {
+      runOnUiThread(() -> startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + n))));
+    }
+  }
+}
