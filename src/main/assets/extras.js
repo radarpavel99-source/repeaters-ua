@@ -219,11 +219,9 @@ function renderSettings(m) {
   <div class="muted">Тайли карти, які ви переглядали з інтернетом, зберігаються на телефоні й показуються без мережі (до 30 днів, потім оновлюються). Щоб мати карту в поході, заздалегідь перегляньте потрібний район на кількох масштабах. Масове завантаження цілих областей заборонене правилами OpenStreetMap.</div>
   <p class="muted">У кеші: <b id="tci">${esc(ti)}</b></p>
   <p><button class="btn" id="tcl">Очистити кеш карти</button></p>
-  <h3 style="margin:8px 0 4px">Застосунок</h3>
-  <p class="muted">Версія ${window.Android && Android.appVersion ? Android.appVersion() : '—'}</p>
-  <p><button class="btn" id="chu2">Перевірити оновлення</button></p></div>`;
+  ${updBlock()}</div>`;
   $('#tcl').onclick = () => { if (window.Android && confirm('Видалити збережені тайли?')) { Android.clearTiles(); render(); } };
-  $('#chu2').onclick = () => checkUpdate(true);
+  bindUpdBlock();
 }
 
 // ---------- Позначки репітерів ----------

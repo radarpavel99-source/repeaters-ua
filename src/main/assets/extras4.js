@@ -325,3 +325,28 @@ renderMore = function (m) {
 
 // Основний скрипт index.html оголошує render/renderRadio пізніше, тому підміняємо їх після завантаження.
 window.addEventListener('DOMContentLoaded', () => { patchRadio4(); patchRender4(); render(); });
+
+// ---------- Налаштування → Оновлення ----------
+function updBlock() {
+  const cur = window.Android && Android.appVersion ? Android.appVersion() : '—', i = LS('updInfo', null), au = localStorage.autoUpd || 'day';
+  const has = i && i.url && newer(i.tag, cur), t = x => x ? new Date(+x || x).toLocaleString('uk') : 'ще не перевірялося';
+  return `<h3 style="margin:16px 0 4px">Оновлення</h3>
+  <div class="box"><b>Застосунок</b>
+   <div class="muted" style="margin:4px 0">Встановлено: <b>${esc(cur)}</b> · на GitHub: <b>${i ? esc(String(i.tag).replace(/^v/i, '')) : '—'}</b>${i && i.size ? ' (' + (i.size / 1048576).toFixed(1) + ' МБ)' : ''}</div>
+   <div class="muted">Перевірено: ${t(localStorage.updC)}</div>
+   ${has ? `<div style="color:#5FD3B4;margin:6px 0"><b>Доступна нова версія ${esc(String(i.tag).replace(/^v/i, ''))}</b></div>${i.notes ? `<div class="muted" style="white-space:pre-wrap;margin-bottom:6px">${esc(i.notes)}</div>` : ''}<button class="btn pri" id="uinst">Завантажити й встановити</button>` : i ? '<div style="margin:6px 0">У вас найновіша версія</div>' : ''}
+   <div style="display:flex;gap:8px;margin-top:8px"><button class="btn" id="chu2">Перевірити зараз</button><button class="btn" id="urel">Сторінка релізів</button></div>
+   <label style="margin-top:10px">Автоматична перевірка</label>
+   <div class="chips" style="padding:0">${[['start', 'При кожному запуску'], ['day', 'Раз на день'], ['off', 'Вимкнено']].map(([k, l]) => `<button class="chip ${au === k ? 'on' : ''}" data-au="${k}">${l}</button>`).join('')}</div>
+   <div class="muted" style="margin-top:6px">Оновлення ставиться поверх, усі ваші дані зберігаються. Android попросить дозвіл «Встановлення невідомих застосунків» — це нормально.</div></div>
+  <div class="box"><b>База репітерів</b>
+   <div class="muted" style="margin:4px 0">Оновлено: ${esc(upd)} · у базі ${all().length}</div>
+   <button class="btn" id="ubase">Оновити базу зараз</button><div class="muted" id="ubs"></div></div>`;
+}
+function bindUpdBlock() {
+  $('#chu2').onclick = async () => { $('#chu2').textContent = 'Перевіряю…'; await checkUpdate(true); render(); };
+  $('#urel').onclick = () => { const u = 'https://github.com/' + UPDATE_REPO + '/releases'; window.Android && Android.openUrl ? Android.openUrl(u) : window.open(u); };
+  const ins = $('#uinst'); if (ins) ins.onclick = () => { const i = LS('updInfo', {}); window.Android && Android.installUpdate ? (Android.installUpdate(i.url), ins.textContent = 'Завантажую…') : location.href = i.url; };
+  document.querySelectorAll('[data-au]').forEach(b => b.onclick = () => { localStorage.autoUpd = b.dataset.au; render(); });
+  $('#ubase').onclick = () => { $('#ubs').textContent = 'Оновлюю…'; updateBase(true); };
+}

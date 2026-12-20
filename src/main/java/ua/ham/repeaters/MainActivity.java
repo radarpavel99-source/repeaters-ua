@@ -405,6 +405,7 @@ public class MainActivity extends Activity {
         return "ok";
       } catch (Exception e) { return "error: " + e.getMessage(); }
     }
+    @JavascriptInterface public void openUrl(String u) { if (u.startsWith("https://")) runOnUiThread(() -> { try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(u))); } catch (Exception ignored) {} }); }
     @JavascriptInterface public boolean smsAllowed() { return checkSelfPermission(Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED; }
     @JavascriptInterface public void openAppSettings() {
       runOnUiThread(() -> startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))));

@@ -429,6 +429,7 @@ async function checkUpdate(manual){
  const cur=window.Android&&Android.appVersion?Android.appVersion():'0';
  try{const r=await fetch('https://api.github.com/repos/'+UPDATE_REPO+'/releases/latest');if(!r.ok)throw new Error('HTTP '+r.status);
   const j=await r.json();const apk=(j.assets||[]).find(a=>/\.apk$/i.test(a.name));localStorage.updC=Date.now();
+  localStorage.updInfo=JSON.stringify({tag:j.tag_name,url:apk?apk.browser_download_url:'',notes:j.body||'',at:j.published_at,size:apk?apk.size:0});if(tab==='more'&&msub==='set'&&!manual)setTimeout(render,0);
   if(apk&&newer(j.tag_name,cur)){$('#updt').textContent='Доступна версія '+j.tag_name.replace(/^v/i,'')+' (у вас '+cur+')';
    $('#updb').style.display='flex';$('#updgo').onclick=()=>{if(window.Android&&Android.installUpdate)Android.installUpdate(apk.browser_download_url);else location.href=apk.browser_download_url;};
    $('#updx').onclick=()=>$('#updb').style.display='none';}
@@ -446,7 +447,7 @@ let gpsErr='';
 if(localStorage.gps!=='0')startGps();
 updPos();render();callHeader();askCallOnce();updWidget();
 if(Date.now()-(+localStorage.updT||0)>864e5)updateBase(false);
-if(Date.now()-(+localStorage.updC||0)>6*36e5)checkUpdate(false);
+{const au=localStorage.autoUpd||'day';if(au==='start'||(au==='day'&&Date.now()-(+localStorage.updC||0)>864e5))checkUpdate(false);}
 </script>
 </body>
 </html>
