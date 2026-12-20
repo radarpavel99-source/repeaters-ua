@@ -24,4 +24,4 @@ jobs:
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           cp build/outputs/apk/release/*.apk Repeaters.apk
-          gh release create "$GITHUB_REF_NAME" Repeaters.apk --title "$GITHUB_REF_NAME" --notes "Репітери $GITHUB_REF_NAME"
+          gh release upload "$GITHUB_REF_NAME" Repeaters.apk --clobber || gh release create "$GITHUB_REF_NAME" Repeaters.apk --title "$GITHUB_REF_NAME" --notes "Репітери $GITHUB_REF_NAME"
