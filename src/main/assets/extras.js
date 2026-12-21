@@ -202,11 +202,28 @@ function pickFile(cb) {
 // ---------- Резервні копії рації ----------
 function renderBackups(m) {
   const list = window.Android && Android.listBackups ? JSON.parse(Android.listBackups()) : [];
-  m.innerHTML = moreTabs() + `<div class="note">Копія пам'яті рації створюється автоматично перед кожним читанням і записом. Відновлення повертає всі канали й налаштування з копії.</div>
+  m.innerHTML = moreTabs() + `<div class="note">Копія пам'яті рації створюється автоматично перед кожним читанням і записом. <b>«Лише канали»</b> — перенести канали з копії в будь-яку рацію K-серії, навіть з іншою прошивкою (спершу зчитайте ту рацію). <b>«Відновити все»</b> — повна копія з налаштуваннями, лише для тієї самої рації й прошивки.</div>
+  <button class="btn" id="bimp">📂 Відкрити файл копії (.bin)</button>
   <div class="box mono" id="rlog" style="font-size:13px;white-space:pre-wrap">${esc(rlog.join('\n')) || 'Журнал порожній'}</div>
   <div class="list">${list.slice().reverse().map(b => `<div class="freq" style="flex-wrap:wrap;gap:8px"><div><b>${new Date(b.time).toLocaleString('uk-UA')}</b><div class="muted mono">${esc(b.name)} · ${(b.size / 1024).toFixed(1)} КБ</div></div>
-  <div style="display:flex;gap:6px"><button class="chip on" data-bre="${esc(b.name)}">Відновити</button><button class="chip" data-bex="${esc(b.name)}">Зберегти</button><button class="chip" data-bdl="${esc(b.name)}" aria-label="Видалити">✕</button></div></div>`).join('') || '<div class="note">Копій ще немає. Зчитайте рацію у вкладці «Рація».</div>'}</div>`;
-  m.querySelectorAll('[data-bre]').forEach(b => b.onclick = () => { if (confirm('Записати в рацію копію ' + b.dataset.bre + '? Усе в рації буде замінено.')) { rlog = []; Android.radioRestoreFile(b.dataset.bre); } });
+  <div style="display:flex;gap:6px"><button class="chip on" data-bch="${esc(b.name)}">📻 Лише канали</button><button class="chip" data-bre="${esc(b.name)}">Відновити все</button><button class="chip" data-bex="${esc(b.name)}">Зберегти</button><button class="chip" data-bdl="${esc(b.name)}" aria-label="Видалити">✕</button></div></div>`).join('') || '<div class="note">Копій ще немає. Зчитайте рацію у вкладці «Рація».</div>'}</div>`;
+  m.querySelectorAll('[data-bre]').forEach(b => b.onclick = () => { if (confirm('Записати в рацію ВСЮ копію ' + b.dataset.bre + '?\n\nУсе в рації (канали й налаштування) буде замінено. Робіть це лише для тієї самої рації з тією самою прошивкою. Для іншої рації натисніть «Лише канали».')) { rlog = []; Android.radioRestoreFile(b.dataset.bre); } });
+  m.querySelectorAll('[data-bch]').forEach(b => b.onclick = () => {
+    if (!rch) return alert('Спершу підключіть рацію, в яку переносите канали, і натисніть «Зчитати з рації» на вкладці «Рація». Потім поверніться сюди.');
+    let L; try { L = JSON.parse(Android.backupChannels(b.dataset.bch)); } catch (e) { return alert('Не вдалося прочитати копію'); }
+    const by = {}; L.forEach(c => by[c.n] = c); let k = 0;
+    for (let n = 1; n <= 200; n++) { const c = by[n] || null, cur = chan(n);
+      if (JSON.stringify(c && {...c, n: 0}) !== JSON.stringify(cur && {...cur, n: 0})) { if (c) { const x = {...c}; delete x.n; rchg[n] = x; } else rchg[n] = {empty: true}; k++; } }
+    saveR();
+    if (!k) return alert('Канали в копії такі самі, як у рації.');
+    if (confirm(`У редактор перенесено ${k} змін каналів. Налаштування рації не змінюються. Перейти на вкладку «Рація», щоб переглянути й «Записати зміни»?`)) { tab = 'radio'; rmode = 'edit'; detail = null; render(); }
+  });
+  if ($('#bimp')) $('#bimp').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.bin,*/*';
+    i.onchange = () => { const f = i.files[0]; if (!f) return; const r = new FileReader();
+      r.onload = () => { const u = new Uint8Array(r.result); let s = ''; for (let j = 0; j < u.length; j += 8192) s += String.fromCharCode.apply(null, u.subarray(j, j + 8192));
+        const e = Android.importBackup(f.name, btoa(s)); if (e) alert(e); else render(); };
+      r.readAsArrayBuffer(f); };
+    i.click(); };
   m.querySelectorAll('[data-bex]').forEach(b => b.onclick = () => alert(Android.exportBackup(b.dataset.bex)));
   m.querySelectorAll('[data-bdl]').forEach(b => b.onclick = () => { if (confirm('Видалити копію?')) { Android.deleteBackup(b.dataset.bdl); render(); } });
 }

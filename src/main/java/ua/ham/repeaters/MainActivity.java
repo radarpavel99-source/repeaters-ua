@@ -174,7 +174,7 @@ public class MainActivity extends Activity {
         }
         if (fw == null) throw firstErr;
         msg("Прошивка: " + fw, false);
-        boolean known = fw.matches("^v?(7\\.0[0-9]|[2-5]\\.0[0-9])\\..*");
+        boolean known = fw.matches("^v?(7\\.0[0-9]|[2-5]\\.0[0-9])\\..*") || fw.toLowerCase().contains("autumn");
         if (!known && !op.equals("read")) throw new Exception("Прошивка " + fw + " невідома, тому запис вимкнено, щоб не зіпсувати рацію. Зчитування працює. Надішліть розробнику назву прошивки.");
         if (op.equals("restore")) {
           File[] bs = getExternalFilesDir(null).listFiles((d, n) -> n.startsWith("uvk1_backup_"));
@@ -548,6 +548,15 @@ public class MainActivity extends Activity {
       Reminders.scheduleAll(MainActivity.this);
     }
     @JavascriptInterface public void radioRestoreFile(String name) { radio("restore", name, 0, false, 2); }
+    @JavascriptInterface public String importBackup(String name, String b64) {
+      try {
+        byte[] d = android.util.Base64.decode(b64, 0);
+        if (d.length < UvK1.PROG_SIZE) return "Файл замалий: це не копія пам'яті UV-K1/K5";
+        String n = "uvk1_backup_" + System.currentTimeMillis() + "_" + name.replaceAll("[^A-Za-z0-9._-]", "_").replaceAll("\\.bin$", "") + ".bin";
+        Files.write(new File(getExternalFilesDir(null), n).toPath(), java.util.Arrays.copyOf(d, UvK1.PROG_SIZE));
+        return "";
+      } catch (Exception e) { return "Помилка: " + e.getMessage(); }
+    }
     @JavascriptInterface public String listBackups() {
       JSONArray a = new JSONArray();
       File[] bs = getExternalFilesDir(null).listFiles((d, n) -> n.startsWith("uvk1_backup_"));
