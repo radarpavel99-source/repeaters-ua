@@ -123,7 +123,7 @@ public class Flasher {
       m[8] = (byte) idx; m[9] = (byte) (idx >> 8); m[10] = (byte) pages; m[11] = (byte) (pages >> 8);
       System.arraycopy(fw, idx * 256, m, 16, Math.min(256, fw.length - idx * 256));
       send(m);
-      boolean ok = false, err = false; long end = System.currentTimeMillis() + (k10 ? 2000 : 3000);
+      boolean ok = false, err = false; long end = System.currentTimeMillis() + (retry == 0 ? 4000 : 8000);
       while (!ok && !err && System.currentTimeMillis() < end) {
         fill(30); byte[] r;
         while ((r = recv()) != null) {
@@ -134,7 +134,8 @@ public class Flasher {
         }
       }
       if (ok) { idx++; retry = 0; if (idx % 8 == 0 || idx == pages) pr.on("Прошивка… " + (idx * 100 / pages) + "% (" + idx + "/" + pages + ")"); }
-      else if (++retry > (k10 ? 4 : 3)) throw new IOException("Збій на сторінці " + idx + ". Не вимикайте рацію: її можна знову ввести в режим прошивки і повторити.");
+      else if (++retry <= 12) { pr.on("Сторінка " + idx + ": " + (err ? "рація просить повторити" : "немає підтвердження") + " — повтор " + retry + "/12"); if (!err) { long q = System.currentTimeMillis() + 400; while (System.currentTimeMillis() < q) { fill(50); while (recv() != null) {} } } }
+      else throw new IOException("Збій на сторінці " + idx + ". Не вимикайте рацію: її можна знову ввести в режим прошивки і повторити.");
     }
   }
 }
