@@ -121,7 +121,23 @@ public class MainActivity extends Activity {
     if (busy) { msg("Зачекайте: попередня операція ще триває", false); return; }
     UsbManager um = (UsbManager) getSystemService(Context.USB_SERVICE);
     List<UsbSerialDriver> ds = UsbSerialProber.getDefaultProber().findAllDrivers(um);
-    if (ds.isEmpty()) { msg("Кабель не знайдено. Підключіть кабель через OTG і ввімкніть рацію.", true); return; }
+    if (ds.isEmpty()) {
+      // Нові рації (UV-K1, UV-K5 V3/(8), K10) через USB-C можуть мати невідомий ідентифікатор: пробуємо як CDC-порт
+      ds = new java.util.ArrayList<>();
+      StringBuilder seen = new StringBuilder();
+      for (android.hardware.usb.UsbDevice d : um.getDeviceList().values()) {
+        seen.append(String.format(" %04X:%04X", d.getVendorId(), d.getProductId()));
+        boolean cdc = false;
+        for (int i = 0; i < d.getInterfaceCount(); i++) { int c = d.getInterface(i).getInterfaceClass(); if (c == 2 || c == 10) cdc = true; }
+        if (cdc) ds.add(new com.hoho.android.usbserial.driver.CdcAcmSerialDriver(d));
+        else if (d.getVendorId() == 0x1A86) ds.add(new com.hoho.android.usbserial.driver.Ch34xSerialDriver(d));
+      }
+      if (ds.isEmpty()) {
+        msg(seen.length() == 0 ? "USB-пристрій не знайдено. Перевірте: OTG-перехідник, кабель саме для передачі даних (не лише зарядний), у налаштуваннях телефона увімкнено OTG, рація ввімкнена."
+            : "Підключено невідомий USB-пристрій:" + seen + ". Надішліть ці цифри розробнику — додам підтримку.", true);
+        return;
+      }
+    }
     UsbSerialDriver drv = ds.get(0);
     if (!um.hasPermission(drv.getDevice())) {
       Intent pi = new Intent(ACTION_USB).setPackage(getPackageName());
@@ -151,7 +167,8 @@ public class MainActivity extends Activity {
         msg("З'єднання з рацією…", false);
         String fw = r.hello();
         msg("Прошивка: " + fw, false);
-        if (!fw.startsWith("7.03.")) throw new Exception("Прошивка " + fw + " не підтримується. Підтримується лише оригінальна прошивка UV-K1 версії 7.03.x (як у CHIRP).");
+        boolean known = fw.matches("^v?(7\\.0[0-9]|[2-5]\\.0[0-9])\\..*");
+        if (!known && !op.equals("read")) throw new Exception("Прошивка " + fw + " невідома, тому запис вимкнено, щоб не зіпсувати рацію. Зчитування працює. Надішліть розробнику назву прошивки.");
         if (op.equals("restore")) {
           File[] bs = getExternalFilesDir(null).listFiles((d, n) -> n.startsWith("uvk1_backup_"));
           if (bs == null || bs.length == 0) throw new Exception("Резервних копій немає");

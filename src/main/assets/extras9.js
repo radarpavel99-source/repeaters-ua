@@ -338,7 +338,8 @@ function renderSstv(m) {
 (function () {
   const g = MENU.find(x => x[0] === 'Ефір'); if (g) g[1].push(['sstv', '🖼', 'SSTV-картинки'], ['aprs', '📍', 'APRS-приймач']);
   if (typeof DESC === 'object') { DESC.sstv = 'прийом картинок, МКС'; DESC.aprs = 'пакети й станції на карті'; }
-  if (typeof CHANGES === 'object') CHANGES['3.2'] = ['Меню → SSTV-картинки: прийом SSTV з мікрофона або аудіофайлу (Robot, Martin, Scottie, PD — як з МКС)',
+  if (typeof CHANGES === 'object') CHANGES['3.3'] = ['Рація: підтримка UV-K5(8) і UV-K10 Pro, підключення напряму через USB-C', 'Якщо рацію не видно — застосунок підкаже причину й покаже код пристрою'];
+  CHANGES['3.2'] = ['Меню → SSTV-картинки: прийом SSTV з мікрофона або аудіофайлу (Robot, Martin, Scottie, PD — як з МКС)',
     'Меню → APRS-приймач: декодер AFSK 1200, станції з координатами — на карті'];
 })();
 window.addEventListener('DOMContentLoaded', () => {

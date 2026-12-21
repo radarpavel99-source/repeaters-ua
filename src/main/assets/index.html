@@ -372,7 +372,7 @@ rch=JSON.parse(localStorage.rch||'null');let rchg=JSON.parse(localStorage.rchg||
 function saveR(){localStorage.rch=JSON.stringify(rch);localStorage.rchg=JSON.stringify(rchg);}
 const rtabs=()=>txButton()+`<div class="chips">${[['edit','Редактор каналів'],['auto','Автозапис репітерів']].map(([k,l])=>`<button class="chip ${rmode===k?'on':''}" data-rm="${k}">${l}</button>`).join('')}</div>`;
 function chan(n){if(rchg[n])return rchg[n].empty?null:rchg[n];return (rch||[]).find(c=>c.n===n)||null;}
-function renderRadio(m){$('#title').textContent='Рація Quansheng UV-K1';
+function renderRadio(m){$('#title').textContent='Рація Quansheng K1 · K5(8) · K10';
  if(redit!==null)return renderChEdit(m);
  if(rmode==='auto'){renderAuto(m);}else{
  const nch=Object.keys(rchg).length,list=[];for(let n=1;n<=200;n++){const c=chan(n);if(c||rchg[n])list.push({n,c});}
