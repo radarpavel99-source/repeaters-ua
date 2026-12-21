@@ -301,7 +301,7 @@ public class MainActivity extends Activity {
         }
         if (fw == null) throw firstErr;
         msg("Прошивка: " + fw, false);
-        boolean known = fw.matches("^v?(7\\.0[0-9]|[2-5]\\.0[0-9])\\..*") || fw.toLowerCase().matches(".*(autumn|f4hwn|egzumer|fusion).*");
+        boolean known = fw.matches("^v?(7\\.0[0-9]|[2-5]\\.0[0-9])\\..*") || fw.toLowerCase().matches(".*(autumn|f4hwn|egzumer|fusion|karina|карин).*");
         if (!known && !op.equals("read") && !op.equals("setread") && !op.equals("rssi")) throw new Exception("Прошивка " + fw + " невідома, тому запис вимкнено, щоб не зіпсувати рацію. Зчитування працює. Надішліть розробнику назву прошивки.");
         if (op.equals("restore")) {
           File[] bs = getExternalFilesDir(null).listFiles((d, n) -> n.startsWith("uvk1_backup_"));
