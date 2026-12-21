@@ -274,8 +274,16 @@ public class MainActivity extends Activity {
         }
         if (op.equals("rssi")) {
           rssiOn = true; msg("Вимірюю рівень сигналу…", false);
+          int fl = 0, okN = 0;
           while (rssiOn) {
-            int[] v = r.rssi();
+            int[] v;
+            try { v = r.rssi(); fl = 0; okN++; }
+            catch (Exception e) {
+              if (++fl < 4) { try { Thread.sleep(300); } catch (InterruptedException ignored) {} continue; }
+              rssiOn = false;
+              msg(okN == 0 ? "Ваша прошивка (" + fw + ") не віддає рівень сигналу через кабель. Також рація не відповідає, коли на ній відкритий спектр, меню чи йде сканування — вийдіть у звичайний екран і спробуйте ще раз." : "Рація перестала відповідати (відкрито меню/спектр?). Вимірювання зупинено.", true);
+              return;
+            }
             final String js = "rssiData(" + v[0] + "," + v[1] + "," + v[2] + ")";
             runOnUiThread(() -> web.evaluateJavascript(js, null));
             try { Thread.sleep(150); } catch (InterruptedException ignored) {}
