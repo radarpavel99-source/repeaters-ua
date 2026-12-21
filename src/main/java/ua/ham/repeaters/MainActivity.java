@@ -312,6 +312,27 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void radioRead() { radio("read", null, 0, false, 2); }
     @JavascriptInterface public void radioWrite(String json, int start, boolean narrow, int power) { radio("write", json, start, narrow, power); }
     /** HearHam не віддає CORS-заголовків, тому завантажуємо нативно й відбираємо лише Україну. */
+    /** Завантажити текст за https-адресою (без обмежень CORS). Результат: fetchDone(id, text) або fetchFail(id, error). */
+    @JavascriptInterface public void fetchUrl(String id, String url) {
+      if (!url.startsWith("https://")) return;
+      new Thread(() -> {
+        try {
+          java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+          c.setConnectTimeout(20000); c.setReadTimeout(60000);
+          c.setRequestProperty("User-Agent", "RepeatersUA-Android");
+          if (c.getResponseCode() != 200) throw new Exception("HTTP " + c.getResponseCode());
+          StringBuilder sb = new StringBuilder();
+          try (java.io.Reader rd = new java.io.InputStreamReader(c.getInputStream(), "UTF-8")) {
+            char[] buf = new char[16384]; int n; while ((n = rd.read(buf)) > 0 && sb.length() < (4 << 20)) sb.append(buf, 0, n);
+          }
+          String js = "fetchDone(" + JSONObject.quote(id) + "," + JSONObject.quote(sb.toString()) + ")";
+          runOnUiThread(() -> web.evaluateJavascript(js, null));
+        } catch (Exception e) {
+          String js = "fetchFail(" + JSONObject.quote(id) + "," + JSONObject.quote(String.valueOf(e.getMessage())) + ")";
+          runOnUiThread(() -> web.evaluateJavascript(js, null));
+        }
+      }).start();
+    }
     @JavascriptInterface public void fetchHearham() {
       new Thread(() -> {
         try {
