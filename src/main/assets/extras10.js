@@ -479,3 +479,34 @@ if (typeof CHANGES === 'object' && CHANGES['4.9']) CHANGES['4.9'].push('Спек
   window.__scrOcr = () => ocr();
   if (typeof CHANGES === 'object') CHANGES['5.0'] = ['Рація → Екран рації наживо (F4HWN): що сканує рація видно на телефоні; частоти, де сканування зупинилося, зберігаються в список — у канали або CSV', 'Автовизначення прошивки: якщо екран не транслюється (стокова, Каріна…), показується рівень сигналу']; if (typeof CHANGES === 'object') CHANGES['5.2'] = ['Великий спектр на телефоні: увімкніть спектр на рації з F4HWN — у «Екран рації наживо» він показується на весь екран з підписами частот, піки й частоту під пальцем можна додати в канали']; if (typeof CHANGES === 'object') CHANGES['5.1'] = ['Рівень сигналу: замість «тайм-аут» — зрозуміле пояснення, якщо прошивка його не підтримує'];
 })();
+// ── Завантаження F4HWN Fusion (з трансляцією екрана) для UV-K1 / UV-K5 V3
+(function () {
+  const REPO = 'armel/uv-k1-k5v3-firmware-custom';
+  async function getFusion(btn) {
+    const info = document.getElementById('fwi');
+    try {
+      btn.disabled = true; info.textContent = 'Шукаю найновішу F4HWN Fusion…';
+      const l = await (await fetch('https://api.github.com/repos/' + REPO + '/contents/archive')).json();
+      if (!Array.isArray(l)) throw new Error('GitHub не відповів (спробуйте пізніше)');
+      const v = n => (n.match(/^f4hwn\.fusion\.v(\d+)\.(\d+)\.(\d+)\.bin$/) || []).slice(1).map(Number);
+      const c = l.filter(x => v(x.name).length).sort((a, b) => { const p = v(a.name), q = v(b.name); return q[0] - p[0] || q[1] - p[1] || q[2] - p[2]; })[0];
+      if (!c) throw new Error('Файл прошивки не знайдено');
+      info.textContent = 'Завантажую ' + c.name + '…';
+      const u = new Uint8Array(await (await fetch(c.download_url)).arrayBuffer());
+      const e = fwCheck(u); if (e) throw new Error(e);
+      window._fw = {name: c.name + ' (UV-K1 / K5 V3, з екраном)', b: u}; render();
+    } catch (er) { info.textContent = 'Не вдалося: ' + er.message; btn.disabled = false; }
+  }
+  window.addEventListener('DOMContentLoaded', () => {
+    const _rf = renderFw;
+    renderFw = function (m) {
+      _rf(m);
+      const f = document.getElementById('fwf'); if (!f) return;
+      const d = document.createElement('div'); d.className = 'box';
+      d.innerHTML = '<b>📺 F4HWN Fusion для UV-K1 / UV-K5 V3</b><div class="muted" style="margin:4px 0">Найновіша версія з GitHub автора (armel). Уміє транслювати екран і спектр у застосунок («Екран рації наживо»). Лише для K1 і K5 V3 — на старий UV-K5 не шити!</div><button class="btn" id="fwfu">⬇ Завантажити F4HWN Fusion</button>';
+      f.parentNode.insertBefore(d, f);
+      document.getElementById('fwfu').onclick = e => getFusion(e.target);
+    };
+  });
+  if (typeof CHANGES === 'object') CHANGES['5.3'] = ['Прошивка рації: кнопка «⬇ Завантажити F4HWN Fusion» для UV-K1 / K5 V3 — з трансляцією екрана й спектра'];
+})();
