@@ -381,6 +381,20 @@ window.addEventListener('DOMContentLoaded', () => {
 });
 
 // ---------- Прошивка рації з файлу .bin ----------
+// Офіційний _publish.bin для UV-K10: CRC-16/XMODEM в кінці, XOR 128-байтовим ключем, 16 байт версії на 0x2000 (за f0c/uv-k10-pro-flasher).
+const K10KEY = '4722c0525d574894b16060db6fe34c7cd84ad68b30ec25e04cd9007fbfe35405e93a976bb06e0cfbb11ae2c9c15647e9baf142b6675f0f96f7c93c841b26e14e3b6f66e6a06ab0bfc6a5703aba189e271a535b71b1941e18f2d6810222fd5a2891dbba5d64c6fe86839c501c730311d6af30f42c77b27dbb3f29285722d6928b'.match(/../g).map(h => parseInt(h, 16));
+function k10Unpack(u) {
+  if (u.length <= 0x2012 || u.length > 140 * 1024) return null;
+  const n = u.length - 2; let c = 0;
+  for (let i = 0; i < n; i++) { c ^= u[i] << 8; for (let k = 0; k < 8; k++) c = (c & 0x8000) ? ((c << 1) ^ 0x1021) & 0xffff : (c << 1) & 0xffff; }
+  if (c !== (u[n] | u[n + 1] << 8)) return null;
+  const d = new Uint8Array(n); for (let i = 0; i < n; i++) d[i] = u[i] ^ K10KEY[i & 127];
+  let ver = ''; for (let i = 0x2000; i < 0x2010 && d[i]; i++) ver += String.fromCharCode(d[i]);
+  const img = new Uint8Array(n - 16); img.set(d.subarray(0, 0x2000), 0); img.set(d.subarray(0x2010), 0x2000);
+  const w = o => (img[o] | img[o + 1] << 8 | img[o + 2] << 16 | img[o + 3] << 24) >>> 0;
+  if ((w(0) >>> 24) !== 0x20 || w(4) < 0x08002000 || w(4) >= 0x08020000) return null;
+  return {img, ver};
+}
 function fwCheck(u) {
   // Незашифрована прошивка Cortex-M починається з таблиці векторів: стек 0x20xxxxxx, адреса старту — непарна, у флеші.
   const w = o => (u[o] | u[o + 1] << 8 | u[o + 2] << 16 | u[o + 3] << 24) >>> 0;
@@ -393,14 +407,16 @@ function fwCheck(u) {
 }
 function renderFw(m) {
   m.innerHTML = moreTabs() + `<div class="form"><div class="note" style="border-left:3px solid #F25F5C"><b>Увага: прошивка замінює програму рації.</b> Неправильний файл або обрив кабелю під час запису можуть залишити рацію без прошивки. Відновити її тоді можна повторною прошивкою (завантажувач не перезаписується). Налаштування й канали зазвичай зберігаються, але зробіть копію: «Рація» → «Зчитати з рації».</div>
-  <div class="box"><b>Підтримується</b><div class="muted" style="margin-top:4px">• UV-K1, UV-K5 V3 — завантажувач 7.x, файл до 120 КБ<br>• UV-K5, UV-K5(8), UV-K6 — завантажувач 2.x–5.x, файл до 60 КБ<br>• UV-K10 / K10 Pro — «сирий» .bin для K10 (напр. f4hwn.k10.bin з f0c/uv-k10-pro-firmware-custom), до 120 КБ; підключення USB-C. Калібрування не зачіпається, але спершу збережіть його<br>• Невідомі завантажувачі — застосунок зупиниться, нічого не записавши</div></div>
+  <div class="box"><b>Підтримується</b><div class="muted" style="margin-top:4px">• UV-K1, UV-K5 V3 — завантажувач 7.x, файл до 120 КБ<br>• UV-K5, UV-K5(8), UV-K6 — завантажувач 2.x–5.x, файл до 60 КБ<br>• UV-K10 / K10 Pro — «сирий» .bin для K10 (напр. f4hwn.k10.bin) або офіційний <b>_publish.bin</b> — розпакується автоматично, до 120 КБ; підключення USB-C. Калібрування не зачіпається, але спершу збережіть його<br>• Невідомі завантажувачі — застосунок зупиниться, нічого не записавши</div></div>
   <div class="box"><b>Як прошити</b><div class="muted" style="margin-top:4px">1. Виберіть файл .bin саме для вашої моделі.<br>2. Вимкніть рацію, підключіть кабель.<br>3. Затисніть <b>PTT</b> і ввімкніть рацію — екран темний, світиться ліхтарик (режим прошивки). Відпустіть PTT.<br>4. Натисніть «Прошити». Не від'єднуйте кабель до слова «Готово».</div></div>
   <button class="btn" id="fwf">📂 Вибрати файл .bin</button><div id="fwi" class="muted" style="margin:6px 0">${window._fw ? `Файл: <b>${esc(_fw.name)}</b>, ${(_fw.b.length / 1024).toFixed(1)} КБ` : 'Файл не вибрано'}</div>
   <button class="btn pri" id="fwgo" ${window._fw ? '' : 'disabled'}>⚡ Прошити</button>
   <div class="box mono" id="rlog" style="font-size:13px;white-space:pre-wrap">${esc(rlog.join('\n')) || 'Журнал порожній'}</div></div>`;
   $('#fwf').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.bin,application/octet-stream,*/*';
     i.onchange = () => { const f = i.files[0]; if (!f) return; const r = new FileReader();
-      r.onload = () => { const u = new Uint8Array(r.result), e = fwCheck(u); if (e) { window._fw = null; render(); return alert(e); } window._fw = {name: f.name, b: u}; render(); };
+      r.onload = () => { let u = new Uint8Array(r.result), nm = f.name; const pk = fwCheck(u) ? k10Unpack(u) : null;
+        if (pk) { u = pk.img; nm = f.name + ' → розпаковано (K10 ' + (pk.ver || '?') + ')'; }
+        const e = fwCheck(u); if (e) { window._fw = null; render(); return alert(e); } window._fw = {name: nm, b: u}; render(); };
       r.readAsArrayBuffer(f); };
     i.click(); };
   $('#fwgo').onclick = () => {
@@ -459,5 +475,5 @@ window.addEventListener('DOMContentLoaded', () => {
       return res;
     };
   });
-  if (typeof CHANGES === 'object') (CHANGES['4.1'] = []).push('SOS: аварійні частоти з підписами (CALL 2M, PMR8 SOS, MAR CH16…) — експорт CSV і «Записати в рацію», як репітери; неаматорські лише на прийом');
+  if (typeof CHANGES === 'object') (CHANGES['4.2'] = ['UV-K10: прийом офіційних _publish.bin (розпаковуються автоматично)']).push('SOS: аварійні частоти з підписами (CALL 2M, PMR8 SOS, MAR CH16…) — експорт CSV і «Записати в рацію», як репітери; неаматорські лише на прийом');
 })();
