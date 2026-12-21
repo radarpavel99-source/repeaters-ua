@@ -76,7 +76,7 @@ public class UvK1 {
   final StringBuilder junk = new StringBuilder(); int junkN = 0;
   private byte[] receive() throws IOException {
     // шукаємо початок пакета AB CD, пропускаючи сміття/відлуння
-    long end = System.currentTimeMillis() + 1500; int prev = -1;
+    long end = System.currentTimeMillis() + rto; int prev = -1;
     while (true) {
       if (System.currentTimeMillis() > end) throw new IOException("Рація не відповідає (тайм-аут)");
       int c = readByte(end); if (c < 0) continue;
@@ -147,6 +147,23 @@ public class UvK1 {
     byte[] r = receive();
     if (r.length < 8 || (r[0] & 0xff) != 0x28 || (r[1] & 0xff) != 0x05) throw new IOException("Рація не повідомляє рівень сигналу");
     return new int[]{((r[4] & 0xff) | (r[5] & 0xff) << 8) & 0x1ff, r[6] & 0x7f, r[7] & 0xff};
+  }
+  int rto = 1500;
+  /** Довільна команда (заголовок ID/розмір LE + дані); чекає відповідь з ID+1. */
+  public byte[] cmd(int id, byte[] data, int timeoutMs) throws IOException {
+    byte[] c = new byte[4 + data.length];
+    c[0] = (byte) id; c[1] = (byte) (id >> 8); c[2] = (byte) data.length; c[3] = (byte) (data.length >> 8);
+    System.arraycopy(data, 0, c, 4, data.length);
+    drain(); send(c);
+    rto = timeoutMs;
+    try {
+      long end = System.currentTimeMillis() + timeoutMs;
+      while (true) {
+        byte[] r = receive();
+        if (r.length >= 4 && ((r[0] & 0xff) | (r[1] & 0xff) << 8) == id + 1) return r;
+        if (System.currentTimeMillis() > end) throw new IOException("Немає відповіді на команду 0x" + Integer.toHexString(id));
+      }
+    } finally { rto = 1500; }
   }
   public void reset() throws IOException { send(new byte[]{(byte) 0xdd, 0x05, 0x00, 0x00}); }
 

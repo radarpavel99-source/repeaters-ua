@@ -211,6 +211,33 @@ public class MainActivity extends Activity {
           msg("Трансляцію зупинено.", true);
           return;
         }
+        if (op.equals("assets") || op.equals("slot") || op.equals("slots")) {
+          UvK1 ur = new UvK1(port); String v = null;
+          for (int t = 0; t < 3 && v == null; t++) try { v = ur.hello(); } catch (Exception e) { if (t == 2) throw e; }
+          msg("Рація: " + v, false);
+          if (op.equals("slots")) {
+            JSONArray a = new JSONArray();
+            for (int sl = 1; sl <= 4; sl++) {
+              byte[] r = ur.cmd(0x0720, new byte[]{(byte) sl}, 2000);
+              JSONObject o = new JSONObject().put("slot", sl).put("status", r.length > 5 ? r[5] & 0xff : 99);
+              if (r.length >= 6 + 64 && (r[5] & 0xff) == 0) { o.put("name", Fwpkg.cstr(r, 6 + 16, 16)).put("ver", Fwpkg.cstr(r, 6 + 32, 16)).put("size", Fwpkg.u32(r, 6 + 8)); }
+              a.put(o);
+            }
+            final String js = "slotList(" + JSONObject.quote(a.toString()) + ")";
+            runOnUiThread(() -> web.evaluateJavascript(js, null));
+            msg("Слоти прочитано.", true); return;
+          }
+          JSONObject jo = new JSONObject(json);
+          byte[] fw = android.util.Base64.decode(jo.getString("b64"), 0);
+          byte[][] pk = Fwpkg.split(fw);
+          if (op.equals("assets")) {
+            if (pk == null) throw new Exception("У цьому файлі немає шрифтів і меню (це не пакет F4HWN v7).");
+            Fwpkg.writeAssets(ur, 0xFF, pk[1], m -> msg(m, false));
+            msg("Готово: шрифти й меню записано.", true); return;
+          }
+          Fwpkg.writeSlot(ur, jo.getInt("slot"), pk != null ? pk[0] : fw, pk != null ? pk[1] : null, jo.optString("name"), jo.optString("ver"), m -> msg(m, false));
+          msg("Готово: прошивку записано в слот " + jo.getInt("slot") + ". Вибрати її можна в меню рації (мультизавантаження).", true); return;
+        }
         if (op.equals("flash")) {
           byte[] fw = android.util.Base64.decode(json, 0);
           Flasher fl = new Flasher(port);
@@ -218,23 +245,34 @@ public class MainActivity extends Activity {
           String bl = fl.waitBootloader(30);
           msg("Завантажувач: " + bl, false);
           int rv = fw.length >= 8 ? (fw[4] & 0xff) | (fw[5] & 0xff) << 8 | (fw[6] & 0xff) << 16 | (fw[7] & 0xff) << 24 : 0;
-          boolean k10img = rv >= 0x08002000 && rv < 0x08020000;
+          // Пакет F4HWN v7 (програма + шрифти/меню + трейлер FWAT): через завантажувач іде лише програма
+          byte[][] pk = Fwpkg.split(fw); byte[] pack = null;
+          if (pk != null) { fw = pk[0]; pack = pk[1]; msg("Пакет F4HWN: програма " + fw.length + " байт + шрифти й меню " + pack.length + " байт", false); }
+          boolean inApp = rv >= 0x08002000 && rv < 0x08020000;
           if (fl.k10) {
-            if (!k10img) throw new Exception("Цей файл не для UV-K10 (вектор скидання 0x" + Integer.toHexString(rv) + ", а має бути 0x08002000…0x0801FFFF). Для K10 потрібен «сирий» .bin саме для K10 (напр. f4hwn.k10.bin). Нічого не записано.");
+            if (!inApp) throw new Exception("Цей файл не для UV-K10 (вектор скидання 0x" + Integer.toHexString(rv) + ", а має бути 0x08002000…0x0801FFFF). Для K10 потрібен «сирий» .bin саме для K10 (напр. f4hwn.k10.bin). Нічого не записано.");
             if (fw.length > Flasher.MAX) throw new Exception("Файл завеликий для UV-K10 (" + fw.length + " байт, максимум 122880)");
             msg("Рація UV-K10 / K10 Pro — пишу…", false);
             fl.flash(fw, bl, m -> msg(m, false));
-          } else if (k10img) {
-            throw new Exception("Це прошивка для UV-K10, а підключена інша рація (завантажувач " + bl + "). Нічого не записано.");
           } else if (bl.startsWith("7.")) {
+            if (!inApp) throw new Exception("Цей файл не для UV-K1 / K5 V3 (вектор скидання 0x" + Integer.toHexString(rv) + "). Нічого не записано.");
             if (fw.length > Flasher.MAX) throw new Exception("Файл завеликий для UV-K1 / K5 V3 (" + fw.length + " байт)");
             msg("Рація UV-K1 / UV-K5 V3 — пишу…", false);
             fl.flash(fw, bl, m -> msg(m, false));
           } else if (bl.matches("^[1-5]\\..*")) {
-            if (fw.length > 0xF000) throw new Exception("Файл завеликий для UV-K5 / K5(8) (" + fw.length + " байт, максимум 61440). Мабуть, це прошивка для K1 / K5 V3 — для цієї рації вона не підходить.");
+            if (inApp || fw.length > 0xF000) throw new Exception("Ця прошивка для K1 / K5 V3 / K10 — для старого UV-K5 / K5(8) вона не підходить. Нічого не записано.");
             msg("Рація UV-K5 / K5(8) / K6 — пишу…", false);
             fl.flashClassic(fw, m -> msg(m, false));
           } else throw new Exception("Завантажувач «" + bl + "» невідомий (змінений завантажувач?). Прошивку зупинено, щоб не зіпсувати рацію. Надішліть розробнику цей рядок.");
+          if (pack != null) {
+            msg("Програму записано. Крок 2: шрифти й меню. Чекаю, поки рація запуститься (до 40 с; якщо не перезапустилась — вимкніть і ввімкніть звичайно)…", false);
+            UvK1 ur = new UvK1(port); String v = null; long end = System.currentTimeMillis() + 40000;
+            try { Thread.sleep(3000); } catch (InterruptedException ignored) {}
+            while (v == null && System.currentTimeMillis() < end) { try { v = ur.hello(); } catch (Exception e) { try { Thread.sleep(1000); } catch (InterruptedException ignored) {} } }
+            if (v == null) throw new Exception("Рація не відповіла після прошивки. Програму записано, але шрифти й меню ні: виберіть той самий файл ще раз і натисніть «📝 Дописати шрифти й меню», коли рація працює звичайно.");
+            msg("Рація: " + v, false);
+            Fwpkg.writeAssets(ur, 0xFF, pack, m -> msg(m, false));
+          }
           msg("Готово: прошивку записано. Рація перезавантажиться сама (якщо ні — вимкніть і ввімкніть).", true);
           return;
         }
@@ -688,6 +726,14 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void settingsRead() { radio("setread", null, 0, false, 2); }
     @JavascriptInterface public void settingsWrite(String b64) { radio("setwrite", b64, 0, false, 2); }
     @JavascriptInterface public void flashFirmware(String b64) { radio("flash", b64, 0, false, 2); }
+    @JavascriptInterface public void fwAssets(String j) { radio("assets", j, 0, false, 2); }
+    @JavascriptInterface public void fwSlot(String j) { radio("slot", j, 0, false, 2); }
+    @JavascriptInterface public String assetB64(String name) {
+      if (!name.matches("fw/[A-Za-z0-9._-]+")) return "";
+      try (java.io.InputStream in = getAssets().open(name)) { java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); byte[] b = new byte[8192]; int n; while ((n = in.read(b)) > 0) o.write(b, 0, n); return android.util.Base64.encodeToString(o.toByteArray(), android.util.Base64.NO_WRAP); }
+      catch (Exception e) { return ""; }
+    }
+    @JavascriptInterface public void fwSlots() { radio("slots", null, 0, false, 2); }
     @JavascriptInterface public String listBackups() {
       JSONArray a = new JSONArray();
       File[] bs = getExternalFilesDir(null).listFiles((d, n) -> n.startsWith("uvk1_backup_"));

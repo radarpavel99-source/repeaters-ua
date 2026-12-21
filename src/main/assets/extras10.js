@@ -479,9 +479,29 @@ if (typeof CHANGES === 'object' && CHANGES['4.9']) CHANGES['4.9'].push('Спек
   window.__scrOcr = () => ocr();
   if (typeof CHANGES === 'object') CHANGES['5.0'] = ['Рація → Екран рації наживо (F4HWN): що сканує рація видно на телефоні; частоти, де сканування зупинилося, зберігаються в список — у канали або CSV', 'Автовизначення прошивки: якщо екран не транслюється (стокова, Каріна…), показується рівень сигналу']; if (typeof CHANGES === 'object') CHANGES['5.2'] = ['Великий спектр на телефоні: увімкніть спектр на рації з F4HWN — у «Екран рації наживо» він показується на весь екран з підписами частот, піки й частоту під пальцем можна додати в канали']; if (typeof CHANGES === 'object') CHANGES['5.1'] = ['Рівень сигналу: замість «тайм-аут» — зрозуміле пояснення, якщо прошивка його не підтримує'];
 })();
-// ── Завантаження F4HWN Fusion (з трансляцією екрана) для UV-K1 / UV-K5 V3
+// ── Прошивки для UV-K1 / K5 V3: вбудовані, з GitHub, пакети F4HWN v7 і мультизавантаження
 (function () {
   const REPO = 'armel/uv-k1-k5v3-firmware-custom';
+  const BUILT = [
+    {f: 'fw/f4hwn.fusion.v7.0.0.bin', n: 'F4HWN Fusion v7.0.0', d: 'з екраном і спектром на телефоні, мультизавантаження', ver: 'v7.0.0', sn: 'Fusion'},
+    {f: 'fw/f4hwn.service.v7.0.0.bin', n: 'F4HWN Service v7.0.0', d: 'сервісна збірка (калібрування, тести)', ver: 'v7.0.0', sn: 'Service'},
+    {f: 'fw/ukraine.v1.0.1.bin', n: 'Ukraine v1.0.1', d: 'на основі F4HWN v7.0.0', ver: 'v1.0.1', sn: 'Ukraine'},
+    {f: 'fw/karina-v3.packed.bin', n: 'Каріна 22.11 (v3)', d: 'шифрований файл — розпаковується автоматично; без мультизавантаження', ver: '22.11', sn: 'Karina'}];
+  const le = (u, o) => (u[o] | u[o + 1] << 8 | u[o + 2] << 16 | u[o + 3] << 24) >>> 0;
+  // Пакет F4HWN v7: програма + шрифти/меню + 16 байт трейлера «FWAT»
+  window.fwSplit = function (u) {
+    if (u.length < 64) return null; const t = u.length - 16;
+    if (le(u, t) !== 0x54415746) return null; const a = le(u, t + 4), b = le(u, t + 8);
+    if (a + b !== t || !a || b < 32) return null; return {img: u.subarray(0, a), pack: u.subarray(a, t)};
+  };
+  const _chk = fwCheck;
+  fwCheck = function (u) { const p = fwSplit(u); return _chk(p ? p.img : u); };
+  const b64 = u => { let s = ''; for (let j = 0; j < u.length; j += 8192) s += String.fromCharCode.apply(null, u.subarray(j, j + 8192)); return btoa(s); };
+  function setFw(name, u, meta) {
+    const pk = fwCheck(u) ? k10Unpack(u) : null; if (pk) { u = pk.img; name += ' (розпаковано)'; }
+    const e = fwCheck(u); if (e) { alert(e); return; }
+    window._fw = {name, b: u, meta: meta || {}}; render();
+  }
   async function getFusion(btn) {
     const info = document.getElementById('fwi');
     try {
@@ -493,20 +513,52 @@ if (typeof CHANGES === 'object' && CHANGES['4.9']) CHANGES['4.9'].push('Спек
       if (!c) throw new Error('Файл прошивки не знайдено');
       info.textContent = 'Завантажую ' + c.name + '…';
       const u = new Uint8Array(await (await fetch(c.download_url)).arrayBuffer());
-      const e = fwCheck(u); if (e) throw new Error(e);
-      window._fw = {name: c.name + ' (UV-K1 / K5 V3, з екраном)', b: u}; render();
+      setFw(c.name + ' (з GitHub)', u, {sn: 'Fusion', ver: 'v' + v(c.name).join('.')});
     } catch (er) { info.textContent = 'Не вдалося: ' + er.message; btn.disabled = false; }
   }
+  window.slotList = function (j) {
+    const el = document.getElementById('fwsl'); if (!el) return;
+    const a = JSON.parse(j);
+    el.innerHTML = a.map(o => `<div>Слот ${o.slot}: ${o.status === 0 ? '<b>' + esc(o.name || '?') + '</b> ' + esc(o.ver || '') + ' · ' + (o.size / 1024).toFixed(1) + ' КБ' : '<span class="muted">порожній</span>'}</div>`).join('');
+  };
   window.addEventListener('DOMContentLoaded', () => {
     const _rf = renderFw;
     renderFw = function (m) {
       _rf(m);
       const f = document.getElementById('fwf'); if (!f) return;
       const d = document.createElement('div'); d.className = 'box';
-      d.innerHTML = '<b>📺 F4HWN Fusion для UV-K1 / UV-K5 V3</b><div class="muted" style="margin:4px 0">Найновіша версія з GitHub автора (armel). Уміє транслювати екран і спектр у застосунок («Екран рації наживо»). Лише для K1 і K5 V3 — на старий UV-K5 не шити!</div><button class="btn" id="fwfu">⬇ Завантажити F4HWN Fusion</button>';
+      d.innerHTML = '<b>📦 Прошивки для UV-K1 / UV-K5 V3</b><div class="muted" style="margin:4px 0">Лише для K1 і K5 V3 — на старий UV-K5 не шити!</div>' +
+        BUILT.map((x, i) => `<button class="btn" style="margin:3px 0;text-align:left" data-bfw="${i}"><b>${esc(x.n)}</b><br><span class="muted" style="font-size:12px">${esc(x.d)}</span></button>`).join('') +
+        '<button class="btn" id="fwfu">⬇ Найновіша F4HWN Fusion з GitHub</button>';
       f.parentNode.insertBefore(d, f);
+      d.querySelectorAll('[data-bfw]').forEach(b => b.onclick = () => {
+        const x = BUILT[+b.dataset.bfw];
+        if (!window.Android || !Android.assetB64) return alert('Працює лише в застосунку на телефоні');
+        const s = atob(Android.assetB64(x.f)); const u = new Uint8Array(s.length); for (let k = 0; k < s.length; k++) u[k] = s.charCodeAt(k);
+        setFw(x.n, u, x);
+      });
       document.getElementById('fwfu').onclick = e => getFusion(e.target);
+      const pk = window._fw && fwSplit(_fw.b);
+      const info = document.getElementById('fwi');
+      if (pk && info) info.innerHTML += `<br>Пакет F4HWN v7: програма ${(pk.img.length / 1024).toFixed(1)} КБ + шрифти й меню ${(pk.pack.length / 1024).toFixed(1)} КБ. «⚡ Прошити» запише обидві частини (друга — після перезапуску рації).`;
+      // мультизавантаження
+      const go = document.getElementById('fwgo'); if (!go) return;
+      const mb = document.createElement('div'); mb.className = 'box';
+      mb.innerHTML = `<b>🔀 Мультизавантаження (F4HWN v7)</b><div class="muted" style="margin:4px 0">Рація з F4HWN Fusion / Service v7 зберігає до 4 прошивок у своїй пам'яті і дає вибрати потрібну в меню рації — без кабелю. Рацію ввімкніть <b>звичайно</b> (не в режимі прошивки). Сюди — лише прошивки F4HWN v7 (Fusion, Service, Ukraine): Каріна не має цього меню, і повернутись з неї можна тільки перепрошивкою.</div>
+        <div class="row"><select id="fwsn">${[1, 2, 3, 4].map(n => `<option value="${n}">Слот ${n}</option>`).join('')}</select>
+        <button class="btn" id="fwsw" ${pk ? '' : 'disabled'}>📥 Записати в слот</button></div>
+        <div class="row"><button class="btn" id="fwss">📋 Що в слотах</button><button class="btn" id="fwas" ${pk ? '' : 'disabled'}>📝 Дописати шрифти й меню</button></div>
+        <div id="fwsl" class="muted"></div>`;
+      go.parentNode.insertBefore(mb, go.nextSibling);
+      const need = () => { if (!window.Android || !Android.fwSlots) { alert('Працює лише в застосунку на телефоні'); return false; } rlog = []; return true; };
+      $('#fwss').onclick = () => need() && Android.fwSlots();
+      $('#fwas').onclick = () => need() && Android.fwAssets(JSON.stringify({b64: b64(_fw.b)}));
+      $('#fwsw').onclick = () => {
+        const sl = +$('#fwsn').value, mt = _fw.meta || {};
+        if (!confirm(`Записати «${_fw.name}» у слот ${sl}?\nТе, що там було, зітреться. Поточна прошивка рації не зміниться.`)) return;
+        need() && Android.fwSlot(JSON.stringify({b64: b64(_fw.b), slot: sl, name: (mt.sn || _fw.name).slice(0, 15), ver: (mt.ver || '').slice(0, 15)}));
+      };
     };
   });
-  if (typeof CHANGES === 'object') CHANGES['5.3'] = ['Прошивка рації: кнопка «⬇ Завантажити F4HWN Fusion» для UV-K1 / K5 V3 — з трансляцією екрана й спектра'];
+  if (typeof CHANGES === 'object') CHANGES['5.4'] = ['Прошивка рації: вбудовані прошивки для UV-K1 — F4HWN Fusion 7.0.0, Service 7.0.0, Ukraine 1.0.1, Каріна 22.11', 'Пакети F4HWN v7: прошивка в два етапи — програма, потім шрифти й меню', 'Мультизавантаження: запис прошивок у слоти 1–4 рації, перегляд слотів', 'Виправлено: прошивка UV-K1 помилково вважалась прошивкою для K10'];
 })();
