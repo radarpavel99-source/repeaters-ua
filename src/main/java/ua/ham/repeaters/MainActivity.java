@@ -273,6 +273,7 @@ public class MainActivity extends Activity {
             if (c.optBoolean("empty")) { UvK1.clearChannel(img, n); continue; }
             UvK1.setChannel(img, n, c.optString("name"), c.getDouble("rx"), c.optDouble("off", 0), c.optString("tone", ""),
                 c.optBoolean("narrow"), c.optBoolean("am"), c.optInt("power", 2), c.optBoolean("scan1"), c.optBoolean("scan2"));
+            UvK1.setExtras(img, n, c);
             if (c.optBoolean("txoff")) UvK1.setTxOff(img, n);
           }
           int changed = writeChanged(r, img, orig);
@@ -370,7 +371,9 @@ public class MainActivity extends Activity {
       int attr = img[UvK1.ATTR_BASE + n] & 0xff;
       out.put(new JSONObject().put("n", n + 1).put("rx", f / 100000.0).put("off", off).put("tone", tone).put("txoff", txoff)
           .put("name", nm.toString().trim()).put("am", (img[a + 11] & 0x10) != 0).put("narrow", (img[a + 12] & 0x02) != 0)
-          .put("power", (img[a + 12] >> 2) & 3).put("scan1", (attr & 0x80) != 0).put("scan2", (attr & 0x40) != 0));
+          .put("power", (img[a + 12] >> 2) & 3).put("scan1", (attr & 0x80) != 0).put("scan2", (attr & 0x40) != 0)
+          .put("rxtone", UvK1.toneName(img[a + 10] & 0x0f, img[a + 8] & 0xff)).put("bclo", (img[a + 12] & 0x10) != 0).put("rev", (img[a + 12] & 0x01) != 0)
+          .put("pttid", (img[a + 13] >> 1) & 3).put("dtmfdec", (img[a + 13] & 1) != 0).put("scr", img[a + 15] & 0xff).put("step", img[a + 14] & 0xff));
     }
     return out;
   }

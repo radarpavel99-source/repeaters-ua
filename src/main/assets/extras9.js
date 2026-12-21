@@ -557,3 +557,4 @@ window.addEventListener('DOMContentLoaded', () => {
     renderMore = function (m) { if (msub === 'rset') { $('#title').textContent = 'Налаштування рації'; return renderSet(m); } _rm(m); };
   });
 })();
+if (typeof CHANGES === 'object') CHANGES['4.3'] = ['Канал: усі поля як у CPS — частота передачі, субтон на прийом, крок, скремблер, PTT ID, заборона на зайнятому, реверс, DTMF', 'Потужність показано у ватах (приблизно)'];

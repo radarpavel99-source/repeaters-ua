@@ -212,6 +212,36 @@ public class UvK1 {
     for (int i = 0; i < 16; i++) img[na + i] = i < 10 ? (i < nm.length ? nm[i] : (byte) ' ') : 0;
   }
 
+  /** Код тону: [прапорець, індекс] (1 CTCSS, 2 DCS N, 3 DCS I). */
+  static int[] toneCode(String tone) {
+    String t = tone == null ? "" : tone.trim().toUpperCase();
+    if (t.isEmpty()) return new int[]{0, 0};
+    if (t.matches("D\\d{3}[NI]?")) {
+      int c = Integer.parseInt(t.substring(1, 4));
+      for (int i = 0; i < DCS.length; i++) if (DCS[i] == c) return new int[]{t.endsWith("I") ? 3 : 2, i};
+      throw new IllegalArgumentException("Невідомий код DCS " + t);
+    }
+    int ti = toneIndex(Double.parseDouble(t));
+    if (ti < 0) throw new IllegalArgumentException("Нестандартний субтон CTCSS " + t);
+    return new int[]{1, ti};
+  }
+  static String toneName(int flag, int code) {
+    if (flag == 1 && code < TONES.length) return String.valueOf(TONES[code]);
+    if ((flag == 2 || flag == 3) && code < DCS.length) return String.format(java.util.Locale.US, "D%03d%s", DCS[code], flag == 3 ? "I" : "N");
+    return "";
+  }
+  /** Додаткові поля каналу, як у CPS (розмітка CHIRP uvk5). Змінює лише ті, що передані. */
+  static void setExtras(byte[] img, int n, org.json.JSONObject c) {
+    int a = CH_BASE + n * 16;
+    if (c.has("rxtone")) { int[] t = toneCode(c.optString("rxtone")); img[a + 8] = (byte) t[1]; img[a + 10] = (byte) ((img[a + 10] & 0xf0) | t[0]); }
+    if (c.has("bclo")) img[a + 12] = (byte) ((img[a + 12] & ~0x10) | (c.optBoolean("bclo") ? 0x10 : 0));
+    if (c.has("rev")) img[a + 12] = (byte) ((img[a + 12] & ~0x01) | (c.optBoolean("rev") ? 0x01 : 0));
+    if (c.has("pttid")) img[a + 13] = (byte) ((img[a + 13] & ~0x06) | ((c.optInt("pttid") & 3) << 1));
+    if (c.has("dtmfdec")) img[a + 13] = (byte) ((img[a + 13] & ~0x01) | (c.optBoolean("dtmfdec") ? 1 : 0));
+    if (c.has("scr")) { int v = c.optInt("scr"); if (v >= 0 && v <= 10) img[a + 15] = (byte) v; }
+    if (c.has("step")) { int v = c.optInt("step"); if (v >= 0 && v <= 7) img[a + 14] = (byte) v; }
+  }
+
   /** Заборона передачі, як duplex "off" у CHIRP: зсув мінус на всю частоту (TX = 0 МГц). */
   static void setTxOff(byte[] img, int n) {
     int a = CH_BASE + n * 16;

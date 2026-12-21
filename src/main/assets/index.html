@@ -345,7 +345,7 @@ function renderAuto(m){
  <div class="form">
  <div style="display:flex;gap:8px"><div style="flex:1"><label>З каналу №</label><input id="rs" inputmode="numeric" value="${+localStorage.rstart||1}"></div>
  <div style="flex:1"><label>Найближчих репітерів</label><input id="rc" inputmode="numeric" value="${+localStorage.rcount||20}"></div></div>
- <label>Потужність</label><select id="rp"><option value="2">Висока</option><option value="1">Середня</option><option value="0">Низька</option></select>
+ <label>Потужність</label><select id="rp"><option value="2">Висока (≈5 Вт)</option><option value="1">Середня (≈2 Вт)</option><option value="0">Низька (≈1 Вт)</option></select>
  <label><input type="checkbox" id="rn" style="width:auto"> Вузька смуга (NFM 12.5 кГц)</label>
  <label><input type="checkbox" id="rk" style="width:auto" ${localStorage.rcall!=='0'?'checked':''}> Додати 145.500 і 433.500 (виклик)</label>
  </div>
@@ -404,16 +404,26 @@ function renderChEdit(m){const n=redit,c=chan(n)||{name:'',rx:145.5,off:0,tone:'
  <label>Заповнити з бази репітерів</label><select id="eb"><option value="">—</option>${reps.map((r,i)=>`<option value="${i}">${esc(r.call)} ${fmtF(r.rx)} · ${fmtKm(r.d)} км · ${esc(r.city)}</option>`).join('')}</select>
  <label>Назва (до 10 символів, латиниця)</label><input id="en" maxlength="10" value="${esc(c.name)}">
  <label>Частота прийому, МГц</label><input id="ef" inputmode="decimal" value="${c.rx}">
+ <label>Частота передачі, МГц</label><input id="etf" inputmode="decimal" value="${+(c.rx+(c.off||0)).toFixed(5)}">
  <label>Зсув передачі, МГц (−0.6, −7.6, 0 — симплекс)</label><input id="eo" inputmode="decimal" value="${c.off||0}">
  <label>Субтон на передачу: 88.5, D023N, D023I або порожньо</label><input id="et" value="${esc(c.tone||'')}">
  <label>Модуляція</label><select id="em">${[['FM','FM (широка)'],['NFM','NFM (вузька)'],['AM','AM'],['NAM','AM вузька']].map(([v,l])=>`<option value="${v}" ${v===(c.am?(c.narrow?'NAM':'AM'):(c.narrow?'NFM':'FM'))?'selected':''}>${l}</option>`).join('')}</select>
- <label>Потужність</label><select id="ep">${['Низька','Середня','Висока'].map((l,i)=>`<option value="${i}" ${i===c.power?'selected':''}>${l}</option>`).join('')}</select>
+ <label>Потужність</label><select id="ep">${['Низька (≈1 Вт)','Середня (≈2 Вт)','Висока (≈5 Вт)'].map((l,i)=>`<option value="${i}" ${i===c.power?'selected':''}>${l}</option>`).join('')}</select>
+ <label>Субтон на прийом (тоновий шумодав): 88.5, D023N або порожньо</label><input id="ert" value="${esc(c.rxtone||'')}">
+ <label>Крок частоти</label><select id="estp">${['2,5 кГц','5 кГц','6,25 кГц','10 кГц','12,5 кГц','25 кГц','8,33 кГц'].map((l,i)=>`<option value="${i}" ${i===(c.step??4)?'selected':''}>${l}</option>`).join('')}</select>
+ <label>Шифрування (скремблер)</label><select id="escr">${Array.from({length:11},(_,i)=>`<option value="${i}" ${i===(c.scr||0)?'selected':''}>${i?'Рівень '+i:'Вимк'}</option>`).join('')}</select>
+ <label>PTT ID (DTMF-код при передачі)</label><select id="epid">${['Вимк','На початку','В кінці','На початку і в кінці'].map((l,i)=>`<option value="${i}" ${i===(c.pttid||0)?'selected':''}>${l}</option>`).join('')}</select>
+ <label><input type="checkbox" id="ebc" style="width:auto" ${c.bclo?'checked':''}> Заборона передачі на зайнятому каналі</label>
+ <label><input type="checkbox" id="erv" style="width:auto" ${c.rev?'checked':''}> Реверс частот (прийом↔передача)</label>
+ <label><input type="checkbox" id="edd" style="width:auto" ${c.dtmfdec?'checked':''}> Декодування DTMF</label>
  <label><input type="checkbox" id="etx" style="width:auto" ${c.txoff?'checked':''}> Лише прийом (передачу вимкнено)</label>
  <label><input type="checkbox" id="e1" style="width:auto" ${c.scan1?'checked':''}> Список сканування 1</label>
  <label><input type="checkbox" id="e2" style="width:auto" ${c.scan2?'checked':''}> Список сканування 2</label>
  <p><button class="btn pri" id="es">Зберегти (запишеться після «Записати зміни»)</button></p>
  <div style="display:flex;gap:10px"><button class="btn" id="ex">Скасувати</button>${chan(n)?'<button class="btn red" id="ed">Видалити канал</button>':''}</div></div>`;
  $('#eb').onchange=()=>{const r=reps[+$('#eb').value];if(!r)return;$('#en').value=String(r.call).slice(0,10);$('#ef').value=r.rx;$('#eo').value=r.off||0;$('#et').value=normTone(r.tone);};
+ $('#etf').oninput=()=>{const t=parseFloat($('#etf').value.replace(',','.')),r=parseFloat($('#ef').value.replace(',','.'));if(t>0&&r>0)$('#eo').value=+(t-r).toFixed(5);};
+ const syncTf=()=>{const r=parseFloat($('#ef').value.replace(',','.')),o=parseFloat($('#eo').value.replace(',','.'))||0;if(r>0)$('#etf').value=+(r+o).toFixed(5);};$('#ef').addEventListener('input',syncTf);$('#eo').addEventListener('input',syncTf);
  $('#ex').onclick=()=>{redit=null;render();};
  if(chan(n))$('#ed').onclick=()=>{if(confirm('Видалити канал '+n+'?')){rchg[n]={empty:true};saveR();redit=null;render();}};
  $('#es').onclick=()=>{const rx=parseFloat($('#ef').value.replace(',','.')),off=parseFloat($('#eo').value.replace(',','.'))||0,tr=$('#et').value.trim(),tone=normTone(tr),md=$('#em').value;
@@ -422,7 +432,10 @@ function renderChEdit(m){const n=redit,c=chan(n)||{name:'',rx:145.5,off:0,tone:'
   if(tone&&!isDcs(tone)&&!CTCSS.includes(+tone))return alert('Нестандартний CTCSS. Допустимі: '+CTCSS.join(', '));
   if(isDcs(tone)&&!DCSC.includes(+tone.slice(1,4)))return alert('Невідомий код DCS');
   if(/[^ -~]/.test($('#en').value))return alert('Назва лише латиницею, цифрами та знаками');
-  rchg[n]={name:$('#en').value.trim(),rx,off,tone,narrow:md==='NFM'||md==='NAM',am:md==='AM'||md==='NAM',power:+$('#ep').value,scan1:$('#e1').checked,scan2:$('#e2').checked,txoff:$('#etx').checked};
+  const rr=$('#ert').value.trim(),rxtone=normTone(rr);if(rr&&!rxtone)return alert('Невірний субтон прийому');
+  if(rxtone&&!isDcs(rxtone)&&!CTCSS.includes(+rxtone))return alert('Нестандартний CTCSS прийому');if(isDcs(rxtone)&&!DCSC.includes(+rxtone.slice(1,4)))return alert('Невідомий код DCS прийому');
+  rchg[n]={name:$('#en').value.trim(),rx,off,tone,narrow:md==='NFM'||md==='NAM',am:md==='AM'||md==='NAM',power:+$('#ep').value,scan1:$('#e1').checked,scan2:$('#e2').checked,txoff:$('#etx').checked,
+   rxtone,step:+$('#estp').value,scr:+$('#escr').value,pttid:+$('#epid').value,bclo:$('#ebc').checked,rev:$('#erv').checked,dtmfdec:$('#edd').checked};
   saveR();redit=null;render();};
 }
 const CTCSS=[67.0,69.3,71.9,74.4,77.0,79.7,82.5,85.4,88.5,91.5,94.8,97.4,100.0,103.5,107.2,110.9,114.8,118.8,123.0,127.3,131.8,136.5,141.3,146.2,151.4,156.7,159.8,162.2,165.5,167.9,171.3,173.8,177.3,179.9,183.5,186.2,189.9,192.8,196.6,199.5,203.5,206.5,210.7,218.1,225.7,229.1,233.6,241.8,250.3,254.1];
