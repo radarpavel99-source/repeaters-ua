@@ -214,3 +214,114 @@ if (typeof CHANGES === 'object') CHANGES['4.8'] = ['Канали: у списк�
   });
   if (typeof CHANGES === 'object') (CHANGES['4.8'] = CHANGES['4.8'] || []).push('Рація: «💾 Зберегти зчитане» — повна копія .bin у «Завантаження» або канали як CSV (CHIRP)');
 })();
+
+// ===== v4.9: спектроаналізатор звуку (спектр + водоспад) =====
+(function () {
+  let sp = null, rng = +(localStorage.specR || 3000);
+  const CT = [67.0,69.3,71.9,74.4,77.0,79.7,82.5,85.4,88.5,91.5,94.8,97.4,100.0,103.5,107.2,110.9,114.8,118.8,123.0,127.3,131.8,136.5,141.3,146.2,151.4,156.7,159.8,162.2,165.5,167.9,171.3,173.8,177.3,179.9,183.5,186.2,189.9,192.8,196.6,199.5,203.5,206.5,210.7,218.1,225.7,229.1,233.6,241.8,250.3,254.1];
+  const DR = [697, 770, 852, 941], DC = [1209, 1336, 1477, 1633], DK = ['123A', '456B', '789C', '*0#D'];
+  function stop() { if (!sp) return; cancelAnimationFrame(sp.raf); try { sp.st.getTracks().forEach(t => t.stop()); sp.ctx.close(); } catch (e) {} sp = null; }
+  async function start() {
+    stop();
+    let st; try { st = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false}}); }
+    catch (e) { return alert('Немає доступу до мікрофона. Дозвольте застосунку запис звуку.'); }
+    const ctx = new (window.AudioContext || window.webkitAudioContext)(), an = ctx.createAnalyser();
+    an.fftSize = 16384; an.smoothingTimeConstant = 0.5; an.minDecibels = -110; an.maxDecibels = -20;
+    ctx.createMediaStreamSource(st).connect(an);
+    sp = {st, ctx, an, buf: new Float32Array(an.frequencyBinCount), peak: 0, hold: null};
+    loop();
+  }
+  function loop() {
+    if (!sp) return;
+    const cv = document.getElementById('spc'), wf = document.getElementById('spw');
+    if (!cv || !wf) return stop();
+    const {an, buf, ctx} = sp; an.getFloatFrequencyData(buf);
+    const bw = ctx.sampleRate / an.fftSize, nb = Math.min(buf.length, Math.ceil(rng / bw)), W = cv.width, H = cv.height;
+    const g = cv.getContext('2d'); g.fillStyle = '#0d1117'; g.fillRect(0, 0, W, H);
+    g.strokeStyle = '#263040'; g.fillStyle = '#6b7685'; g.font = '20px sans-serif';
+    const step = rng <= 300 ? 50 : rng <= 3000 ? 500 : 2000;
+    for (let f = 0; f <= rng; f += step) { const x = f / rng * W; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); g.fillText(f >= 1000 ? f / 1000 + 'к' : f, x + 3, H - 6); }
+    const val = i => Math.max(0, Math.min(1, (buf[i] + 110) / 90));
+    g.beginPath(); g.strokeStyle = '#5FD3B4'; g.lineWidth = 2;
+    let pk = 0, pi = 1;
+    for (let x = 0; x < W; x++) {
+      const i0 = Math.floor(x / W * nb), i1 = Math.max(i0 + 1, Math.floor((x + 1) / W * nb)); let m = 0;
+      for (let i = i0; i < i1; i++) { const v = val(i); if (v > m) m = v; }
+      const y = H - 30 - m * (H - 40); x ? g.lineTo(x, y) : g.moveTo(x, y);
+    }
+    g.stroke();
+    for (let i = 2; i < nb; i++) if (buf[i] > pk || i === 2) { if (i === 2 || buf[i] > buf[pi]) pi = i; }
+    // уточнення піку параболою
+    const a = buf[pi - 1], b = buf[pi], c = buf[pi + 1] ?? b, d = (a - c) / (2 * (a - 2 * b + c) || 1), pf = (pi + d) * bw;
+    const px = pf / rng * W; g.strokeStyle = '#F2A65A'; g.beginPath(); g.moveTo(px, 0); g.lineTo(px, H - 25); g.stroke();
+    // водоспад
+    const wg = wf.getContext('2d'); wg.drawImage(wf, 0, 0, wf.width, wf.height - 1, 0, 1, wf.width, wf.height - 1);
+    const row = wg.createImageData(wf.width, 1);
+    for (let x = 0; x < wf.width; x++) {
+      const i0 = Math.floor(x / wf.width * nb), i1 = Math.max(i0 + 1, Math.floor((x + 1) / wf.width * nb)); let m = 0;
+      for (let i = i0; i < i1; i++) { const v = val(i); if (v > m) m = v; }
+      const o = x * 4; row.data[o] = Math.min(255, m * 2 * 255 - 80); row.data[o + 1] = Math.min(255, m * 300 - 60); row.data[o + 2] = Math.min(255, 90 + m * 200); row.data[o + 3] = 255;
+    }
+    wg.putImageData(row, 0, 0);
+    // підписи: пік, CTCSS, DTMF
+    const lvl = b, info = [];
+    if (lvl > -75) {
+      info.push(`Пік: <b>${pf.toFixed(pf < 400 ? 1 : 0)} Гц</b> (${lvl.toFixed(0)} дБ)`);
+      if (pf > 60 && pf < 260) { const t = CT.reduce((x, y) => Math.abs(y - pf) < Math.abs(x - pf) ? y : x); if (Math.abs(t - pf) < 1.5) info.push(`субтон CTCSS ≈ <b>${t}</b>`); }
+      const at = f => { const i = Math.round(f / bw); return Math.max(buf[i - 1], buf[i], buf[i + 1]); };
+      const r = DR.map(at), cc = DC.map(at), ri = r.indexOf(Math.max(...r)), ci = cc.indexOf(Math.max(...cc));
+      if (r[ri] > -60 && cc[ci] > -60 && r[ri] - Math.min(...r.filter((_, k) => k !== ri)) > 15) info.push(`DTMF: <b>${DK[ri][ci]}</b>`);
+      if (Math.abs(pf - 1750) < 15) info.push('<b>тон 1750 Гц</b> (виклик репітера)');
+    } else info.push('Тиша (немає звуку)');
+    const el = document.getElementById('spi'); if (el) el.innerHTML = info.join(' · ');
+    sp.raf = requestAnimationFrame(loop);
+  }
+  function renderSpec(m) {
+    m.innerHTML = moreTabs() + `<div class="form">
+      <div class="muted">Аналіз звуку з мікрофона телефону: піднесіть його до динаміка рації (або підключіть кабель). Показує спектр, «водоспад», частоту піку, субтон CTCSS, DTMF і тон 1750 Гц. Радіоспектр (ефір) рація через кабель не передає — для нього є вбудований аналізатор у прошивках F4HWN / egzumer.</div>
+      <div class="chips" style="margin-top:8px">${[[300, 'Субтони 0–300 Гц'], [3000, 'Голос 0–3 кГц'], [6000, '0–6 кГц'], [12000, '0–12 кГц']].map(([v, l]) => `<button class="chip ${v === rng ? 'on' : ''}" data-sr="${v}">${l}</button>`).join('')}</div>
+      <canvas id="spc" width="800" height="300" style="width:100%;border-radius:10px;margin-top:8px"></canvas>
+      <canvas id="spw" width="800" height="300" style="width:100%;border-radius:10px;background:#000"></canvas>
+      <div id="spi" class="box" style="min-height:24px">${sp ? '' : 'Натисніть «Старт»'}</div>
+      <button class="btn ${sp ? '' : 'pri'}" id="spgo">${sp ? '⏹ Стоп' : '▶ Старт'}</button>
+      <div class="box"><b>📶 Що приймає рація (через кабель)</b><div class="muted" style="margin-top:4px">Рівень сигналу на частоті, де зараз стоїть рація (або куди зупинилося сканування), у реальному часі. Перемкнути частоту чи «прогнати» діапазон через кабель рація не дозволяє — це вміє лише вбудований аналізатор у прошивках F4HWN / egzumer.</div>
+        <div id="rsv" class="mono" style="font-size:28px;font-weight:700;margin-top:8px">${rs.on ? '…' : '—'}</div><div id="rsx" class="muted"></div>
+        <canvas id="rsc" width="800" height="200" style="width:100%;border-radius:10px;background:#0d1117;margin-top:6px"></canvas>
+        <button class="btn ${rs.on ? '' : 'pri'}" id="rsgo">${rs.on ? '⏹ Зупинити' : '▶ Слухати рацію'}</button></div></div>`;
+    m.querySelectorAll('[data-sr]').forEach(b => b.onclick = () => { rng = +b.dataset.sr; localStorage.specR = rng; const on = !!sp; render(); if (on) { cancelAnimationFrame(sp.raf); loop(); } });
+    $('#spgo').onclick = async () => { if (sp) { stop(); render(); } else { await start(); render(); if (sp) { cancelAnimationFrame(sp.raf); loop(); } } };
+    if (sp) { cancelAnimationFrame(sp.raf); loop(); }
+    $('#rsgo').onclick = () => {
+      if (!window.Android || !Android.rssiStart) return alert('Працює лише в застосунку на телефоні');
+      if (rs.on) { Android.rssiStop(); rs.on = false; } else { rs.on = true; rs.h = []; rlog = []; Android.rssiStart(); }
+      render();
+    };
+    drawRs();
+  }
+  const rs = {on: false, h: []};
+  const sUnit = d => d >= -73 ? 'S9+' + Math.round(d + 73) + ' дБ' : 'S' + Math.max(0, Math.min(9, Math.round((d + 127) / 6)));
+  function drawRs() {
+    const cv = document.getElementById('rsc'); if (!cv) return;
+    const g = cv.getContext('2d'), W = cv.width, H = cv.height; g.fillStyle = '#0d1117'; g.fillRect(0, 0, W, H);
+    g.strokeStyle = '#263040'; g.fillStyle = '#6b7685'; g.font = '18px sans-serif';
+    for (let d = -130; d <= -40; d += 20) { const y = H - (d + 140) / 110 * H; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.fillText(d + ' дБм', 4, y - 3); }
+    g.strokeStyle = '#5FD3B4'; g.lineWidth = 2; g.beginPath();
+    rs.h.forEach((d, i) => { const x = W - (rs.h.length - 1 - i) * 3, y = H - (d + 140) / 110 * H; i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke();
+  }
+  window.rssiData = function (r, noise, glitch) {
+    const d = r / 2 - 160; rs.h.push(d); if (rs.h.length > 270) rs.h.shift();
+    const v = document.getElementById('rsv'); if (v) { v.textContent = d.toFixed(1) + ' дБм · ' + sUnit(d); v.style.color = d > -100 ? '#5FD3B4' : d > -115 ? '#F2A65A' : '#6b7685'; }
+    const x = document.getElementById('rsx'); if (x) x.textContent = (d > -110 ? 'Є сигнал' : 'Ефір порожній') + ' · шум ' + noise + ' · завади ' + glitch;
+    drawRs();
+  };
+  const g = MENU.find(x => x[0] === 'Ефір'); if (g) g[1].push(['spec', '📈', 'Спектроаналізатор']);
+  if (typeof DESC === 'object') DESC.spec = 'спектр звуку, водоспад, CTCSS, DTMF';
+  window.addEventListener('DOMContentLoaded', () => {
+    const _rm = renderMore;
+    renderMore = function (m) { if (msub === 'spec') { $('#title').textContent = 'Спектроаналізатор'; return renderSpec(m); } stop(); _rm(m); };
+    const _msg = radioMsg; radioMsg = function (t, done) { if (rs.on && done) { rs.on = false; if (!/зупинено/.test(t)) alert(t); if (tab === 'more' && msub === 'spec') render(); } return _msg(t, done); };
+    const r0 = render; render = function () { if (!(tab === 'more' && msub === 'spec')) { if (sp) stop(); if (rs.on && window.Android && Android.rssiStop) { Android.rssiStop(); rs.on = false; } } return r0.apply(this, arguments); };
+  });
+  if (typeof CHANGES === 'object') CHANGES['4.9'] = ['Ефір → Спектроаналізатор: спектр і «водоспад» звуку з рації, частота піку, визначення субтону CTCSS, DTMF і тону 1750 Гц'];
+})();
+if (typeof CHANGES === 'object' && CHANGES['4.9']) CHANGES['4.9'].push('Спектроаналізатор: рівень сигналу з підключеної рації в реальному часі (дБм, S-метр, графік)');

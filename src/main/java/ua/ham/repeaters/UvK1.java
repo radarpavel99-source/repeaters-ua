@@ -141,6 +141,13 @@ public class UvK1 {
       throw new IOException("Рація не підтвердила запис @" + Integer.toHexString(offset));
   }
 
+  /** Рівень сигналу (команда 0x0527, як у k5prog/uvtools): [rssi, шум, глітч]. */
+  public int[] rssi() throws IOException {
+    send(new byte[]{0x27, 0x05, 0x00, 0x00});
+    byte[] r = receive();
+    if (r.length < 8 || (r[0] & 0xff) != 0x28 || (r[1] & 0xff) != 0x05) throw new IOException("Рація не повідомляє рівень сигналу");
+    return new int[]{((r[4] & 0xff) | (r[5] & 0xff) << 8) & 0x1ff, r[6] & 0x7f, r[7] & 0xff};
+  }
   public void reset() throws IOException { send(new byte[]{(byte) 0xdd, 0x05, 0x00, 0x00}); }
 
   /** Діапазон за BANDS_NOLIMITS з CHIRP. */

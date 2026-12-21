@@ -108,7 +108,7 @@ public class MainActivity extends Activity {
   }
 
   private static final String ACTION_USB = "ua.ham.repeaters.USB_PERMISSION";
-  private volatile boolean busy;
+  private volatile boolean busy, rssiOn, scrOn;
 
   void updMsg(String m) {
     runOnUiThread(() -> web.evaluateJavascript("updMsg(" + JSONObject.quote(m) + ")", null));
@@ -164,6 +164,37 @@ public class MainActivity extends Activity {
         port.open(conn);
         port.setParameters(38400, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE);
         try { port.setDTR(true); port.setRTS(true); } catch (Exception ignored) {}
+        if (op.equals("screen")) {
+          // Трансляція екрана прошивки F4HWN (ENABLE_FEAT_F4HWN_SCREENSHOT), протокол як у k5viewer:
+          // телефон шле 55 AA 00 00, рація — AA 55 02 <len BE> [блок, 8 байт]… 0A (або тип 01 — весь кадр 1024 байти).
+          scrOn = true; byte[] fb = new byte[1024], rb = new byte[4096], acc = new byte[16384]; int n = 0; long ka = 0, lastSend = 0, lastData = System.currentTimeMillis(); boolean dirty = false, told = false;
+          msg("Чекаю екран рації…", false);
+          while (scrOn) {
+            long now = System.currentTimeMillis();
+            if (now - ka > 400) { port.write(new byte[]{0x55, (byte) 0xAA, 0, 0}, 500); ka = now; }
+            int r0 = port.read(rb, 100);
+            if (r0 > 0) { if (n + r0 > acc.length) n = 0; System.arraycopy(rb, 0, acc, n, r0); n += r0; }
+            int i = 0;
+            while (true) {
+              while (i + 1 < n && !((acc[i] & 0xff) == 0xAA && (acc[i + 1] & 0xff) == 0x55)) i++;
+              if (i + 5 > n) break;
+              int type = acc[i + 2] & 0xff, len = (acc[i + 3] & 0xff) << 8 | (acc[i + 4] & 0xff);
+              if (!((type == 1 && len == 1024) || (type == 2 && len % 9 == 0 && len <= 1152))) { i += 2; continue; }
+              if (i + 5 + len > n) break;
+              if (type == 1) System.arraycopy(acc, i + 5, fb, 0, 1024);
+              else for (int k = 0; k + 9 <= len; k += 9) { int bl = acc[i + 5 + k] & 0xff; if (bl < 128) System.arraycopy(acc, i + 6 + k, fb, bl * 8, 8); }
+              i += 5 + len; dirty = true; lastData = now;
+            }
+            if (i > 0) { System.arraycopy(acc, i, acc, 0, n - i); n -= i; }
+            if (dirty && now - lastSend > 120) {
+              final String js = "radioScreen(\"" + android.util.Base64.encodeToString(fb, android.util.Base64.NO_WRAP) + "\")";
+              runOnUiThread(() -> web.evaluateJavascript(js, null)); lastSend = now; dirty = false;
+            }
+            if (!told && now - lastData > 5000) { told = true; msg("Рація не надсилає екран. Ця функція є лише в прошивках F4HWN зі збіркою SCREENSHOT (UV-K5/K5(8)/K6/K1). Інші прошивки її не мають.", false); }
+          }
+          msg("Трансляцію зупинено.", true);
+          return;
+        }
         if (op.equals("flash")) {
           byte[] fw = android.util.Base64.decode(json, 0);
           Flasher fl = new Flasher(port);
@@ -202,7 +233,7 @@ public class MainActivity extends Activity {
         if (fw == null) throw firstErr;
         msg("Прошивка: " + fw, false);
         boolean known = fw.matches("^v?(7\\.0[0-9]|[2-5]\\.0[0-9])\\..*") || fw.toLowerCase().contains("autumn");
-        if (!known && !op.equals("read") && !op.equals("setread")) throw new Exception("Прошивка " + fw + " невідома, тому запис вимкнено, щоб не зіпсувати рацію. Зчитування працює. Надішліть розробнику назву прошивки.");
+        if (!known && !op.equals("read") && !op.equals("setread") && !op.equals("rssi")) throw new Exception("Прошивка " + fw + " невідома, тому запис вимкнено, щоб не зіпсувати рацію. Зчитування працює. Надішліть розробнику назву прошивки.");
         if (op.equals("restore")) {
           File[] bs = getExternalFilesDir(null).listFiles((d, n) -> n.startsWith("uvk1_backup_"));
           if (bs == null || bs.length == 0) throw new Exception("Резервних копій немає");
@@ -223,6 +254,17 @@ public class MainActivity extends Activity {
           }
           r.reset();
           msg("Відновлено з " + bs[bs.length - 1].getName() + ". Рація перезавантажується.", true);
+          return;
+        }
+        if (op.equals("rssi")) {
+          rssiOn = true; msg("Вимірюю рівень сигналу…", false);
+          while (rssiOn) {
+            int[] v = r.rssi();
+            final String js = "rssiData(" + v[0] + "," + v[1] + "," + v[2] + ")";
+            runOnUiThread(() -> web.evaluateJavascript(js, null));
+            try { Thread.sleep(150); } catch (InterruptedException ignored) {}
+          }
+          msg("Вимірювання зупинено.", true);
           return;
         }
         if (op.equals("setread") || op.equals("setwrite")) {
@@ -615,6 +657,10 @@ public class MainActivity extends Activity {
         return "";
       } catch (Exception e) { return "Помилка: " + e.getMessage(); }
     }
+    @JavascriptInterface public void screenStart() { radio("screen", null, 0, false, 2); }
+    @JavascriptInterface public void screenStop() { scrOn = false; }
+    @JavascriptInterface public void rssiStart() { radio("rssi", null, 0, false, 2); }
+    @JavascriptInterface public void rssiStop() { rssiOn = false; }
     @JavascriptInterface public void settingsRead() { radio("setread", null, 0, false, 2); }
     @JavascriptInterface public void settingsWrite(String b64) { radio("setwrite", b64, 0, false, 2); }
     @JavascriptInterface public void flashFirmware(String b64) { radio("flash", b64, 0, false, 2); }
