@@ -421,3 +421,43 @@ window.addEventListener('DOMContentLoaded', () => {
   const _msg = radioMsg;
   radioMsg = function (t, done) { if (/^Прошивка… /.test(t) && /^Прошивка… /.test(rlog[rlog.length - 1] || '')) rlog.pop(); _msg(t, done); };
 });
+
+// ===== v4.0: аварійні частоти з підписами — експорт і запис у рацію =====
+(function () {
+  const NM = {'145.500':'CALL 2M','433.500':'CALL 70CM','27.065':'CB9 SOS','27.135':'CB15 TRASA','446.00625':'PMR1','446.09375':'PMR8 SOS','433.075':'LPD1','121.5':'AIR SOS','243.0':'MIL SOS','156.800':'MAR CH16'};
+  function emergList() {
+    const out = [];
+    Object.entries(EMERG).forEach(([grp, l]) => l.forEach(e => {
+      if (/кГц/.test(e[0]) || e[2] === 'DSC' || e[2] === 'Маяк') return;
+      const f = +e[0]; if (!(f > 0)) return;
+      const ham = grp === 'Аматорські', pmr = /PMR|LPD/.test(e[1]);
+      out.push({name: (NM[e[0]] || (f < 30 ? 'HF ' + e[0] : e[0])).slice(0, 10), rx: f, off: 0, tone: '',
+        mode: ['AM', 'USB', 'LSB'].includes(e[2]) ? e[2] : pmr ? 'NFM' : 'FM', am: e[2] === 'AM', narrow: pmr,
+        power: pmr ? 0 : 2, txoff: !ham && !pmr, note: grp + ': ' + e[1]});
+    }));
+    return out;
+  }
+  function emergCsv() {
+    const h = 'Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Comment,URCALL,RPT1CALL,RPT2CALL';
+    return h + '\n' + emergList().map((c, i) => [i, c.name, c.rx.toFixed(6), c.txoff ? 'off' : '', '0.000000', '', 88.5, 88.5, '023', 'NN', c.mode, c.rx < 30 ? '1.00' : c.narrow ? '6.25' : '12.50', '', c.note.replace(/,/g, ';'), '', '', ''].join(',')).join('\n');
+  }
+  window.emergCsv = emergCsv; window.emergList = emergList;
+  window.addEventListener('DOMContentLoaded', () => {
+    if (typeof render !== 'function') return;
+    const r0 = render;
+    render = function () {
+      const res = r0.apply(this, arguments);
+      const b = document.getElementById('exE');
+      if (b && !document.getElementById('emR')) {
+        b.textContent = '📤 Експорт CSV';
+        b.onclick = () => shareTxt('emergency_UR.csv', emergCsv());
+        const r = document.createElement('button'); r.className = 'btn pri'; r.id = 'emR'; r.textContent = '📻 Записати в рацію';
+        r.onclick = () => { const l = emergList().filter(c => c.rx >= 18 && c.rx <= 1300 && !/SB/.test(c.mode));
+          if (confirm('Додати в рацію ' + l.length + ' аварійних каналів з підписами (' + l.map(c => c.name).join(', ') + ')?\nНеаматорські — лише прийом (TX вимкнено), PMR/LPD — мала потужність. КХ (SSB) рація не приймає — пропущено.')) addChannels(l); };
+        b.parentNode.insertBefore(r, b.nextSibling);
+      }
+      return res;
+    };
+  });
+  if (typeof CHANGES === 'object') (CHANGES['4.1'] = []).push('SOS: аварійні частоти з підписами (CALL 2M, PMR8 SOS, MAR CH16…) — експорт CSV і «Записати в рацію», як репітери; неаматорські лише на прийом');
+})();
