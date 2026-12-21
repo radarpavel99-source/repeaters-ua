@@ -402,6 +402,7 @@ function renderRadio(m){$('#title').textContent='Рація Quansheng K1 · K5(8
 function renderChEdit(m){const n=redit,c=chan(n)||{name:'',rx:145.5,off:0,tone:'',narrow:false,am:false,power:2,scan1:true,scan2:false};
  const reps=all().filter(analog).map(r=>({...r,d:dist(me,r)})).sort((a,b)=>a.d-b.d);
  m.innerHTML=`<div class="form"><h2 style="margin:4px 0">Канал ${n}${chan(n)?'':' (новий)'}</h2>
+ ${chan(n)?`<div style="display:flex;gap:10px;margin:6px 0"><button class="btn" id="eup" ${n<=1?'disabled':''}>⬆ Вище (у ${n-1})</button><button class="btn" id="edn" ${n>=200?'disabled':''}>⬇ Нижче (у ${n+1})</button></div><div class="muted">Канал міняється місцями з сусіднім, номери комірок не змінюються.</div>`:''}
  <label>Заповнити з бази репітерів</label><select id="eb"><option value="">—</option>${reps.map((r,i)=>`<option value="${i}">${esc(r.call)} ${fmtF(r.rx)} · ${fmtKm(r.d)} км · ${esc(r.city)}</option>`).join('')}</select>
  <label>Назва (до 10 символів, латиниця)</label><input id="en" maxlength="10" value="${esc(c.name)}">
  <label>Частота прийому, МГц</label><input id="ef" inputmode="decimal" value="${c.rx}">
@@ -426,6 +427,8 @@ function renderChEdit(m){const n=redit,c=chan(n)||{name:'',rx:145.5,off:0,tone:'
  $('#etf').oninput=()=>{const t=parseFloat($('#etf').value.replace(',','.')),r=parseFloat($('#ef').value.replace(',','.'));if(t>0&&r>0)$('#eo').value=+(t-r).toFixed(5);};
  const syncTf=()=>{const r=parseFloat($('#ef').value.replace(',','.')),o=parseFloat($('#eo').value.replace(',','.'))||0;if(r>0)$('#etf').value=+(r+o).toFixed(5);};$('#ef').addEventListener('input',syncTf);$('#eo').addEventListener('input',syncTf);
  $('#ex').onclick=()=>{redit=null;render();};
+ const mv=d=>{const k=n+d;if(k<1||k>200)return;const a=chan(n),b=chan(k),cp=x=>{if(!x)return{empty:true};const y={...x};delete y.n;return y;};rchg[k]=cp(a);rchg[n]=cp(b);saveR();redit=k;render();};
+ if($('#eup'))$('#eup').onclick=()=>mv(-1);if($('#edn'))$('#edn').onclick=()=>mv(1);
  if(chan(n))$('#ed').onclick=()=>{if(confirm('Видалити канал '+n+'?')){rchg[n]={empty:true};saveR();redit=null;render();}};
  $('#es').onclick=()=>{const rx=parseFloat($('#ef').value.replace(',','.')),off=parseFloat($('#eo').value.replace(',','.'))||0,tr=$('#et').value.trim(),tone=normTone(tr),md=$('#em').value;
   if(!(rx>=18&&rx<=1300))return alert('Частота поза діапазоном рації');

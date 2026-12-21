@@ -61,3 +61,4 @@
     renderMore = function (m) { if (msub === 'ant') { $('#title').textContent = 'Антени своїми руками'; return renderAnt(m); } _rm(m); };
   });
 })();
+if (typeof CHANGES === 'object') CHANGES['4.5'] = ['Канали: кнопки «⬆ Вище / ⬇ Нижче» у вікні каналу — переставляють канал, номери комірок лишаються'];
