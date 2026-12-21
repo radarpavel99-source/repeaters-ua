@@ -12,6 +12,13 @@ public class Flasher {
   private final byte[] in = new byte[8192]; private int n = 0;
   private final byte[] rb = new byte[4096];
   public Flasher(UsbSerialPort p) { port = p; }
+  /** true — завантажувач UV-K10 / K10 Pro (ID 0x02C0…, CRC-16/0x8408), за f0c/uv-k10-pro-flasher. */
+  public boolean k10 = false;
+  static int crc8408(byte[] d, int off, int len) {
+    int c = 0xffff;
+    for (int i = 0; i < len; i++) { c ^= d[off + i] & 0xff; for (int k = 0; k < 8; k++) c = (c & 1) != 0 ? (c >>> 1) ^ 0x8408 : c >>> 1; }
+    return ~c & 0xffff;
+  }
 
   static int crc(byte[] d, int off, int len) {
     int c = 0;
@@ -23,7 +30,7 @@ public class Flasher {
     byte[] p = new byte[8 + ln];
     p[0] = (byte) 0xab; p[1] = (byte) 0xcd; p[2] = (byte) ln; p[3] = (byte) (ln >> 8);
     System.arraycopy(msg, 0, p, 4, msg.length);
-    int c = crc(p, 4, ln); p[4 + ln] = (byte) c; p[5 + ln] = (byte) (c >> 8);
+    int c = k10 ? crc8408(p, 4, ln) : crc(p, 4, ln); p[4 + ln] = (byte) c; p[5 + ln] = (byte) (c >> 8);
     for (int i = 0; i < ln + 2; i++) p[4 + i] ^= X[i % 16];
     p[6 + ln] = (byte) 0xdc; p[7 + ln] = (byte) 0xba;
     port.write(p, 3000);
@@ -57,7 +64,9 @@ public class Flasher {
       fill(100);
       byte[] m;
       while ((m = recv()) != null) {
-        if (m.length < 4 || u16(m, 0) != 0x0518) continue;
+        boolean isK10 = m.length >= 36 && u16(m, 0) == 0x02C0;
+        if (!isK10 && (m.length < 4 || u16(m, 0) != 0x0518)) continue;
+        k10 = isK10;
         long now = System.currentTimeMillis();
         if (last != 0 && now - last <= 1000) { if (++acc >= 3) {
           StringBuilder s = new StringBuilder();
@@ -94,30 +103,38 @@ public class Flasher {
   }
 
   public void flash(byte[] fw, String ver, Progress pr) throws IOException {
-    byte[] hs = new byte[8]; hs[0] = 0x30; hs[1] = 0x05; hs[2] = 4;
+    int idHello = k10 ? 0x02D8 : 0x0530, idPage = k10 ? 0x02C1 : 0x0519, idAck = k10 ? 0x02C2 : 0x051A, idBeacon = k10 ? 0x02C0 : 0x0518;
+    byte[] hs = new byte[8]; hs[0] = (byte) idHello; hs[1] = (byte) (idHello >> 8); hs[2] = 4;
     byte[] v = ver.getBytes("US-ASCII"); for (int i = 0; i < 4 && i < v.length; i++) hs[4 + i] = v[i];
-    for (int t = 0; t < 3; t++) { send(hs); fill(60); }
+    if (k10) { // як в оригінальному флешері: привітання у відповідь на кожен із 3 сигналів
+      int sent = 0; long hd = System.currentTimeMillis() + 8000;
+      while (sent < 3) {
+        if (System.currentTimeMillis() > hd) throw new IOException("K10: рукостискання не вдалося (тайм-аут). Нічого не записано.");
+        fill(50); byte[] r;
+        while (sent < 3 && (r = recv()) != null) if (r.length >= 4 && u16(r, 0) == idBeacon) { send(hs); sent++; }
+      }
+    } else for (int t = 0; t < 3; t++) { send(hs); fill(60); }
     long stop = System.currentTimeMillis() + 300; while (System.currentTimeMillis() < stop) { fill(50); while (recv() != null) {} }
     int pages = (fw.length + 255) / 256, ts = (int) System.currentTimeMillis(), retry = 0;
     for (int idx = 0; idx < pages; ) {
       byte[] m = new byte[272];
-      m[0] = 0x19; m[1] = 0x05; m[2] = (byte) 268; m[3] = (byte) (268 >> 8);
+      m[0] = (byte) idPage; m[1] = (byte) (idPage >> 8); m[2] = (byte) 268; m[3] = (byte) (268 >> 8);
       m[4] = (byte) ts; m[5] = (byte) (ts >> 8); m[6] = (byte) (ts >> 16); m[7] = (byte) (ts >> 24);
       m[8] = (byte) idx; m[9] = (byte) (idx >> 8); m[10] = (byte) pages; m[11] = (byte) (pages >> 8);
       System.arraycopy(fw, idx * 256, m, 16, Math.min(256, fw.length - idx * 256));
       send(m);
-      boolean ok = false, err = false; long end = System.currentTimeMillis() + 3000;
+      boolean ok = false, err = false; long end = System.currentTimeMillis() + (k10 ? 2000 : 3000);
       while (!ok && !err && System.currentTimeMillis() < end) {
         fill(30); byte[] r;
         while ((r = recv()) != null) {
-          if (r.length < 12 || u16(r, 0) != 0x051A) continue;
+          if (r.length < 12 || u16(r, 0) != idAck) continue;
           if (u16(r, 8) != idx) continue;
           if (u16(r, 10) != 0) err = true; else ok = true;
           break;
         }
       }
       if (ok) { idx++; retry = 0; if (idx % 8 == 0 || idx == pages) pr.on("Прошивка… " + (idx * 100 / pages) + "% (" + idx + "/" + pages + ")"); }
-      else if (++retry > 3) throw new IOException("Збій на сторінці " + idx + ". Не вимикайте рацію: її можна знову ввести в режим прошивки і повторити.");
+      else if (++retry > (k10 ? 4 : 3)) throw new IOException("Збій на сторінці " + idx + ". Не вимикайте рацію: її можна знову ввести в режим прошивки і повторити.");
     }
   }
 }

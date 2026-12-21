@@ -170,7 +170,16 @@ public class MainActivity extends Activity {
           msg("Чекаю рацію в режимі прошивки (до 30 с)…", false);
           String bl = fl.waitBootloader(30);
           msg("Завантажувач: " + bl, false);
-          if (bl.startsWith("7.")) {
+          int rv = fw.length >= 8 ? (fw[4] & 0xff) | (fw[5] & 0xff) << 8 | (fw[6] & 0xff) << 16 | (fw[7] & 0xff) << 24 : 0;
+          boolean k10img = rv >= 0x08002000 && rv < 0x08020000;
+          if (fl.k10) {
+            if (!k10img) throw new Exception("Цей файл не для UV-K10 (вектор скидання 0x" + Integer.toHexString(rv) + ", а має бути 0x08002000…0x0801FFFF). Для K10 потрібен «сирий» .bin саме для K10 (напр. f4hwn.k10.bin). Нічого не записано.");
+            if (fw.length > Flasher.MAX) throw new Exception("Файл завеликий для UV-K10 (" + fw.length + " байт, максимум 122880)");
+            msg("Рація UV-K10 / K10 Pro — пишу…", false);
+            fl.flash(fw, bl, m -> msg(m, false));
+          } else if (k10img) {
+            throw new Exception("Це прошивка для UV-K10, а підключена інша рація (завантажувач " + bl + "). Нічого не записано.");
+          } else if (bl.startsWith("7.")) {
             if (fw.length > Flasher.MAX) throw new Exception("Файл завеликий для UV-K1 / K5 V3 (" + fw.length + " байт)");
             msg("Рація UV-K1 / UV-K5 V3 — пишу…", false);
             fl.flash(fw, bl, m -> msg(m, false));
@@ -178,7 +187,7 @@ public class MainActivity extends Activity {
             if (fw.length > 0xF000) throw new Exception("Файл завеликий для UV-K5 / K5(8) (" + fw.length + " байт, максимум 61440). Мабуть, це прошивка для K1 / K5 V3 — для цієї рації вона не підходить.");
             msg("Рація UV-K5 / K5(8) / K6 — пишу…", false);
             fl.flashClassic(fw, m -> msg(m, false));
-          } else throw new Exception("Завантажувач «" + bl + "» невідомий (можливо, UV-K10 або змінений завантажувач). Прошивку зупинено, щоб не зіпсувати рацію. Надішліть розробнику цей рядок.");
+          } else throw new Exception("Завантажувач «" + bl + "» невідомий (змінений завантажувач?). Прошивку зупинено, щоб не зіпсувати рацію. Надішліть розробнику цей рядок.");
           msg("Готово: прошивку записано. Рація перезавантажиться сама (якщо ні — вимкніть і ввімкніть).", true);
           return;
         }
