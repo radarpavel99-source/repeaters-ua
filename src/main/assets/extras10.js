@@ -113,3 +113,68 @@ if (typeof CHANGES === 'object') CHANGES['4.5'] = ['Канали: кнопки �
   window.moveCh = moveCh;
   if (typeof CHANGES === 'object') CHANGES['4.6'] = ['Канали: перетягування пальцем — затисніть канал у списку й тягніть на нове місце; інші зсуваються, номери комірок лишаються'];
 })();
+
+// ===== v4.7: записати файл з каналами в рацію (CSV CHIRP, .cxf CPS, .bin копія) =====
+(function () {
+  function parseCsv(text) {
+    const lines = text.replace(/^\uFEFF/, '').replace(/\r/g, '').split('\n').filter(Boolean);
+    const h = lines.shift().split(',').map(s => s.trim()), ix = k => h.indexOf(k);
+    if (ix('Frequency') < 0) throw new Error('це не CSV CHIRP (немає колонки Frequency)');
+    const base = ix('Location') >= 0 && lines.some(l => +l.split(',')[ix('Location')] === 0) ? 1 : 0, out = [];
+    lines.forEach((l, i) => {
+      const p = l.split(','), g = k => (p[ix(k)] || '').trim();
+      const n = ix('Location') >= 0 ? (parseInt(g('Location')) || 0) + base : i + 1, rx = parseFloat(g('Frequency'));
+      if (n < 1 || n > 200 || !(rx >= 18 && rx <= 1300)) return;
+      const dup = g('Duplex'), ov = parseFloat(g('Offset')) || 0, tm = g('Tone'), mode = g('Mode');
+      const tone = tm === 'Tone' || tm === 'TSQL' ? String(parseFloat(g('rToneFreq'))) : tm === 'DTCS' ? 'D' + g('DtcsCode').padStart(3, '0') + (g('DtcsPolarity')[0] === 'R' ? 'I' : 'N') : '';
+      out[n - 1] = {name: g('Name').replace(/[^ -~]/g, '').slice(0, 10), rx, off: dup === '-' ? -ov : dup === '+' ? ov : 0, tone, txoff: dup === 'off',
+        narrow: mode === 'NFM' || mode === 'NAM', am: mode === 'AM' || mode === 'NAM', power: 2, scan1: g('Skip') !== 'S', scan2: false};
+    });
+    return out;
+  }
+  function fileToRadio() {
+    if (!window.Android || !Android.radioEdit) return alert('Працює лише в застосунку на телефоні');
+    const i = document.createElement('input'); i.type = 'file'; i.accept = '.csv,.cxf,.bin,text/*,application/*,*/*';
+    i.onchange = () => {
+      const f = i.files[0]; if (!f) return; const r = new FileReader(), nm = f.name.toLowerCase();
+      r.onload = () => {
+        let list;
+        try {
+          if (nm.endsWith('.bin')) {
+            const u = new Uint8Array(r.result); let s = ''; for (let j = 0; j < u.length; j += 8192) s += String.fromCharCode.apply(null, u.subarray(j, j + 8192));
+            const js = Android.decodeImage ? Android.decodeImage(btoa(s)) : ''; if (!js) throw new Error('це не копія пам\'яті рації UV-K1/K5');
+            list = []; JSON.parse(js).forEach(c => { const n = c.n; delete c.n; list[n - 1] = c; });
+          } else {
+            const t = new TextDecoder('utf-8').decode(r.result);
+            list = /<\?xml|<Channels_MR|Channels_MR/.test(t.slice(0, 4000)) || nm.endsWith('.cxf') ? cxfParse(t) : parseCsv(t);
+          }
+        } catch (e) { return alert('Не вдалося відкрити файл: ' + e.message); }
+        const cnt = list.filter(Boolean).length; if (!cnt) return alert('У файлі немає каналів.');
+        const clear = confirm(`У файлі ${cnt} каналів.\n\nОчистити в рації канали, яких немає у файлі?\nОК — рація буде точно як файл.\nСкасувати — лише записати канали з файлу, інші не чіпати.`);
+        const ch = [];
+        for (let n = 1; n <= 200; n++) {
+          // Не порівнюємо з попередньо зчитаною рацією: можна підключити іншу рацію.
+          // Застосунок сам зчитає підключену рацію й запише лише змінені блоки.
+          const c = list[n - 1] || null;
+          if (c) ch.push({...c, n}); else if (clear) ch.push({n, empty: true});
+        }
+                if (!confirm(`Записати в підключену рацію канали з «${f.name}»: ${cnt}${clear ? ', решту очистити' : ''}?\n\n${ch.filter(c => !c.empty).slice(0, 12).map(c => c.n + ': ' + chLine(c.empty ? null : c)).join('\n')}${cnt > 12 ? '\n…' : ''}\n\nРацію ввімкніть і підключіть кабелем. Можна підключити будь-яку UV-K1 / K5 — застосунок спершу зчитає саме її і збереже резервну копію.`)) return;
+        rchg = {}; saveR(); rlog = []; window._pend = ch; Android.radioEdit(JSON.stringify(ch)); render();
+      };
+      r.readAsArrayBuffer(f);
+    };
+    i.click();
+  }
+  window.fileToRadio = fileToRadio;
+  window.addEventListener('DOMContentLoaded', () => {
+    const r0 = render;
+    render = function () {
+      const res = r0.apply(this, arguments);
+      const a = document.getElementById('rcsv');
+      if (a && !document.getElementById('rfile')) a.closest('.row').insertAdjacentHTML('beforebegin', '<div class="row"><button class="btn pri" id="rfile" style="width:100%">📂 Записати файл з каналами в рацію</button></div><div class="muted" style="margin:-4px 0 8px">CSV CHIRP, .cxf з CPS або .bin копія рації — одразу в рацію</div>');
+      const b = document.getElementById('rfile'); if (b) b.onclick = fileToRadio;
+      return res;
+    };
+  });
+  if (typeof CHANGES === 'object') CHANGES['4.7'] = ['Рація: «📂 Записати файл з каналами в рацію» — CSV CHIRP, .cxf CPS або .bin копія одразу в рацію, з вибором «точно як файл» чи «лише додати»'];
+})();

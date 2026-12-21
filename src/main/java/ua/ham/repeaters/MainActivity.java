@@ -602,6 +602,10 @@ public class MainActivity extends Activity {
       Reminders.scheduleAll(MainActivity.this);
     }
     @JavascriptInterface public void radioRestoreFile(String name) { radio("restore", name, 0, false, 2); }
+    @JavascriptInterface public String decodeImage(String b64) {
+      try { byte[] d = android.util.Base64.decode(b64, 0); if (d.length < UvK1.PROG_SIZE) return "";
+        return decodeChannels(java.util.Arrays.copyOf(d, UvK1.PROG_SIZE)).toString(); } catch (Exception e) { return ""; }
+    }
     @JavascriptInterface public String importBackup(String name, String b64) {
       try {
         byte[] d = android.util.Base64.decode(b64, 0);
