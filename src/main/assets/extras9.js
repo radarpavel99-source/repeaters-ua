@@ -359,3 +359,23 @@ window.addEventListener('DOMContentLoaded', () => {
     } catch (e) { console.error(e); }
   };
 });
+
+// ---------- Діагностика USB ----------
+window.addEventListener('DOMContentLoaded', () => {
+  const _r = render;
+  render = function () {
+    _r();
+    try {
+      if (tab === 'radio' && $('#rr') && !$('#rusb')) {
+        $('#rr').closest('.row').insertAdjacentHTML('afterend', '<div class="row"><button class="btn" id="rusb">🔌 Перевірити USB</button></div><div id="rusbo"></div>');
+        $('#rusb').onclick = () => {
+          const t = window.Android && Android.usbInfo ? Android.usbInfo() : 'Працює лише в застосунку на телефоні';
+          const none = /Пристроїв USB: 0/.test(t);
+          $('#rusbo').innerHTML = `<div class="box mono" style="white-space:pre-wrap;font-size:13px">${esc(t)}</div><div class="note">${none
+            ? 'Телефон не бачить жодного USB-пристрою. Причина не в застосунку: перевірте OTG-перехідник, увімкніть OTG у налаштуваннях телефона, спробуйте інший кабель (багато кабелів USB-C лише заряджають). На UV-K5(8) роз\'єм USB-C лише для зарядки — потрібен кабель для програмування (Kenwood, 2 штекери).'
+            : 'Зробіть знімок екрана й надішліть розробнику.'}</div>`;
+        };
+      }
+    } catch (e) { console.error(e); }
+  };
+});

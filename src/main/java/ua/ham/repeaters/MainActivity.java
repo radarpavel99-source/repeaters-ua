@@ -342,6 +342,24 @@ public class MainActivity extends Activity {
         startActivity(Intent.createChooser(i, name));
       });
     }
+    @JavascriptInterface public String usbInfo() {
+      StringBuilder b = new StringBuilder();
+      b.append("USB host (OTG): ").append(getPackageManager().hasSystemFeature("android.hardware.usb.host") ? "є" : "НЕМАЄ").append('\n');
+      UsbManager um = (UsbManager) getSystemService(Context.USB_SERVICE);
+      java.util.Collection<android.hardware.usb.UsbDevice> all = um.getDeviceList().values();
+      b.append("Пристроїв USB: ").append(all.size()).append('\n');
+      List<UsbSerialDriver> ds = UsbSerialProber.getDefaultProber().findAllDrivers(um);
+      for (android.hardware.usb.UsbDevice d : all) {
+        b.append(String.format("• %04X:%04X", d.getVendorId(), d.getProductId()));
+        try { if (d.getProductName() != null) b.append(" ").append(d.getProductName()); if (d.getManufacturerName() != null) b.append(" (").append(d.getManufacturerName()).append(")"); } catch (Exception ignored) {}
+        b.append("\n  інтерфейси:");
+        for (int i = 0; i < d.getInterfaceCount(); i++) b.append(" ").append(d.getInterface(i).getInterfaceClass());
+        String drv = "немає";
+        for (UsbSerialDriver x : ds) if (x.getDevice().equals(d)) drv = x.getClass().getSimpleName().replace("SerialDriver", "");
+        b.append("\n  драйвер: ").append(drv).append(", дозвіл: ").append(um.hasPermission(d) ? "так" : "ні").append('\n');
+      }
+      return b.toString();
+    }
     @JavascriptInterface public void radioRead() { radio("read", null, 0, false, 2); }
     @JavascriptInterface public void radioWrite(String json, int start, boolean narrow, int power) { radio("write", json, start, narrow, power); }
     /** HearHam не віддає CORS-заголовків, тому завантажуємо нативно й відбираємо лише Україну. */
