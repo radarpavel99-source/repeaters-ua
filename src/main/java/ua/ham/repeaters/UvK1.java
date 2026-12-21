@@ -70,10 +70,21 @@ public class UvK1 {
     return out;
   }
 
+  final StringBuilder junk = new StringBuilder(); int junkN = 0;
   private byte[] receive() throws IOException {
-    byte[] h = readExact(4, 1500);
-    if ((h[0] & 0xff) != 0xab || (h[1] & 0xff) != 0xcd || h[3] != 0) throw new IOException("Неправильний заголовок відповіді");
-    byte[] body = readExact(h[2] & 0xff, 1500);
+    // шукаємо початок пакета AB CD, пропускаючи сміття/відлуння
+    long end = System.currentTimeMillis() + 1500; int prev = -1;
+    while (true) {
+      if (System.currentTimeMillis() > end) throw new IOException("Рація не відповідає (тайм-аут)");
+      byte[] b1 = new byte[1]; int r = port.read(b1, 200); if (r <= 0) continue;
+      int c = b1[0] & 0xff;
+      if (prev == 0xab && c == 0xcd) break;
+      if (prev >= 0 && junkN < 24) { junk.append(String.format("%02X ", prev)); junkN++; }
+      prev = c;
+    }
+    byte[] h = readExact(2, 1500);
+    if (h[1] != 0) throw new IOException("Неправильний заголовок відповіді");
+    byte[] body = readExact(h[0] & 0xff, 1500);
     byte[] f = readExact(4, 1500);
     if ((f[2] & 0xff) != 0xdc || (f[3] & 0xff) != 0xba) throw new IOException("Неправильне завершення відповіді");
     return xor(body);
@@ -85,6 +96,9 @@ public class UvK1 {
     IOException last = null;
     for (int t = 0; t < 5; t++) {
       try {
+        try { port.purgeHwBuffers(true, true); } catch (Exception ignored) {}
+        if (t == 2) { try { port.setRTS(false); port.setDTR(false); } catch (Exception ignored) {} }
+        if (t == 3) { try { port.setRTS(true); port.setDTR(true); } catch (Exception ignored) {} }
         send(pkt);
         byte[] r = receive();
         if (r.length > 1 && r[0] == 0x18 && r[1] == 0x05)
@@ -96,7 +110,10 @@ public class UvK1 {
         return s.toString();
       } catch (IOException e) { last = e; if (e.getMessage() != null && e.getMessage().contains("прошивки")) throw e; }
     }
-    throw last != null ? last : new IOException("Немає відповіді");
+    String m = last != null ? last.getMessage() : "Немає відповіді";
+    if (junkN > 0) m += ". Від рації прийшли незрозумілі байти: " + junk.toString().trim() + " — можливо, інша швидкість або протокол.";
+    else m += ". Від рації не прийшло жодного байта: щільно втисніть штекер у рацію (до клацання), рація має бути ввімкнена і не в меню.";
+    throw new IOException(m);
   }
 
   public byte[] readMem(int offset, int len) throws IOException {

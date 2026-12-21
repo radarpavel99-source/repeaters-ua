@@ -163,6 +163,7 @@ public class MainActivity extends Activity {
         port.open(conn);
         port.setParameters(38400, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE);
         try { port.setDTR(true); port.setRTS(true); } catch (Exception ignored) {}
+        try { Thread.sleep(300); } catch (InterruptedException ignored) {}
         UvK1 r = new UvK1(port);
         msg("З'єднання з рацією…", false);
         String fw = r.hello();
