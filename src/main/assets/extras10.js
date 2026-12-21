@@ -374,9 +374,54 @@ if (typeof CHANGES === 'object' && CHANGES['4.9']) CHANGES['4.9'].push('Спек
     });
     Object.keys(cur).forEach(k => { if (!seen[k]) delete cur[k]; });
   }
+
+  // ── Великий спектр (екран спектра F4HWN): підписи шрифтом 3x5 у рядку y=57, крива у рядках 16…48
+  const F35 = {'0': [0x1e, 0x11, 0x0f], '1': [0x02, 0x1f, 0x00], '2': [0x19, 0x15, 0x12], '3': [0x11, 0x15, 0x0a], '4': [0x07, 0x04, 0x1f], '5': [0x17, 0x15, 0x09], '6': [0x1e, 0x15, 0x1d], '7': [0x19, 0x05, 0x03], '8': [0x1f, 0x15, 0x1f], '9': [0x17, 0x15, 0x0f], '.': [0x00, 0x10, 0x00]};
+  const c35 = x => { let v = 0; for (let j = 0; j < 6; j++) if (x < 128) v |= bit(x, 57 + j) << j; return v; };
+  function rd35(x0) {
+    let t = '';
+    for (let x = x0; x + 2 < 128; x += 4) {
+      const g = [c35(x), c35(x + 1), c35(x + 2)]; const ch = Object.keys(F35).find(k => F35[k].every((v, i) => v === g[i]));
+      if (!ch) break; t += ch;
+    }
+    return t;
+  }
+  let spPk = [];
+  function spectrum() {
+    const box = document.getElementById('spbox'); if (!box || !fb) return;
+    const a = parseFloat(rd35(0)), b = parseFloat(rd35(93));
+    if (!(a > 0 && b > a && b - a < 500)) { box.style.display = 'none'; return; }
+    box.style.display = '';
+    const lv = [];
+    for (let x = 0; x < 128; x++) {
+      let v = 0; for (let y = 16; y <= 48; y++) if (bit(x, y) && (bit(x, y + 1) || bit(x, y + 2))) { v = 48 - y; break; }
+      lv.push(v);
+    }
+    const fx = x => a + (b - a) * x / 127;
+    const cv = document.getElementById('spc'), g = cv.getContext('2d'), W = cv.width, H = cv.height, B = 50;
+    g.fillStyle = '#0d1117'; g.fillRect(0, 0, W, H);
+    g.strokeStyle = '#263040'; g.fillStyle = '#8b96a5'; g.font = '30px sans-serif';
+    for (let i = 0; i <= 4; i++) { const x = i / 4 * (W - 1); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H - B); g.stroke(); const t = fx(i / 4 * 127).toFixed(3); g.textAlign = i === 0 ? 'left' : i === 4 ? 'right' : 'center'; g.fillText(t, x, H - 12); }
+    const bw = W / 128;
+    for (let x = 0; x < 128; x++) { const h = lv[x] / 32 * (H - B - 10); g.fillStyle = lv[x] > 20 ? '#F2A65A' : '#5FD3B4'; g.fillRect(x * bw, H - B - h, bw - 1, h); }
+    // піки: локальні максимуми, помітно вищі за середній рівень
+    const avg = lv.reduce((s, v) => s + v, 0) / 128; spPk = [];
+    for (let x = 1; x < 127; x++) if (lv[x] >= avg + 6 && lv[x] >= lv[x - 1] && lv[x] > lv[x + 1]) spPk.push({x, v: lv[x], f: fx(x)});
+    spPk.sort((p, q) => q.v - p.v); spPk = spPk.slice(0, 5);
+    g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = 'bold 20px sans-serif';
+    spPk.forEach(p => { const y = H - B - p.v / 32 * (H - B - 10); g.fillText('▼', p.x * bw + bw / 2, Math.max(20, y - 4)); });
+    document.getElementById('spr').textContent = a.toFixed(5) + ' … ' + b.toFixed(5) + ' МГц · крок ' + ((b - a) / 127 * 1000).toFixed(1) + ' кГц/піксель';
+    document.getElementById('spl').innerHTML = spPk.length ? spPk.map(p => `<button class="chip" data-spf="${p.f}">➕ ${p.f.toFixed(4)}</button>`).join(' ') : '<span class="muted">Піків немає</span>';
+    document.querySelectorAll('[data-spf]').forEach(e => e.onclick = () => spAdd(+e.dataset.spf));
+  }
+  function spAdd(f) {
+    found.unshift({f, t: Date.now()}); localStorage.scrFound = JSON.stringify(found.slice(0, 200)); listF();
+    addChannels([{name: ('S' + f.toFixed(3)).slice(0, 10), rx: f, off: 0, tone: '', narrow: false, power: 0, txoff: !(f >= 144 && f <= 146 || f >= 430 && f <= 440)}]);
+  }
+  window.__spRead = () => [rd35(0), rd35(93), spPk];
   window.radioScreen = function (b64) {
     const s = atob(b64); fb = new Uint8Array(1024); for (let i = 0; i < 1024; i++) fb[i] = s.charCodeAt(i);
-    draw(); track();
+    draw(); track(); spectrum();
   };
   function listF() {
     const el = document.getElementById('scl'); if (!el) return;
@@ -389,6 +434,9 @@ if (typeof CHANGES === 'object' && CHANGES['4.9']) CHANGES['4.9'].push('Спек
     m.innerHTML = moreTabs() + `<div class="form">
       <div class="muted">Екран рації на телефоні в реальному часі. Застосунок читає частоту з екрана, і коли сканування зупиняється на сигналі, записує її в список нижче — звідти можна додати в канали.<br><b>Прошивка визначається сама:</b> F4HWN зі SCREENSHOT — показує екран і ловить частоти; інші (стокова, Каріна тощо) — показує рівень сигналу, якщо прошивка його віддає. Рацію підключіть кабелем і ввімкніть звичайно.</div>
       <canvas id="scv" width="128" height="64" style="width:100%;image-rendering:pixelated;border-radius:8px;background:#cacdbe;margin-top:8px"></canvas>
+      <div id="spbox" style="display:none;margin-top:8px"><b>📊 Спектр з рації</b> <span class="muted" id="spr"></span>
+        <canvas id="spc" width="1024" height="440" style="width:100%;border-radius:8px;margin-top:4px"></canvas>
+        <div class="muted">Торкніться графіка, щоб узяти частоту. Піки (▼) — одним натиском у канали:</div><div id="spl"></div></div>
       <div id="scf" class="box">${on ? '' : 'Натисніть «Показати екран»'}</div>
       <button class="btn ${on ? '' : 'pri'}" id="scgo">${on ? '⏹ Зупинити' : '📺 Показати екран'}</button>
       <div class="box mono" id="rlog" style="font-size:13px;white-space:pre-wrap">${esc(rlog.join('\n')) || ''}</div>
@@ -402,7 +450,9 @@ if (typeof CHANGES === 'object' && CHANGES['4.9']) CHANGES['4.9'].push('Спек
     $('#scsh').onclick = () => shareTxt('found_freqs.csv', 'Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Comment\n' +
       [...new Set(found.map(x => x.f.toFixed(5)))].map((f, i) => [i, 'S' + (+f).toFixed(3), (+f).toFixed(6), '', '0.000000', '', 88.5, 88.5, '023', 'NN', 'FM', '12.50', '', 'знайдено сканом ' + new Date(found.find(x => x.f.toFixed(5) === f).t).toLocaleString('uk-UA').replace(/,/g, '')].join(',')).join('\n'));
     $('#sccl').onclick = () => { if (confirm('Очистити список знайдених частот?')) { found = []; localStorage.scrFound = '[]'; listF(); } };
-    draw(); listF();
+    const sc = document.getElementById('spc');
+    sc.onclick = e => { const r = sc.getBoundingClientRect(), a = parseFloat(rd35(0)), b = parseFloat(rd35(93)); if (!(b > a)) return; const f = a + (b - a) * Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); if (confirm('Додати ' + f.toFixed(4) + ' МГц у канали?')) spAdd(Math.round(f * 2000) / 2000); };
+    draw(); listF(); spectrum();
   }
   const g = MENU.find(x => x[0] === 'Рація'); if (g) g[1].push(['scr', '📺', 'Екран рації наживо']);
   if (typeof DESC === 'object') DESC.scr = 'що сканує рація, знайдені частоти';
@@ -427,5 +477,5 @@ if (typeof CHANGES === 'object' && CHANGES['4.9']) CHANGES['4.9'].push('Спек
       (d > -100 ? '<b>Є сигнал!</b> Подивіться частоту на рації.' : 'Тиша');
   };
   window.__scrOcr = () => ocr();
-  if (typeof CHANGES === 'object') CHANGES['5.0'] = ['Рація → Екран рації наживо (F4HWN): що сканує рація видно на телефоні; частоти, де сканування зупинилося, зберігаються в список — у канали або CSV', 'Автовизначення прошивки: якщо екран не транслюється (стокова, Каріна…), показується рівень сигналу']; if (typeof CHANGES === 'object') CHANGES['5.1'] = ['Рівень сигналу: замість «тайм-аут» — зрозуміле пояснення, якщо прошивка його не підтримує'];
+  if (typeof CHANGES === 'object') CHANGES['5.0'] = ['Рація → Екран рації наживо (F4HWN): що сканує рація видно на телефоні; частоти, де сканування зупинилося, зберігаються в список — у канали або CSV', 'Автовизначення прошивки: якщо екран не транслюється (стокова, Каріна…), показується рівень сигналу']; if (typeof CHANGES === 'object') CHANGES['5.2'] = ['Великий спектр на телефоні: увімкніть спектр на рації з F4HWN — у «Екран рації наживо» він показується на весь екран з підписами частот, піки й частоту під пальцем можна додати в канали']; if (typeof CHANGES === 'object') CHANGES['5.1'] = ['Рівень сигналу: замість «тайм-аут» — зрозуміле пояснення, якщо прошивка його не підтримує'];
 })();
