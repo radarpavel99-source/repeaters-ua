@@ -164,6 +164,24 @@ public class MainActivity extends Activity {
         port.open(conn);
         port.setParameters(38400, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE);
         try { port.setDTR(true); port.setRTS(true); } catch (Exception ignored) {}
+        if (op.equals("flash")) {
+          byte[] fw = android.util.Base64.decode(json, 0);
+          Flasher fl = new Flasher(port);
+          msg("Чекаю рацію в режимі прошивки (до 30 с)…", false);
+          String bl = fl.waitBootloader(30);
+          msg("Завантажувач: " + bl, false);
+          if (bl.startsWith("7.")) {
+            if (fw.length > Flasher.MAX) throw new Exception("Файл завеликий для UV-K1 / K5 V3 (" + fw.length + " байт)");
+            msg("Рація UV-K1 / UV-K5 V3 — пишу…", false);
+            fl.flash(fw, bl, m -> msg(m, false));
+          } else if (bl.matches("^[1-5]\\..*")) {
+            if (fw.length > 0xF000) throw new Exception("Файл завеликий для UV-K5 / K5(8) (" + fw.length + " байт, максимум 61440). Мабуть, це прошивка для K1 / K5 V3 — для цієї рації вона не підходить.");
+            msg("Рація UV-K5 / K5(8) / K6 — пишу…", false);
+            fl.flashClassic(fw, m -> msg(m, false));
+          } else throw new Exception("Завантажувач «" + bl + "» невідомий (можливо, UV-K10 або змінений завантажувач). Прошивку зупинено, щоб не зіпсувати рацію. Надішліть розробнику цей рядок.");
+          msg("Готово: прошивку записано. Рація перезавантажиться сама (якщо ні — вимкніть і ввімкніть).", true);
+          return;
+        }
         try { Thread.sleep(300); } catch (InterruptedException ignored) {}
         UvK1 r = new UvK1(port);
         msg("З'єднання з рацією…", false);
@@ -557,6 +575,7 @@ public class MainActivity extends Activity {
         return "";
       } catch (Exception e) { return "Помилка: " + e.getMessage(); }
     }
+    @JavascriptInterface public void flashFirmware(String b64) { radio("flash", b64, 0, false, 2); }
     @JavascriptInterface public String listBackups() {
       JSONArray a = new JSONArray();
       File[] bs = getExternalFilesDir(null).listFiles((d, n) -> n.startsWith("uvk1_backup_"));

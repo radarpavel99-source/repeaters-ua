@@ -379,3 +379,45 @@ window.addEventListener('DOMContentLoaded', () => {
     } catch (e) { console.error(e); }
   };
 });
+
+// ---------- Прошивка рації з файлу .bin ----------
+function fwCheck(u) {
+  // Незашифрована прошивка Cortex-M починається з таблиці векторів: стек 0x20xxxxxx, адреса старту — непарна, у флеші.
+  const w = o => (u[o] | u[o + 1] << 8 | u[o + 2] << 16 | u[o + 3] << 24) >>> 0;
+  if (u.length < 4096) return 'Файл замалий для прошивки.';
+  if (u.length > 120 * 1024) return 'Файл завеликий (більше 120 КБ) — це не прошивка рації.';
+  const sp = w(0), rs = w(4);
+  if ((sp >>> 24) !== 0x20 || !(rs & 1) || rs > 0x08100000 || (rs >>> 24 !== 0 && rs >>> 24 !== 8))
+    return 'Це не схоже на незашифровану прошивку. Можливо, файл зашифрований (офіційний «packed»). Візьміть незашифрований .bin (зазвичай без слова «packed» у назві).';
+  return '';
+}
+function renderFw(m) {
+  m.innerHTML = moreTabs() + `<div class="form"><div class="note" style="border-left:3px solid #F25F5C"><b>Увага: прошивка замінює програму рації.</b> Неправильний файл або обрив кабелю під час запису можуть залишити рацію без прошивки. Відновити її тоді можна повторною прошивкою (завантажувач не перезаписується). Налаштування й канали зазвичай зберігаються, але зробіть копію: «Рація» → «Зчитати з рації».</div>
+  <div class="box"><b>Підтримується</b><div class="muted" style="margin-top:4px">• UV-K1, UV-K5 V3 — завантажувач 7.x, файл до 120 КБ<br>• UV-K5, UV-K5(8), UV-K6 — завантажувач 2.x–5.x, файл до 60 КБ<br>• UV-K10 та невідомі завантажувачі — застосунок зупиниться й покаже версію, нічого не записавши</div></div>
+  <div class="box"><b>Як прошити</b><div class="muted" style="margin-top:4px">1. Виберіть файл .bin саме для вашої моделі.<br>2. Вимкніть рацію, підключіть кабель.<br>3. Затисніть <b>PTT</b> і ввімкніть рацію — екран темний, світиться ліхтарик (режим прошивки). Відпустіть PTT.<br>4. Натисніть «Прошити». Не від'єднуйте кабель до слова «Готово».</div></div>
+  <button class="btn" id="fwf">📂 Вибрати файл .bin</button><div id="fwi" class="muted" style="margin:6px 0">${window._fw ? `Файл: <b>${esc(_fw.name)}</b>, ${(_fw.b.length / 1024).toFixed(1)} КБ` : 'Файл не вибрано'}</div>
+  <button class="btn pri" id="fwgo" ${window._fw ? '' : 'disabled'}>⚡ Прошити</button>
+  <div class="box mono" id="rlog" style="font-size:13px;white-space:pre-wrap">${esc(rlog.join('\n')) || 'Журнал порожній'}</div></div>`;
+  $('#fwf').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.bin,application/octet-stream,*/*';
+    i.onchange = () => { const f = i.files[0]; if (!f) return; const r = new FileReader();
+      r.onload = () => { const u = new Uint8Array(r.result), e = fwCheck(u); if (e) { window._fw = null; render(); return alert(e); } window._fw = {name: f.name, b: u}; render(); };
+      r.readAsArrayBuffer(f); };
+    i.click(); };
+  $('#fwgo').onclick = () => {
+    if (!window._fw) return; if (!window.Android || !Android.flashFirmware) return alert('Працює лише в застосунку на телефоні');
+    if (!confirm(`Прошити рацію файлом ${_fw.name}?\n\nПереконайтеся, що файл саме для вашої моделі, а рація в режимі прошивки (ввімкнена з натиснутим PTT).`)) return;
+    let s = ''; for (let j = 0; j < _fw.b.length; j += 8192) s += String.fromCharCode.apply(null, _fw.b.subarray(j, j + 8192));
+    rlog = []; Android.flashFirmware(btoa(s));
+  };
+}
+(function () {
+  const g = MENU.find(x => x[0] === 'Рація'); if (g) g[1].push(['fw', '⚡', 'Прошивка рації']);
+  if (typeof DESC === 'object') DESC.fw = 'залити .bin у K1, K5(8)';
+  if (typeof CHANGES === 'object') CHANGES['3.9'] = ['Меню → Прошивка рації: заливання прошивки з файлу .bin у UV-K1 / K5 V3 та UV-K5 / K5(8) / K6', 'Копії рації: «Лише канали» — перенести канали в іншу рацію', 'Запис каналів для прошивки autumn rain'];
+})();
+window.addEventListener('DOMContentLoaded', () => {
+  const _rm = renderMore;
+  renderMore = function (m) { if (msub === 'fw') { $('#title').textContent = 'Прошивка рації'; return renderFw(m); } _rm(m); };
+  const _msg = radioMsg;
+  radioMsg = function (t, done) { if (/^Прошивка… /.test(t) && /^Прошивка… /.test(rlog[rlog.length - 1] || '')) rlog.pop(); _msg(t, done); };
+});
