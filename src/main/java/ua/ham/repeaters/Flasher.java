@@ -14,6 +14,8 @@ public class Flasher {
   public Flasher(UsbSerialPort p) { port = p; }
   /** true — завантажувач UV-K10 / K10 Pro (ID 0x02C0…, CRC-16/0x8408), за f0c/uv-k10-pro-flasher. */
   public boolean k10 = false;
+  /** Завантажувач знову шле сигнали — рація перезапустилась посеред запису. */
+  public static class Restart extends IOException { Restart() { super("Рація перезапустилась під час запису"); } }
   static int crc8408(byte[] d, int off, int len) {
     int c = 0xffff;
     for (int i = 0; i < len; i++) { c ^= d[off + i] & 0xff; for (int k = 0; k < 8; k++) c = (c & 1) != 0 ? (c >>> 1) ^ 0x8408 : c >>> 1; }
@@ -127,6 +129,7 @@ public class Flasher {
       while (!ok && !err && System.currentTimeMillis() < end) {
         fill(30); byte[] r;
         while ((r = recv()) != null) {
+          if (idx > 0 && r.length >= 4 && u16(r, 0) == idBeacon) throw new Restart();
           if (r.length < 12 || u16(r, 0) != idAck) continue;
           if (u16(r, 8) != idx) continue;
           if (u16(r, 10) != 0) err = true; else ok = true;

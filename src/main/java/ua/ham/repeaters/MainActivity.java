@@ -253,12 +253,27 @@ public class MainActivity extends Activity {
             if (!inApp) throw new Exception("Цей файл не для UV-K10 (вектор скидання 0x" + Integer.toHexString(rv) + ", а має бути 0x08002000…0x0801FFFF). Для K10 потрібен «сирий» .bin саме для K10 (напр. f4hwn.k10.bin). Нічого не записано.");
             if (fw.length > Flasher.MAX) throw new Exception("Файл завеликий для UV-K10 (" + fw.length + " байт, максимум 122880)");
             msg("Рація UV-K10 / K10 Pro — пишу…", false);
-            fl.flash(fw, bl, m -> msg(m, false));
+            for (int att = 1; ; att++) {
+              try { fl.flash(fw, bl, m -> msg(m, false)); break; }
+              catch (IOException e) {
+                if (att >= 6) throw e;
+                msg("⚠ " + e.getMessage() + ". Починаю заново (спроба " + (att + 1) + " з 6), чекаю рацію в режимі прошивки до 60 с…", false);
+                bl = fl.waitBootloader(60);
+              }
+            }
           } else if (bl.startsWith("7.")) {
             if (!inApp) throw new Exception("Цей файл не для UV-K1 / K5 V3 (вектор скидання 0x" + Integer.toHexString(rv) + "). Нічого не записано.");
             if (fw.length > Flasher.MAX) throw new Exception("Файл завеликий для UV-K1 / K5 V3 (" + fw.length + " байт)");
             msg("Рація UV-K1 / UV-K5 V3 — пишу…", false);
-            fl.flash(fw, bl, m -> msg(m, false));
+            for (int att = 1; ; att++) {
+              try { fl.flash(fw, bl, m -> msg(m, false)); break; }
+              catch (IOException e) {
+                if (att >= 6) throw new Exception("Рація перезапускалась " + att + " разів підряд. Зарядіть її (або поставте на зарядку), вимкніть ліхтарик і спробуйте ще раз. " + e.getMessage());
+                msg("⚠ " + (e instanceof Flasher.Restart ? "Рація перезапустилась" : e.getMessage()) + ". Починаю запис заново (спроба " + (att + 1) + " з 6). Якщо рація вийшла з режиму прошивки — вимкніть її і ввімкніть з натиснутим PTT (чекаю до 60 с)…", false);
+                bl = fl.waitBootloader(60);
+                msg("Завантажувач: " + bl + " — пишу заново…", false);
+              }
+            }
           } else if (bl.matches("^[1-5]\\..*")) {
             if (inApp || fw.length > 0xF000) throw new Exception("Ця прошивка для K1 / K5 V3 / K10 — для старого UV-K5 / K5(8) вона не підходить. Нічого не записано.");
             msg("Рація UV-K5 / K5(8) / K6 — пишу…", false);
