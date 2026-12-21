@@ -190,7 +190,23 @@ public class MainActivity extends Activity {
               final String js = "radioScreen(\"" + android.util.Base64.encodeToString(fb, android.util.Base64.NO_WRAP) + "\")";
               runOnUiThread(() -> web.evaluateJavascript(js, null)); lastSend = now; dirty = false;
             }
-            if (!told && now - lastData > 5000) { told = true; msg("Рація не надсилає екран. Ця функція є лише в прошивках F4HWN зі збіркою SCREENSHOT (UV-K5/K5(8)/K6/K1). Інші прошивки її не мають.", false); }
+            if (!told && now - lastData > 5000) {
+              told = true;
+              // Автовизначення: екрана немає — питаємо прошивку і переходимо на рівень сигналу
+              String fwn = "?";
+              try { fwn = new UvK1(port).hello(); } catch (Exception e) { msg("Рація не відповідає: " + e.getMessage(), false); }
+              final String jf = "scrFallback(" + JSONObject.quote(fwn) + ")";
+              runOnUiThread(() -> web.evaluateJavascript(jf, null));
+              msg("Прошивка «" + fwn + "» не надсилає екран (це вміють лише F4HWN зі SCREENSHOT). Показую рівень сигналу — коли рація зупиняється на сигналі, це видно тут.", false);
+              UvK1 ur = new UvK1(port); int fails = 0;
+              while (scrOn && fails < 10) {
+                try { int[] v = ur.rssi(); fails = 0; final String js = "rssiData(" + v[0] + "," + v[1] + "," + v[2] + ")"; runOnUiThread(() -> web.evaluateJavascript(js, null)); }
+                catch (Exception e) { fails++; }
+                try { Thread.sleep(150); } catch (InterruptedException ignored) {}
+              }
+              if (fails >= 10) msg("Ця прошивка не віддає і рівень сигналу.", false);
+              break;
+            }
           }
           msg("Трансляцію зупинено.", true);
           return;

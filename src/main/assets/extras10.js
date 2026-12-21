@@ -325,3 +325,107 @@ if (typeof CHANGES === 'object') CHANGES['4.8'] = ['Канали: у списк�
   if (typeof CHANGES === 'object') CHANGES['4.9'] = ['Ефір → Спектроаналізатор: спектр і «водоспад» звуку з рації, частота піку, визначення субтону CTCSS, DTMF і тону 1750 Гц'];
 })();
 if (typeof CHANGES === 'object' && CHANGES['4.9']) CHANGES['4.9'].push('Спектроаналізатор: рівень сигналу з підключеної рації в реальному часі (дБм, S-метр, графік)');
+
+// ===== v4.9: екран рації наживо (F4HWN SCREENSHOT) + розпізнавання частот =====
+(function () {
+  const BIG = [[252,254,254,6,6,6,6,254,254,252,63,127,127,96,96,96,96,127,127,63],[0,0,24,28,254,254,254,0,0,0,0,0,96,96,127,127,127,96,96,0],[28,30,30,6,6,6,134,254,254,124,96,112,120,124,110,103,99,97,96,96],[12,14,14,134,134,134,134,254,254,124,48,112,112,97,97,97,97,127,127,62],[128,192,224,112,56,28,14,254,254,254,15,15,15,12,12,12,12,127,127,127],[254,254,254,198,198,198,198,198,198,134,48,112,112,96,96,96,96,127,127,63],[248,252,254,198,198,198,198,198,198,128,63,127,127,96,96,96,96,127,127,63],[14,14,14,6,6,134,230,254,126,30,0,0,0,0,124,127,127,3,0,0],[124,254,254,134,134,134,134,254,254,124,63,127,127,97,97,97,97,127,127,63],[252,254,254,6,6,6,6,254,254,252,1,99,99,99,99,99,99,127,63,31]];
+  let fb = null, on = false, cur = {}, found = JSON.parse(localStorage.scrFound || '[]');
+  const bit = (x, y) => (fb[(y * 128 + x) >> 3] >> ((y * 128 + x) & 7)) & 1;
+  const col = (x, s) => { let v = 0; for (let b = 0; b < 8; b++) v |= bit(x, s * 8 + b) << b; return v; };
+  function ocr() {
+    const out = [];
+    for (let s = 1; s <= 6; s++) {
+      const top = [], bot = []; for (let x = 0; x < 128; x++) { top[x] = col(x, s); bot[x] = col(x, s + 1); }
+      const hits = [];
+      for (let x = 0; x <= 118; x++) for (let d = 0; d < 10; d++) {
+        let ok = true; for (let k = 0; k < 10 && ok; k++) ok = top[x + k] === BIG[d][k] && bot[x + k] === BIG[d][10 + k];
+        if (ok) { hits.push([x, d]); break; }
+      }
+      if (hits.length < 3) continue;
+      let str = String(hits[0][1]);
+      for (let i = 1; i < hits.length; i++) {
+        const gap = hits[i][0] - hits[i - 1][0];
+        if (gap === 13) str += hits[i][1];
+        else if (gap === 16 && bot[hits[i - 1][0] + 11] === 0x60 && top[hits[i - 1][0] + 11] === 0) str += '.' + hits[i][1];
+        else { if (/\./.test(str)) out.push([s, str]); str = String(hits[i][1]); }
+      }
+      if (/\./.test(str)) out.push([s, str]);
+    }
+    return out.map(([s, t]) => [s, parseFloat(t)]).filter(([, f]) => f >= 18 && f <= 1300);
+  }
+  function draw() {
+    const cv = document.getElementById('scv'); if (!cv || !fb) return;
+    const g = cv.getContext('2d'), im = g.createImageData(128, 64);
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 128; x++) { const o = (y * 128 + x) * 4, p = bit(x, y); im.data[o] = p ? 20 : 202; im.data[o + 1] = p ? 20 : 205; im.data[o + 2] = p ? 20 : 190; im.data[o + 3] = 255; }
+    g.putImageData(im, 0, 0);
+  }
+  function track() {
+    const now = Date.now(), fs = ocr(), el = document.getElementById('scf');
+    if (el) el.innerHTML = fs.length ? 'На екрані: ' + fs.map(([, f]) => '<b class="mono">' + f.toFixed(3) + '</b>').join(' · ') : 'Частоту на екрані не розпізнано';
+    const seen = {};
+    fs.forEach(([s, f]) => {
+      seen[s] = 1; const c = cur[s];
+      if (!c || Math.abs(c.f - f) > 1e-6) cur[s] = {f, t: now, done: false};
+      else if (!c.done && now - c.t > 2500) {   // частота тримається 2,5 с — сканування зупинилося на сигналі
+        c.done = true;
+        const last = found[0];
+        if (!(last && Math.abs(last.f - f) < 1e-6 && now - last.t < 60000)) { found.unshift({f, t: now}); found = found.slice(0, 200); localStorage.scrFound = JSON.stringify(found); listF(); }
+      }
+    });
+    Object.keys(cur).forEach(k => { if (!seen[k]) delete cur[k]; });
+  }
+  window.radioScreen = function (b64) {
+    const s = atob(b64); fb = new Uint8Array(1024); for (let i = 0; i < 1024; i++) fb[i] = s.charCodeAt(i);
+    draw(); track();
+  };
+  function listF() {
+    const el = document.getElementById('scl'); if (!el) return;
+    const g = {}; found.forEach(x => { const k = x.f.toFixed(5); (g[k] = g[k] || {f: x.f, n: 0, t: x.t}).n++; });
+    const l = Object.values(g).sort((a, b) => b.t - a.t);
+    el.innerHTML = l.length ? l.map((x, i) => `<div class="freq"><div><div class="mono" style="font-size:20px;font-weight:700">${x.f.toFixed(4)}</div><div class="muted">${new Date(x.t).toLocaleString('uk-UA', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'})} · разів: ${x.n}</div></div><button class="chip" data-sadd="${x.f}">➕ У канали</button></div>`).join('') : '<div class="muted">Поки нічого. Запустіть сканування на рації — частоти, на яких воно зупиняється (є сигнал), з’являться тут.</div>';
+    el.querySelectorAll('[data-sadd]').forEach(b => b.onclick = () => { const f = +b.dataset.sadd; addChannels([{name: ('S' + f.toFixed(3)).slice(0, 10), rx: f, off: 0, tone: '', narrow: f >= 446 && f < 446.2, power: 0, txoff: !(f >= 144 && f <= 146 || f >= 430 && f <= 440)}]); });
+  }
+  function renderScr(m) {
+    m.innerHTML = moreTabs() + `<div class="form">
+      <div class="muted">Екран рації на телефоні в реальному часі. Застосунок читає частоту з екрана, і коли сканування зупиняється на сигналі, записує її в список нижче — звідти можна додати в канали.<br><b>Прошивка визначається сама:</b> F4HWN зі SCREENSHOT — показує екран і ловить частоти; інші (стокова, Каріна тощо) — показує рівень сигналу, якщо прошивка його віддає. Рацію підключіть кабелем і ввімкніть звичайно.</div>
+      <canvas id="scv" width="128" height="64" style="width:100%;image-rendering:pixelated;border-radius:8px;background:#cacdbe;margin-top:8px"></canvas>
+      <div id="scf" class="box">${on ? '' : 'Натисніть «Показати екран»'}</div>
+      <button class="btn ${on ? '' : 'pri'}" id="scgo">${on ? '⏹ Зупинити' : '📺 Показати екран'}</button>
+      <div class="box mono" id="rlog" style="font-size:13px;white-space:pre-wrap">${esc(rlog.join('\n')) || ''}</div>
+      <h3 style="margin:14px 0 4px">Знайдені частоти</h3><div id="scl" class="list"></div>
+      <div class="row"><button class="btn" id="scsh">📤 Зберегти список (CSV)</button><button class="btn" id="sccl">🗑 Очистити</button></div></div>`;
+    $('#scgo').onclick = () => {
+      if (!window.Android || !Android.screenStart) return alert('Працює лише в застосунку на телефоні');
+      if (on) { Android.screenStop(); on = false; } else { on = true; rlog = []; cur = {}; Android.screenStart(); }
+      render();
+    };
+    $('#scsh').onclick = () => shareTxt('found_freqs.csv', 'Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Comment\n' +
+      [...new Set(found.map(x => x.f.toFixed(5)))].map((f, i) => [i, 'S' + (+f).toFixed(3), (+f).toFixed(6), '', '0.000000', '', 88.5, 88.5, '023', 'NN', 'FM', '12.50', '', 'знайдено сканом ' + new Date(found.find(x => x.f.toFixed(5) === f).t).toLocaleString('uk-UA').replace(/,/g, '')].join(',')).join('\n'));
+    $('#sccl').onclick = () => { if (confirm('Очистити список знайдених частот?')) { found = []; localStorage.scrFound = '[]'; listF(); } };
+    draw(); listF();
+  }
+  const g = MENU.find(x => x[0] === 'Рація'); if (g) g[1].push(['scr', '📺', 'Екран рації наживо']);
+  if (typeof DESC === 'object') DESC.scr = 'що сканує рація, знайдені частоти';
+  window.addEventListener('DOMContentLoaded', () => {
+    const _rm = renderMore;
+    renderMore = function (m) { if (msub === 'scr') { $('#title').textContent = 'Екран рації наживо'; return renderScr(m); } _rm(m); };
+    const r0 = render; render = function () { if (on && !(tab === 'more' && msub === 'scr') && window.Android && Android.screenStop) { Android.screenStop(); on = false; } return r0.apply(this, arguments); };
+    const _msg = radioMsg; radioMsg = function (t, done) { if (on && done) on = false; return _msg(t, done); };
+  });
+  window.scrFallback = function (fw) {
+    const el = document.getElementById('scf');
+    if (el) el.innerHTML = 'Прошивка: <b>' + esc(fw) + '</b> — екран не транслює.<br>Режим рівня сигналу: <span id="scr2" class="mono">…</span>';
+    const c = document.getElementById('scv'); if (c) c.style.display = 'none';
+  };
+  const _rd = window.rssiData;
+  window.rssiData = function (r, n, g) {
+    if (_rd) try { _rd(r, n, g); } catch (e) {}
+    const el = document.getElementById('scr2'); if (!el) return;
+    const d = r / 2 - 160, s = d <= -73 ? Math.max(0, Math.round((d + 127) / 6)) : 9;
+    el.innerHTML = '<span style="font-size:22px;font-weight:700">' + d.toFixed(1) + ' дБм</span> · S' + s + (d > -73 ? '+' + Math.round(d + 73) : '') +
+      '<div style="height:10px;background:#333;border-radius:5px;margin-top:4px"><div style="height:10px;border-radius:5px;background:' + (d > -100 ? '#4c4' : '#888') + ';width:' + Math.min(100, Math.max(0, (d + 130) / 80 * 100)) + '%"></div></div>' +
+      (d > -100 ? '<b>Є сигнал!</b> Подивіться частоту на рації.' : 'Тиша');
+  };
+  window.__scrOcr = () => ocr();
+  if (typeof CHANGES === 'object') CHANGES['5.0'] = ['Рація → Екран рації наживо (F4HWN): що сканує рація видно на телефоні; частоти, де сканування зупинилося, зберігаються в список — у канали або CSV', 'Автовизначення прошивки: якщо екран не транслюється (стокова, Каріна…), показується рівень сигналу'];
+})();
