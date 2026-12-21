@@ -383,7 +383,7 @@ function renderRadio(m){$('#title').textContent='Рація Quansheng K1 · K5(8
  <div class="row"><button class="btn" id="rtpl" ${rch?'':'disabled'}>Шаблон «чиста рація»</button></div>
  <div class="row"><button class="btn pri" id="rwe" ${nch?'':'disabled'}>Записати зміни (${nch})</button>${nch?'<button class="btn" id="rundo">Скасувати зміни</button>':''}</div>
  <div class="box mono" id="rlog" style="font-size:13px;white-space:pre-wrap">${esc(rlog.join('\n'))||'Журнал порожній'}</div>
- <div class="list">${list.map(({n,c})=>`<button class="card" data-ch="${n}" style="${rchg[n]?'outline:2px solid #F2A65A':''}"><div class="km"><b class="mono">${n}</b><span>${rchg[n]?'змінено':''}</span></div>
+ <div class="muted" style="margin:4px 0">Затисніть канал і перетягніть на нове місце.</div><div class="list">${list.map(({n,c})=>`<button class="card" data-ch="${n}" style="-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;${rchg[n]?'outline:2px solid #F2A65A':''}"><div class="km"><b class="mono">${n}</b><span>${rchg[n]?'змінено':''}</span></div>
  <div style="flex:1;min-width:0">${c?`<div style="display:flex;justify-content:space-between"><b>${esc(c.name||'—')}</b><span class="muted">${c.am?'AM':c.narrow?'NFM':'FM'} · ${['Low','Mid','High'][c.power]||''}</span></div>
  <div class="mono f">${fmtF(c.rx)} <span class="sh">${c.off?(c.off>0?'+':'')+c.off:''}</span></div><div class="muted">${c.txoff?'<b style="color:#F2A65A">лише прийом</b> · ':''}${esc(toneTxt(c.tone))||'без тону'}${c.scan1?' · скан 1':''}${c.scan2?' · скан 2':''}</div>`:'<b style="color:#F25F5C">Буде видалено</b>'}</div></button>`).join('')}</div>`;
  m.querySelectorAll('[data-ch]').forEach(b=>b.onclick=()=>{redit=+b.dataset.ch;render();});

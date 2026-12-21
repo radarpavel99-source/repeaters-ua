@@ -62,3 +62,54 @@
   });
 })();
 if (typeof CHANGES === 'object') CHANGES['4.5'] = ['Канали: кнопки «⬆ Вище / ⬇ Нижче» у вікні каналу — переставляють канал, номери комірок лишаються'];
+
+// ===== v4.6: перетягування каналів пальцем (довге натискання → тягнути) =====
+(function () {
+  let st = null, timer = null, justDragged = 0;
+  const cp = x => { if (!x) return {empty: true}; const y = {...x}; delete y.n; return y; };
+  function moveCh(from, to) {
+    if (from === to) return;
+    const d = from < to ? 1 : -1, src = chan(from), vals = [];
+    for (let k = from + d; k !== to + d; k += d) vals.push(chan(k));
+    let k = from; for (const v of vals) { rchg[k] = cp(v); k += d; }
+    rchg[to] = cp(src); saveR();
+  }
+  const cardAt = (x, y) => { const e = document.elementFromPoint(x, y); return e && e.closest && e.closest('[data-ch]'); };
+  function clearMark() { document.querySelectorAll('[data-ch].dragover').forEach(e => { e.classList.remove('dragover'); e.style.boxShadow = ''; }); }
+  document.addEventListener('touchstart', e => {
+    const c = e.target.closest && e.target.closest('[data-ch]'); if (!c || e.touches.length > 1) return;
+    const t = e.touches[0], x0 = t.clientX, y0 = t.clientY;
+    clearTimeout(timer);
+    st = {c, x0, y0, on: false};
+    timer = setTimeout(() => {
+      if (!st || st.c !== c) return;
+      if (!chan(+c.dataset.ch)) { st = null; return; }
+      st.on = true; navigator.vibrate && navigator.vibrate(30);
+      const r = c.getBoundingClientRect(), g = c.cloneNode(true);
+      Object.assign(g.style, {position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', zIndex: 999, opacity: .9, pointerEvents: 'none', transform: 'scale(1.03)', boxShadow: '0 8px 24px rgba(0,0,0,.6)'});
+      document.body.appendChild(g); st.g = g; st.dy = y0 - r.top; c.style.opacity = .3;
+    }, 450);
+  }, {passive: true});
+  document.addEventListener('touchmove', e => {
+    if (!st) return;
+    const t = e.touches[0];
+    if (!st.on) { if (Math.abs(t.clientY - st.y0) > 10 || Math.abs(t.clientX - st.x0) > 10) { clearTimeout(timer); st = null; } return; }
+    e.preventDefault();
+    st.g.style.top = (t.clientY - st.dy) + 'px';
+    clearMark(); const o = cardAt(t.clientX, t.clientY); if (o && o !== st.c) { o.classList.add('dragover'); o.style.boxShadow = '0 0 0 2px #5FD3B4'; }
+    const h = window.innerHeight; if (t.clientY < 120) window.scrollBy(0, -12); else if (t.clientY > h - 80) window.scrollBy(0, 12);
+    st.lx = t.clientX; st.ly = t.clientY;
+  }, {passive: false});
+  const end = () => {
+    clearTimeout(timer); if (!st) return;
+    const s = st; st = null; if (!s.on) return;
+    s.g.remove(); s.c.style.opacity = ''; clearMark(); justDragged = Date.now();
+    const o = s.ly != null && cardAt(s.lx, s.ly);
+    if (o && o !== s.c) { const a = +s.c.dataset.ch, b = +o.dataset.ch; moveCh(a, b); render(); }
+  };
+  document.addEventListener('touchend', end); document.addEventListener('touchcancel', end);
+  document.addEventListener('click', e => { if (Date.now() - justDragged < 500 && e.target.closest && e.target.closest('[data-ch]')) { e.stopPropagation(); e.preventDefault(); } }, true);
+  document.addEventListener('contextmenu', e => { if (e.target.closest && e.target.closest('[data-ch]')) e.preventDefault(); });
+  window.moveCh = moveCh;
+  if (typeof CHANGES === 'object') CHANGES['4.6'] = ['Канали: перетягування пальцем — затисніть канал у списку й тягніть на нове місце; інші зсуваються, номери комірок лишаються'];
+})();
