@@ -56,17 +56,20 @@ public class UvK1 {
     port.write(o.toByteArray(), 2000);
   }
 
-  private byte[] readExact(int n, int timeoutMs) throws IOException {
-    byte[] out = new byte[n]; int got = 0;
-    long end = System.currentTimeMillis() + timeoutMs;
-    byte[] buf = new byte[256];
-    while (got < n) {
-      if (System.currentTimeMillis() > end) throw new IOException("Рація не відповідає (тайм-аут)");
-      int want = Math.min(buf.length, n - got);
-      byte[] b = want == buf.length ? buf : new byte[want];
-      int r = port.read(b, 200);
-      if (r > 0) { System.arraycopy(b, 0, out, got, r); got += r; }
+  // Читаємо великими блоками (не менше розміру USB-пакета), інакше Android губить байти.
+  private final byte[] rbuf = new byte[4096]; private int rpos = 0, rlen = 0;
+  private int readByte(long end) throws IOException {
+    while (rpos >= rlen) {
+      if (System.currentTimeMillis() > end) return -1;
+      int r = port.read(rbuf, 200);
+      if (r > 0) { rpos = 0; rlen = r; }
     }
+    return rbuf[rpos++] & 0xff;
+  }
+  void drain() { rpos = rlen = 0; try { byte[] t = new byte[4096]; while (port.read(t, 50) > 0) {} } catch (Exception ignored) {} }
+  private byte[] readExact(int n, int timeoutMs) throws IOException {
+    byte[] out = new byte[n]; long end = System.currentTimeMillis() + timeoutMs;
+    for (int i = 0; i < n; i++) { int c = readByte(end); if (c < 0) throw new IOException("Рація не відповідає (тайм-аут)"); out[i] = (byte) c; }
     return out;
   }
 
@@ -76,8 +79,7 @@ public class UvK1 {
     long end = System.currentTimeMillis() + 1500; int prev = -1;
     while (true) {
       if (System.currentTimeMillis() > end) throw new IOException("Рація не відповідає (тайм-аут)");
-      byte[] b1 = new byte[1]; int r = port.read(b1, 200); if (r <= 0) continue;
-      int c = b1[0] & 0xff;
+      int c = readByte(end); if (c < 0) continue;
       if (prev == 0xab && c == 0xcd) break;
       if (prev >= 0 && junkN < 24) { junk.append(String.format("%02X ", prev)); junkN++; }
       prev = c;
@@ -96,7 +98,7 @@ public class UvK1 {
     IOException last = null;
     for (int t = 0; t < 4; t++) {
       try {
-        try { port.purgeHwBuffers(true, true); } catch (Exception ignored) {}
+        drain();
         if (t == 2) { try { port.setRTS(false); port.setDTR(false); } catch (Exception ignored) {} }
         if (t == 3) { try { port.setRTS(true); port.setDTR(true); } catch (Exception ignored) {} }
         send(pkt);
