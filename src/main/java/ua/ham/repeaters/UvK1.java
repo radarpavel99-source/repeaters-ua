@@ -94,7 +94,7 @@ public class UvK1 {
   public String hello() throws IOException {
     byte[] pkt = {0x14, 0x05, 0x04, 0x00, 0x6a, 0x39, 0x57, 0x64};
     IOException last = null;
-    for (int t = 0; t < 5; t++) {
+    for (int t = 0; t < 4; t++) {
       try {
         try { port.purgeHwBuffers(true, true); } catch (Exception ignored) {}
         if (t == 2) { try { port.setRTS(false); port.setDTR(false); } catch (Exception ignored) {} }

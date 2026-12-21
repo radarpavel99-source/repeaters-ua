@@ -18,6 +18,7 @@ import com.hoho.android.usbserial.driver.*;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.File;
+import java.io.IOException;
 import java.io.FileOutputStream;
 import java.nio.file.Files;
 import java.util.List;
@@ -166,7 +167,12 @@ public class MainActivity extends Activity {
         try { Thread.sleep(300); } catch (InterruptedException ignored) {}
         UvK1 r = new UvK1(port);
         msg("З'єднання з рацією…", false);
-        String fw = r.hello();
+        String fw = null; IOException firstErr = null;
+        for (int baud : new int[]{38400, 115200, 57600, 19200, 9600}) {
+          try { port.setParameters(baud, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE); fw = r.hello(); if (baud != 38400) msg("Швидкість " + baud, false); break; }
+          catch (IOException e) { if (firstErr == null) firstErr = e; if (e.getMessage() != null && e.getMessage().contains("прошивки")) throw e; msg("Немає відповіді на " + baud + ", пробую іншу швидкість…", false); }
+        }
+        if (fw == null) throw firstErr;
         msg("Прошивка: " + fw, false);
         boolean known = fw.matches("^v?(7\\.0[0-9]|[2-5]\\.0[0-9])\\..*");
         if (!known && !op.equals("read")) throw new Exception("Прошивка " + fw + " невідома, тому запис вимкнено, щоб не зіпсувати рацію. Зчитування працює. Надішліть розробнику назву прошивки.");
