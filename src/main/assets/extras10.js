@@ -105,7 +105,7 @@ if (typeof CHANGES === 'object') CHANGES['4.5'] = ['Канали: кнопки �
     const s = st; st = null; if (!s.on) return;
     s.g.remove(); s.c.style.opacity = ''; clearMark(); justDragged = Date.now();
     const o = s.ly != null && cardAt(s.lx, s.ly);
-    if (o && o !== s.c) { const a = +s.c.dataset.ch, b = +o.dataset.ch; moveCh(a, b); render(); }
+    if (o && o !== s.c) { const a = +s.c.dataset.ch, b = +o.dataset.ch; if (!chan(b)) { rchg[b] = cp(chan(a)); rchg[a] = {empty: true}; saveR(); } else moveCh(a, b); render(); }
   };
   document.addEventListener('touchend', end); document.addEventListener('touchcancel', end);
   document.addEventListener('click', e => { if (Date.now() - justDragged < 500 && e.target.closest && e.target.closest('[data-ch]')) { e.stopPropagation(); e.preventDefault(); } }, true);
@@ -177,4 +177,40 @@ if (typeof CHANGES === 'object') CHANGES['4.5'] = ['Канали: кнопки �
     };
   });
   if (typeof CHANGES === 'object') CHANGES['4.7'] = ['Рація: «📂 Записати файл з каналами в рацію» — CSV CHIRP, .cxf CPS або .bin копія одразу в рацію, з вибором «точно як файл» чи «лише додати»'];
+})();
+
+if (typeof CHANGES === 'object') CHANGES['4.8'] = ['Канали: у списку видно порожні комірки — канал можна перетягнути в будь-яку (перемикач «порожні»)'];
+
+// ===== v4.8: зберегти зчитане з рації у файл (.bin і CSV) =====
+(function () {
+  function chCsv() {
+    const h = 'Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Comment,URCALL,RPT1CALL,RPT2CALL', rows = [];
+    for (let n = 1; n <= 200; n++) {
+      const c = chan(n); if (!c) continue;
+      const tn = normTone(c.tone || ''), dc = isDcs(tn), t = dc ? 0 : parseFloat(tn) || 0, o = +c.off || 0;
+      rows.push([n, String(c.name || '').replace(/,/g, ' '), (+c.rx).toFixed(6), c.txoff ? 'off' : o > 0 ? '+' : o < 0 ? '-' : '', Math.abs(o).toFixed(6),
+        dc ? 'DTCS' : t ? 'Tone' : '', t || 88.5, t || 88.5, dc ? tn.slice(1, 4) : '023', dc ? (tn[4] === 'I' ? 'RN' : 'NN') : 'NN',
+        c.am ? (c.narrow ? 'NAM' : 'AM') : c.narrow ? 'NFM' : 'FM', '12.50', c.scan1 ? '' : 'S', '', '', '', ''].join(','));
+    }
+    return h + '\n' + rows.join('\n');
+  }
+  window.chCsv = chCsv;
+  window.addEventListener('DOMContentLoaded', () => {
+    const r0 = render;
+    render = function () {
+      const res = r0.apply(this, arguments);
+      const a = document.getElementById('rfile');
+      if (a && rch && !document.getElementById('rsvb')) {
+        a.closest('.row').insertAdjacentHTML('beforebegin', '<div class="row"><button class="btn" id="rsvb">💾 Зберегти зчитане (.bin)</button><button class="btn" id="rsvc">💾 Зберегти як CSV</button></div>');
+        $('#rsvb').onclick = () => {
+          if (!window.Android || !Android.listBackups) return alert('Працює лише в застосунку на телефоні');
+          const l = JSON.parse(Android.listBackups()); if (!l.length) return alert('Ще нічого не зчитано.');
+          const r = Android.exportBackup(l[l.length - 1].name); alert(r + (/^Збережено/.test(r) ? '\n\nЦей файл можна потім записати в будь-яку рацію кнопкою «📂 Записати файл з каналами в рацію».' : ''));
+        };
+        $('#rsvc').onclick = () => shareTxt('radio_channels.csv', chCsv());
+      }
+      return res;
+    };
+  });
+  if (typeof CHANGES === 'object') (CHANGES['4.8'] = CHANGES['4.8'] || []).push('Рація: «💾 Зберегти зчитане» — повна копія .bin у «Завантаження» або канали як CSV (CHIRP)');
 })();

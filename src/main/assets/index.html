@@ -376,18 +376,18 @@ function chan(n){if(rchg[n])return rchg[n].empty?null:rchg[n];return (rch||[]).f
 function renderRadio(m){$('#title').textContent='Рація Quansheng K1 · K5(8) · K10';
  if(redit!==null)return renderChEdit(m);
  if(rmode==='auto'){renderAuto(m);}else{
- const nch=Object.keys(rchg).length,list=[];for(let n=1;n<=200;n++){const c=chan(n);if(c||rchg[n])list.push({n,c});}
+ const nch=Object.keys(rchg).length,list=[];for(let n=1;n<=200;n++){const c=chan(n);if(c||rchg[n]||(rch&&localStorage.showEmpty!=='0'))list.push({n,c});}
  m.innerHTML=rtabs()+`<div class="note">${rch?'Канали зчитано з рації. Торкніться каналу, щоб змінити. Зміни запишуться лише після «Записати зміни».':'Спершу зчитайте канали з рації (кабель через OTG, рація ввімкнена).'}</div>
  <div class="row"><button class="btn ${rch?'':'pri'}" id="rr">Зчитати з рації</button><button class="btn" id="radd" ${rch?'':'disabled'}>+ Новий канал</button></div>
  <div class="row"><button class="btn" id="rcsv">Імпорт CHIRP CSV</button><button class="btn" id="rsets">Набори каналів</button></div>
  <div class="row"><button class="btn" id="rtpl" ${rch?'':'disabled'}>Шаблон «чиста рація»</button></div>
  <div class="row"><button class="btn pri" id="rwe" ${nch?'':'disabled'}>Записати зміни (${nch})</button>${nch?'<button class="btn" id="rundo">Скасувати зміни</button>':''}</div>
  <div class="box mono" id="rlog" style="font-size:13px;white-space:pre-wrap">${esc(rlog.join('\n'))||'Журнал порожній'}</div>
- <div class="muted" style="margin:4px 0">Затисніть канал і перетягніть на нове місце.</div><div class="list">${list.map(({n,c})=>`<button class="card" data-ch="${n}" style="-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;${rchg[n]?'outline:2px solid #F2A65A':''}"><div class="km"><b class="mono">${n}</b><span>${rchg[n]?'змінено':''}</span></div>
+ <div style="display:flex;justify-content:space-between;align-items:center;margin:4px 0"><span class="muted">Затисніть канал і перетягніть на нове місце.</span><label class="muted" style="white-space:nowrap"><input type="checkbox" id="rshe" style="width:auto" ${localStorage.showEmpty!=='0'?'checked':''}> порожні</label></div><div class="list">${list.map(({n,c})=>!c&&!rchg[n]?`<button class="card" data-ch="${n}" data-empty="1" style="-webkit-user-select:none;user-select:none;padding:6px 14px;min-height:0;opacity:.55;border:1px dashed #3a4656"><div class="km"><b class="mono">${n}</b></div><div class="muted" style="flex:1">порожня комірка</div></button>`:`<button class="card" data-ch="${n}" style="-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;${rchg[n]?'outline:2px solid #F2A65A':''}"><div class="km"><b class="mono">${n}</b><span>${rchg[n]?'змінено':''}</span></div>
  <div style="flex:1;min-width:0">${c?`<div style="display:flex;justify-content:space-between"><b>${esc(c.name||'—')}</b><span class="muted">${c.am?'AM':c.narrow?'NFM':'FM'} · ${['Low','Mid','High'][c.power]||''}</span></div>
  <div class="mono f">${fmtF(c.rx)} <span class="sh">${c.off?(c.off>0?'+':'')+c.off:''}</span></div><div class="muted">${c.txoff?'<b style="color:#F2A65A">лише прийом</b> · ':''}${esc(toneTxt(c.tone))||'без тону'}${c.scan1?' · скан 1':''}${c.scan2?' · скан 2':''}</div>`:'<b style="color:#F25F5C">Буде видалено</b>'}</div></button>`).join('')}</div>`;
  m.querySelectorAll('[data-ch]').forEach(b=>b.onclick=()=>{redit=+b.dataset.ch;render();});
- $('#rtpl').onclick=applyTemplate;$('#rcsv').onclick=()=>pickFile(importChirpCsv);$('#rsets').onclick=()=>{tab='more';msub='sets';localStorage.msub=msub;render();};
+ if($('#rshe'))$('#rshe').onchange=()=>{localStorage.showEmpty=$('#rshe').checked?'1':'0';render();};$('#rtpl').onclick=applyTemplate;$('#rcsv').onclick=()=>pickFile(importChirpCsv);$('#rsets').onclick=()=>{tab='more';msub='sets';localStorage.msub=msub;render();};
  $('#radd').onclick=()=>{for(let n=1;n<=200;n++)if(!chan(n)){redit=n;return render();}alert('Усі 200 каналів зайняті');};
  if(nch){$('#rundo').onclick=()=>{if(confirm('Скасувати всі незаписані зміни?')){rchg={};saveR();render();}};}
  $('#rwe').onclick=()=>{if(!window.Android)return alert('Працює лише в Android-застосунку');
