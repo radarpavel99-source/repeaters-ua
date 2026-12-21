@@ -202,7 +202,7 @@ public class MainActivity extends Activity {
         if (fw == null) throw firstErr;
         msg("Прошивка: " + fw, false);
         boolean known = fw.matches("^v?(7\\.0[0-9]|[2-5]\\.0[0-9])\\..*") || fw.toLowerCase().contains("autumn");
-        if (!known && !op.equals("read")) throw new Exception("Прошивка " + fw + " невідома, тому запис вимкнено, щоб не зіпсувати рацію. Зчитування працює. Надішліть розробнику назву прошивки.");
+        if (!known && !op.equals("read") && !op.equals("setread")) throw new Exception("Прошивка " + fw + " невідома, тому запис вимкнено, щоб не зіпсувати рацію. Зчитування працює. Надішліть розробнику назву прошивки.");
         if (op.equals("restore")) {
           File[] bs = getExternalFilesDir(null).listFiles((d, n) -> n.startsWith("uvk1_backup_"));
           if (bs == null || bs.length == 0) throw new Exception("Резервних копій немає");
@@ -223,6 +223,30 @@ public class MainActivity extends Activity {
           }
           r.reset();
           msg("Відновлено з " + bs[bs.length - 1].getName() + ". Рація перезавантажується.", true);
+          return;
+        }
+        if (op.equals("setread") || op.equals("setwrite")) {
+          // Загальні налаштування: 0x0E70…0x0EFF (розмітка як у драйвері CHIRP uvk5)
+          byte[] b = new byte[0x100];
+          System.arraycopy(r.readMem(0x0E00, 0x80), 0, b, 0, 0x80);
+          System.arraycopy(r.readMem(0x0E80, 0x80), 0, b, 0x80, 0x80);
+          if (op.equals("setwrite")) {
+            byte[] nw = android.util.Base64.decode(json, 0);
+            if (nw.length != 0x90) throw new Exception("Неправильні дані налаштувань");
+            byte[] o = b.clone();
+            System.arraycopy(nw, 0, b, 0x70, 0x90);
+            for (int a = 0; a < 0x100; a += 0x80) {
+              boolean ch = false; for (int i = a; i < a + 0x80; i++) if (o[i] != b[i]) ch = true;
+              if (ch) { byte[] blk = new byte[0x80]; System.arraycopy(b, a, blk, 0, 0x80); r.writeMem(0x0E00 + a, blk); }
+            }
+            r.reset();
+            msg("Налаштування записано. Рація перезавантажується.", true);
+            return;
+          }
+          byte[] s0 = new byte[0x90]; System.arraycopy(b, 0x70, s0, 0, 0x90);
+          final String js = JSONObject.quote(android.util.Base64.encodeToString(s0, android.util.Base64.NO_WRAP));
+          runOnUiThread(() -> web.evaluateJavascript("radioSettings(" + js + ")", null));
+          msg("Налаштування зчитано.", true);
           return;
         }
         byte[] img = new byte[UvK1.PROG_SIZE];
@@ -584,6 +608,8 @@ public class MainActivity extends Activity {
         return "";
       } catch (Exception e) { return "Помилка: " + e.getMessage(); }
     }
+    @JavascriptInterface public void settingsRead() { radio("setread", null, 0, false, 2); }
+    @JavascriptInterface public void settingsWrite(String b64) { radio("setwrite", b64, 0, false, 2); }
     @JavascriptInterface public void flashFirmware(String b64) { radio("flash", b64, 0, false, 2); }
     @JavascriptInterface public String listBackups() {
       JSONArray a = new JSONArray();

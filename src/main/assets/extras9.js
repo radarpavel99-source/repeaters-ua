@@ -475,5 +475,85 @@ window.addEventListener('DOMContentLoaded', () => {
       return res;
     };
   });
-  if (typeof CHANGES === 'object') (CHANGES['4.2'] = ['UV-K10: прийом офіційних _publish.bin (розпаковуються автоматично)']).push('SOS: аварійні частоти з підписами (CALL 2M, PMR8 SOS, MAR CH16…) — експорт CSV і «Записати в рацію», як репітери; неаматорські лише на прийом');
+  if (typeof CHANGES === 'object') { CHANGES['4.2'] = ['UV-K10: прийом офіційних _publish.bin (розпаковуються автоматично)', 'Рація → Налаштування рації: кнопки, шумоподавлення, підсвітка, VOX, мова тощо — усе українською']; CHANGES['4.1'] = ['SOS: аварійні частоти з підписами (CALL 2M, PMR8 SOS, MAR CH16…) — експорт CSV і «Записати в рацію», як репітери; неаматорські лише на прийом']; }
+})();
+
+// ===== v4.2: налаштування рації (0x0E70…0x0EFF, розмітка як у CHIRP uvk5) =====
+(function () {
+  const ON = ['Вимк', 'Увімк'];
+  const KEYS = ['Нічого', 'Ліхтарик', 'Потужність', 'Монітор', 'Сканування', 'VOX', 'Тривога', 'FM-радіо', 'Тон 1750 Гц'];
+  const range = (a, b, f) => Array.from({length: b - a + 1}, (_, i) => [a + i, f ? f(a + i) : String(a + i)]);
+  const L = a => a.map((t, i) => [i, t]);
+  // [зміщення від 0x0E70, назва, варіанти [[значення, текст]...]]
+  const F = [
+    ['Кнопки', null],
+    [0x21, 'Бічна 1 — коротко', L(KEYS)], [0x22, 'Бічна 1 — довго', L(KEYS)],
+    [0x23, 'Бічна 2 — коротко', L(KEYS)], [0x24, 'Бічна 2 — довго', L(KEYS)],
+    ['Прийом і передача', null],
+    [0x01, 'Шумоподавлення', range(0, 9)],
+    [0x02, 'Обмеження передачі', range(1, 10, v => v + ' хв')],
+    [0x05, 'VOX', L(ON)], [0x06, 'Чутливість VOX', range(0, 9, v => 'Рівень ' + (v + 1))],
+    [0x07, 'Чутливість мікрофона', range(0, 4, v => String(v))],
+    [0x0C, 'Подвійний прийом', L(['Вимк', 'Смуга A', 'Смуга B'])],
+    [0x0A, 'Крос-бенд прийом/передача', L(['Вимк', 'Смуга A', 'Смуга B'])],
+    [0x0E, 'Придушення хвостового тону', L(ON)],
+    [0x3A, 'Хвіст ретранслятора', L(['Вимк'].concat(range(1, 9, v => v * 100 + ' мс').map(x => x[1])))],
+    [0x39, 'Сигнал кінця передачі', L(['Вимк', 'ROGER', 'MDC'])],
+    [0x25, 'Відновлення сканування', L(['Через 5 с (TO)', 'Після зникнення сигналу (CO)', 'Зупинка на сигналі (SE)'])],
+    [0x03, 'Автосканування NOAA', L(ON)],
+    [0x00, 'Канал виклику однією кнопкою', range(0, 199, v => 'Канал ' + (v + 1))],
+    [0x38, 'Режим тривоги', L(['На місці (SITE)', 'Тоном в ефір (TONE)'])],
+    ['Екран і звук', null],
+    [0x0D, 'Підсвітка', L(['Вимк', '1 с', '2 с', '3 с', '4 с', '5 с'])],
+    [0x09, 'Показ каналу', L(['Частота', 'Номер каналу', 'Назва каналу'])],
+    [0x27, 'Екран при ввімкненні', L(['Весь екран', 'Вітальний напис', 'Напруга'])],
+    [0x20, 'Звук клавіш', L(ON)],
+    [0x30, 'Голосові підказки', L(['Вимк', 'Китайська', 'Англійська'])],
+    [0x31, 'Мова меню', L(['Китайська', 'Англійська'])],
+    ['Живлення і блокування', null],
+    [0x0B, 'Енергозбереження', L(['Вимк', '1:1', '1:2', '1:3', '1:4'])],
+    [0x26, 'Автоблокування клавіатури', L(ON)],
+    [0x0F, 'Режим VFO дозволено', L(ON)]
+  ];
+  window.radioSettings = function (b64) {
+    const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+    window._rset = u; window._rset0 = u.slice(); render();
+  };
+  function logo(u, o) { let t = ''; for (let i = 0; i < 16 && u[o + i] && u[o + i] !== 0xff; i++) t += String.fromCharCode(u[o + i]); return t; }
+  function renderSet(m) {
+    const u = window._rset;
+    let h = moreTabs() + `<div class="form"><div class="note">Загальні налаштування рації UV-K1 / K5 (як у програмі CPS). Спершу зчитайте їх, змініть і запишіть. Канали не змінюються.</div>
+      <button class="btn" id="srd">📥 Зчитати з рації</button>`;
+    if (u) {
+      F.forEach(f => {
+        if (!f[2]) { h += `<h3 style="margin:14px 0 4px">${f[0]}</h3>`; return; }
+        const v = u[f[0]], known = f[2].some(o => o[0] === v);
+        h += `<label class="muted" style="display:block;margin-top:6px">${f[1]}</label><select data-so="${f[0]}">${known ? '' : `<option value="${v}" selected>Невідоме значення (${v})</option>`}${f[2].map(o => `<option value="${o[0]}" ${o[0] === v ? 'selected' : ''}>${o[1]}</option>`).join('')}</select>`;
+      });
+      h += `<h3 style="margin:14px 0 4px">Вітальний напис</h3>
+        <label class="muted">Рядок 1 (латиниця, до 16)</label><input id="sl1" maxlength="16" value="${esc(logo(u, 0x40))}">
+        <label class="muted">Рядок 2</label><input id="sl2" maxlength="16" value="${esc(logo(u, 0x50))}">
+        <button class="btn pri" id="swr" style="margin-top:12px">📤 Записати в рацію</button>`;
+    }
+    h += `<div class="box mono" id="rlog" style="font-size:13px;white-space:pre-wrap">${esc(rlog.join('\n')) || 'Журнал порожній'}</div></div>`;
+    m.innerHTML = h;
+    $('#srd').onclick = () => { if (!window.Android || !Android.settingsRead) return alert('Працює лише в застосунку на телефоні'); rlog = []; Android.settingsRead(); };
+    if (!u) return;
+    m.querySelectorAll('[data-so]').forEach(e => e.onchange = () => { u[+e.dataset.so] = +e.value; });
+    const setLogo = (id, o) => { const t = $(id).value.replace(/[^ -~]/g, '').slice(0, 16); for (let i = 0; i < 16; i++) u[o + i] = i < t.length ? t.charCodeAt(i) : 0; };
+    $('#swr').onclick = () => {
+      setLogo('#sl1', 0x40); setLogo('#sl2', 0x50);
+      const ch = []; F.forEach(f => { if (f[2] && u[f[0]] !== _rset0[f[0]]) ch.push(f[1] + ': ' + ((f[2].find(o => o[0] === u[f[0]]) || [0, u[f[0]]])[1])); });
+      if (logo(u, 0x40) !== logo(_rset0, 0x40) || logo(u, 0x50) !== logo(_rset0, 0x50)) ch.push('Вітальний напис');
+      if (!ch.length) return alert('Нічого не змінено.');
+      if (!confirm('Записати в рацію?\n\n' + ch.join('\n'))) return;
+      let s = ''; u.forEach(b => s += String.fromCharCode(b)); rlog = []; Android.settingsWrite(btoa(s)); _rset0 = u.slice();
+    };
+  }
+  const g = MENU.find(x => x[0] === 'Рація'); if (g) g[1].push(['rset', '⚙️', 'Налаштування рації']);
+  if (typeof DESC === 'object') DESC.rset = 'кнопки, шумодав, підсвітка';
+  window.addEventListener('DOMContentLoaded', () => {
+    const _rm = renderMore;
+    renderMore = function (m) { if (msub === 'rset') { $('#title').textContent = 'Налаштування рації'; return renderSet(m); } _rm(m); };
+  });
 })();
