@@ -2,7 +2,7 @@ plugins { id 'com.android.application' version '8.7.3' }
 android {
   namespace 'ua.ham.repeaters'
   compileSdk 34
-  defaultConfig { applicationId 'ua.ham.repeaters'; minSdk 24; targetSdk 34; versionCode 16; versionName '3.0' }
+  defaultConfig { applicationId 'ua.ham.repeaters'; minSdk 24; targetSdk 34; versionCode 17; versionName '3.1' }
   // Один і той самий ключ для всіх збірок, інакше оновлення поверх старої версії неможливе
   signingConfigs { app { storeFile file('keystore/app.keystore'); storePassword 'android'; keyAlias 'androiddebugkey'; keyPassword 'android' } }
   buildTypes { release { minifyEnabled false; signingConfig signingConfigs.app } }

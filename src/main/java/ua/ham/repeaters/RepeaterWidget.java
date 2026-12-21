@@ -9,7 +9,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.widget.RemoteViews;
 
-/** Віджет: найближчий репітер (дані оновлює застосунок). */
+/** Віджет: годинник UTC, найближчий репітер, наступний проліт МКС (дані оновлює застосунок). */
 public class RepeaterWidget extends AppWidgetProvider {
   @Override public void onUpdate(Context c, AppWidgetManager m, int[] ids) { update(c, m, ids); }
 
@@ -25,6 +25,7 @@ public class RepeaterWidget extends AppWidgetProvider {
       v.setTextViewText(R.id.w_title, p.getString("t", "Репітери"));
       v.setTextViewText(R.id.w_a, p.getString("a", "Відкрийте застосунок"));
       v.setTextViewText(R.id.w_b, p.getString("b", ""));
+      v.setTextViewText(R.id.w_c, p.getString("c", ""));
       Intent i = new Intent(c, MainActivity.class);
       v.setOnClickPendingIntent(R.id.w_root, PendingIntent.getActivity(c, 0, i, PendingIntent.FLAG_IMMUTABLE));
       m.updateAppWidget(id, v);

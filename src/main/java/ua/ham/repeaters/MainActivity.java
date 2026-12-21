@@ -75,6 +75,13 @@ public class MainActivity extends Activity {
         try { startActivityForResult(i, 7); } catch (Exception e) { fileCb = null; return false; }
         return true;
       }
+      @Override public void onPermissionRequest(android.webkit.PermissionRequest req) {
+        boolean audio = java.util.Arrays.asList(req.getResources()).contains(android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE);
+        if (!audio) { req.deny(); return; }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) { req.grant(new String[]{android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE}); return; }
+        pendingAudio = req;
+        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 4);
+      }
       @Override public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback cb) {
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) { cb.invoke(origin, true, false); return; }
         geoCb = cb; geoOrigin = origin;
@@ -82,13 +89,15 @@ public class MainActivity extends Activity {
       }
     });
     setContentView(web);
-    web.loadUrl("file:///android_asset/index.html");
+    String t0 = getIntent() != null ? getIntent().getStringExtra("tab") : null;
+    web.loadUrl("file:///android_asset/index.html" + (t0 != null ? "#" + t0 : ""));
     tts = new android.speech.tts.TextToSpeech(this, st -> { if (st == android.speech.tts.TextToSpeech.SUCCESS) tts.setLanguage(new java.util.Locale("uk", "UA")); });
     Reminders.createChannel(this);
   }
 
   @Override public void onRequestPermissionsResult(int c, String[] p, int[] r) {
     if (c == 2) return;
+    if (c == 4) { if (pendingAudio != null) { if (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) pendingAudio.grant(new String[]{android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE}); else pendingAudio.deny(); pendingAudio = null; } return; }
     if (c == 3) { if (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) CheckIn.schedule(this); web.evaluateJavascript("checkinPerm(" + (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) + ")", null); return; }
     if (geoCb != null) { geoCb.invoke(geoOrigin, r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED, false); geoCb = null; }
   }
@@ -253,7 +262,14 @@ public class MainActivity extends Activity {
   }
 
   private ValueCallback<Uri[]> fileCb;
+  private android.webkit.PermissionRequest pendingAudio;
   @Override protected void onActivityResult(int req, int res, Intent data) {
+    if (req == 8) {
+      String t = "";
+      if (res == RESULT_OK && data != null) { java.util.ArrayList<String> l = data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS); if (l != null && !l.isEmpty()) t = l.get(0); }
+      web.evaluateJavascript("speechDone(" + JSONObject.quote(t) + ")", null);
+      return;
+    }
     if (req == 7 && fileCb != null) {
       fileCb.onReceiveValue(res == RESULT_OK && data != null && data.getData() != null ? new Uri[]{data.getData()} : null);
       fileCb = null;
@@ -444,6 +460,39 @@ public class MainActivity extends Activity {
         if (!name.startsWith("uvk1_backup_") || name.contains("/")) return "[]";
         return decodeChannels(Files.readAllBytes(new File(getExternalFilesDir(null), name).toPath())).toString();
       } catch (Exception e) { return "[]"; }
+    }
+    @JavascriptInterface public void setWidgetPass(String text) {
+      getSharedPreferences("widget", 0).edit().putString("c", text).apply();
+      RepeaterWidget.updateAll(MainActivity.this);
+    }
+    /** Нагадування про прольоти: JSON [{at, text}]. */
+    @JavascriptInterface public void setPassAlarms(String json) {
+      getSharedPreferences("pass", 0).edit().putString("list", json).apply();
+      if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED)
+        requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2);
+      PassAlarm.scheduleAll(MainActivity.this);
+    }
+    /** Голосовий ввід (системне розпізнавання мовлення). Результат: speechDone(text). */
+    @JavascriptInterface public void listen() {
+      runOnUiThread(() -> {
+        Intent i = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "uk-UA").putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Говоріть…");
+        try { startActivityForResult(i, 8); } catch (Exception e) { web.evaluateJavascript("speechDone('')", null); }
+      });
+    }
+    /** Поділитися файлом (Google Диск, пошта, месенджер). */
+    @JavascriptInterface public void shareFile(String name, String text) {
+      try {
+        File dir = new File(getCacheDir(), "share"); dir.mkdirs();
+        String safe = name.replaceAll("[^A-Za-z0-9._-]", "_");
+        Files.write(new File(dir, safe).toPath(), text.getBytes("UTF-8"));
+        runOnUiThread(() -> {
+          Intent i = new Intent(Intent.ACTION_SEND).setType(safe.endsWith(".json") ? "application/json" : "text/plain")
+              .putExtra(Intent.EXTRA_STREAM, ShareProvider.uriFor(safe)).putExtra(Intent.EXTRA_SUBJECT, safe).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+          startActivity(Intent.createChooser(i, "Зберегти копію"));
+        });
+      } catch (Exception e) { updMsg("Не вдалося підготувати файл: " + e.getMessage()); }
     }
     @JavascriptInterface public void setWidget(String title, String line1, String line2) {
       getSharedPreferences("widget", 0).edit().putString("t", title).putString("a", line1).putString("b", line2).apply();

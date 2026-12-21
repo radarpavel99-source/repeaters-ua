@@ -2,6 +2,8 @@
   android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
   android:padding="12dp" android:background="#E60E1417">
   <TextView android:id="@+id/w_title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#8FA3A9" android:textSize="12sp"/>
+  <TextClock android:layout_width="wrap_content" android:layout_height="wrap_content" android:timeZone="UTC" android:format24Hour="HH:mm 'UTC'" android:format12Hour="HH:mm 'UTC'" android:textColor="#E6EEF0" android:textSize="16sp" android:fontFamily="monospace"/>
   <TextView android:id="@+id/w_a" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#5FD3B4" android:textSize="20sp" android:textStyle="bold"/>
   <TextView android:id="@+id/w_b" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#E6EEF0" android:textSize="13sp"/>
+  <TextView android:id="@+id/w_c" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#F2C94C" android:textSize="12sp" android:layout_marginTop="4dp"/>
 </LinearLayout>
