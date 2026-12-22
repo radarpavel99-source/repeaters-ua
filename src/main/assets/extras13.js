@@ -28,8 +28,8 @@
     <label style="display:block;margin:8px 0"><input type="radio" name="fmd" value="upd"> <b>Оновити</b> — налаштування лишаться. Лише якщо Meshtastic уже стоїть.</label>
     <button class="btn pri" id="fgo">⚡ Прошити Meshtastic</button>` : '<button class="btn pri" id="fld" style="margin-top:8px">Завантажити список плат</button>'}
     <h3>📁 Свій файл .bin</h3><p class="muted">Наприклад, з Arduino IDE: Sketch → Export Compiled Binary. Найпростіше брати файл <b>…merged.bin</b>.</p>
-    <input type="file" id="ffl" multiple accept=".bin,application/octet-stream" style="width:100%;margin-bottom:8px">
-    ${fs.map((f, i) => `<div style="background:#162026;border-radius:12px;padding:10px;margin:6px 0"><b>${esc(f.name)}</b> · ${Math.round(f.u.length / 1024)} КБ<div class="muted" style="font-size:13px">${f.i.chip >= 0 ? (CN[f.i.chip] || 'чип ' + f.i.chip) + ' · ' : ''}${f.i.t}</div><label>Адреса <input data-foff="${i}" value="${f.off === null ? '' : '0x' + f.off.toString(16)}" placeholder="0x…" style="width:130px"></label></div>`).join('')}
+    <input type="file" id="ffl" accept=".bin,application/octet-stream" style="width:100%;margin-bottom:8px">
+    ${fs.map((f, i) => `<div style="background:#162026;border-radius:12px;padding:10px;margin:6px 0"><b>${esc(f.name)}</b> · ${Math.round(f.u.length / 1024)} КБ<div class="muted" style="font-size:13px">${f.i.chip >= 0 ? (CN[f.i.chip] || 'чип ' + f.i.chip) + ' · ' : ''}${f.i.t}</div><label>Адреса <input data-foff="${i}" value="${f.off === null ? '' : '0x' + f.off.toString(16)}" placeholder="0x…" style="width:130px"></label> <button class="chip" data-fdl="${i}">✕</button></div>`).join('')}
     ${fs.length ? '<button class="btn pri" id="fgf">⚡ Записати файли</button>' : ''}
     <div id="fpr" style="margin:14px 0"></div><button class="btn red" id="fst" style="display:${busy ? 'block' : 'none'}">⏹ Зупинити</button>
     <div class="box mono" id="rlog" style="font-size:13px;white-space:pre-wrap;margin:12px 0">${esc(rlog.join('\n'))}</div>
@@ -81,7 +81,8 @@
   labX.bindFl = m => {
     const on = (i, f) => { const e = document.getElementById(i); if (e) e.onclick = f; };
     on('fld', loadList); on('fgo', goMesh); on('fgf', goFiles); on('fst', () => Android.espCancel());
-    $('#ffl').onchange = async e => { fs = []; for (const f of e.target.files) { if (f.size > 32 << 20) { alert(f.name + ': завеликий файл'); continue; } const u = new Uint8Array(await f.arrayBuffer()), i = look(u); fs.push({name: f.name, u, i, off: i.off}); } redo(); };
+    m.querySelectorAll('[data-fdl]').forEach(b => b.onclick = () => { fs.splice(b.dataset.fdl, 1); redo(); });
+    $('#ffl').onchange = async e => { for (const f of e.target.files) { if (f.size > 32 << 20) { alert(f.name + ': завеликий файл'); continue; } const u = new Uint8Array(await f.arrayBuffer()), i = look(u); fs.push({name: f.name, u, i, off: i.off}); } redo(); };
   };
 
   // ---------- монітор порту ----------

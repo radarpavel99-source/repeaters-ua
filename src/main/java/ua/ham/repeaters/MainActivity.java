@@ -50,7 +50,7 @@ public class MainActivity extends Activity {
 
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b);
-    web = new WebView(this);
+    web = new WebView(this); MeshService.ui = null;
     WebSettings s = web.getSettings();
     s.setJavaScriptEnabled(true);
     s.setDomStorageEnabled(true);
@@ -141,15 +141,17 @@ public class MainActivity extends Activity {
     try (FileOutputStream o = new FileOutputStream(f)) { o.write(m); }
     return f.getName();
   }
-  MeshLink ml;
-  MeshLink mesh() {
-    if (ml == null) ml = new MeshLink(this, new MeshLink.Cb() {
-      public void pkt(byte[] b) { final String js = "meshPkt(\"" + android.util.Base64.encodeToString(b, android.util.Base64.NO_WRAP) + "\")"; runOnUiThread(() -> web.evaluateJavascript(js, null)); }
-      public void state(int st, String m) { final String js = "meshState(" + st + "," + JSONObject.quote(m) + ")"; runOnUiThread(() -> web.evaluateJavascript(js, null)); }
-      public void found(String a, String n, int r) { final String js = "meshFound(" + JSONObject.quote(a) + "," + JSONObject.quote(n) + "," + r + ")"; runOnUiThread(() -> web.evaluateJavascript(js, null)); }
-    });
-    return ml;
+  MeshLink mesh() { return MeshService.link(this); }
+  void meshOff() { meshOn = false; }
+  @Override protected void onResume() { super.onResume(); MeshService.visible = true; }
+  @Override protected void onPause() { MeshService.visible = false; super.onPause(); }
+  @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if ("mesh".equals(i.getStringExtra("tab"))) js("openMesh()"); }
+  @Override protected void onDestroy() {
+    if (MeshService.ui == this) MeshService.ui = null;
+    if (meshOn) { meshOn = false; MeshService.end(this); }
+    termOn = false; super.onDestroy();
   }
+  void notePerm() { if (Build.VERSION.SDK_INT >= 33 && MeshService.bg(this) && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) runOnUiThread(() -> requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2)); }
   boolean blePerm() {
     String[] need = Build.VERSION.SDK_INT >= 31 ? new String[]{"android.permission.BLUETOOTH_SCAN", "android.permission.BLUETOOTH_CONNECT"} : new String[]{Manifest.permission.ACCESS_FINE_LOCATION};
     for (String x : need) if (checkSelfPermission(x) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -261,8 +263,8 @@ public class MainActivity extends Activity {
         }
         if (op.equals("mesh")) {
           // Meshtastic: сирий міст байтів, протокол (кадри 94 C3 len + protobuf) розбирає JS
-          if (ml != null) ml.stop();
-          meshOn = true; meshQ.clear(); byte[] rb = new byte[4096];
+          mesh().stop();
+          meshOn = true; MeshService.begin(this); meshQ.clear(); byte[] rb = new byte[4096];
           byte[] wake = new byte[32]; java.util.Arrays.fill(wake, (byte) 0xC3); port.write(wake, 1000);
           try { Thread.sleep(100); } catch (InterruptedException ignored) {}
           msg("Meshtastic: порт відкрито (115200)", false);
@@ -538,6 +540,7 @@ public class MainActivity extends Activity {
         try { port.close(); } catch (Exception ignored) {}
         busy = false;
         if (op.equals("term")) { termOn = false; js("termState(0)"); }
+        if (op.equals("mesh")) MeshService.end(this);
         if (op.equals("mesh") && meshOn) { meshOn = false; runOnUiThread(() -> web.evaluateJavascript("meshState(0,\"USB: з'єднання втрачено\")", null)); }
       }
     }).start();
@@ -863,16 +866,29 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void termStop() { termOn = false; }
     @JavascriptInterface public void espFlash(String json) { radio("espflash", json, 0, false, 2); }
     @JavascriptInterface public void espCancel() { espStop = true; }
-    @JavascriptInterface public void meshStart() { radio("mesh", null, 0, false, 2); }
+    @JavascriptInterface public void meshStart() { notePerm(); radio("mesh", null, 0, false, 2); }
     @JavascriptInterface public void meshSend(String b64) {
       byte[] d = android.util.Base64.decode(b64, 0);
       if (meshOn) { byte[] f = new byte[d.length + 4]; f[0] = (byte) 0x94; f[1] = (byte) 0xC3; f[2] = (byte) (d.length >> 8); f[3] = (byte) d.length; System.arraycopy(d, 0, f, 4, d.length); meshQ.add(f); }
       else mesh().send(d);
     }
-    @JavascriptInterface public void meshStop() { meshOn = false; if (ml != null) ml.stop(); }
-    @JavascriptInterface public void meshWifi(String host) { meshOn = false; mesh().wifi(host); }
+    @JavascriptInterface public void meshStop() { meshOn = false; mesh().stop(); }
+    @JavascriptInterface public void meshWifi(String host) { meshOn = false; notePerm(); mesh().wifi(host); MeshService.begin(MainActivity.this); }
+    /** Сторінка завантажилась: віддаємо стан зв'язку й усе, що прийшло без неї. */
+    @JavascriptInterface public void meshReady() {
+      runOnUiThread(() -> {
+        synchronized (MeshService.pending) { MeshService.ui = MainActivity.this; for (String x : MeshService.pending) web.evaluateJavascript(x, null); MeshService.pending.clear(); }
+        if (MeshService.up) web.evaluateJavascript("meshState(1," + JSONObject.quote(MeshService.how) + ")", null);
+      });
+    }
+    @JavascriptInterface public boolean meshBg() { return MeshService.bg(MainActivity.this); }
+    @JavascriptInterface public void meshSetBg(boolean v) {
+      getSharedPreferences("mesh", 0).edit().putBoolean("bg", v).apply();
+      if (!v) MeshService.end(MainActivity.this); else if (MeshService.up || meshOn) { notePerm(); MeshService.begin(MainActivity.this); }
+    }
+    @JavascriptInterface public void meshNote(String t, String x) { MeshService.note(MainActivity.this, t, x); }
     @JavascriptInterface public void meshScan() { runOnUiThread(() -> { if (blePerm()) mesh().scan(); }); }
-    @JavascriptInterface public void meshBle(String addr) { runOnUiThread(() -> { if (blePerm()) { meshOn = false; mesh().ble(addr); } }); }
+    @JavascriptInterface public void meshBle(String addr) { runOnUiThread(() -> { if (blePerm()) { meshOn = false; mesh().ble(addr); MeshService.begin(MainActivity.this); notePerm(); } }); }
     @JavascriptInterface public void screenStart() { radio("screen", null, 0, false, 2); }
     @JavascriptInterface public void screenStop() { scrOn = false; }
     @JavascriptInterface public void rssiStart() { radio("rssi", null, 0, false, 2); }

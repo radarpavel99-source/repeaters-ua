@@ -30,6 +30,7 @@ public class MeshLink {
   final Context ctx; final Cb cb;
   final ConcurrentLinkedQueue<byte[]> q = new ConcurrentLinkedQueue<>();
   volatile boolean on;
+  String last; boolean had; // had — зв'язок уже був, тоді після обриву чекаємо пристрій, а не здаємось
   public MeshLink(Context c, Cb cb) { ctx = c; this.cb = cb; }
 
   // ---------------- Wi-Fi ----------------
@@ -39,7 +40,7 @@ public class MeshLink {
     base = "http://" + host.replaceAll("^https?://", "").replaceAll("/+$", "");
     cb.state(3, "Wi-Fi: з'єднуюсь з " + base + "…");
     new Thread(() -> {
-      int fails = 0, idle = 0; boolean up = false; byte[] w = null;
+      int fails = 0, idle = 0; boolean up = false, seen = false; byte[] w = null;
       while (on && gen == my) {
         try {
           if (up) while (w != null || (w = q.poll()) != null) { http("PUT", "/api/v1/toradio", w); w = null; idle = 0; }
@@ -50,7 +51,8 @@ public class MeshLink {
           if (r.length > 0) { cb.pkt(r); idle = 0; } else Thread.sleep(idle++ > 5 ? 700 : 150);
         } catch (Exception e) {
           if (gen != my) return;
-          if (++fails >= 4) { on = false; base = null; cb.state(0, "Wi-Fi: немає зв'язку з вузлом (" + e.getMessage() + "). Перевірте IP і що телефон у тій самій мережі."); return; }
+          if (up && ++fails == 4) { cb.state(3, "Wi-Fi: вузол зник, чекаю на нього…"); up = false; seen = true; }
+          if (!up && !seen && ++fails >= 4) { on = false; base = null; cb.state(0, "Wi-Fi: немає зв'язку з вузлом (" + e.getMessage() + "). Перевірте IP і що телефон у тій самій мережі."); return; }
           try { Thread.sleep(1500); } catch (InterruptedException ignored) {}
         }
       }
@@ -85,16 +87,18 @@ public class MeshLink {
   }
   void stopScan() { try { if (sc != null && scb != null) sc.stopScan(scb); } catch (Exception ignored) {} scb = null; }
 
-  public void ble(String addr) {
-    stop(); stopScan(); on = true; final int my = ++gen; busyOp = false; reading = false;
+  public void ble(String addr) { had = false; ble(addr, false); }
+  void ble(String addr, boolean auto) {
+    if (!auto) stop(); stopScan(); last = addr; on = true; final int my = ++gen; busyOp = false; reading = false;
     BluetoothAdapter ad = ((BluetoothManager) ctx.getSystemService(Context.BLUETOOTH_SERVICE)).getAdapter();
     BluetoothDevice dev = ad.getRemoteDevice(addr);
-    cb.state(3, "Bluetooth: з'єднуюсь з " + addr + "… (якщо спитає PIN — він на екрані пристрою, типово 123456)");
-    gatt = dev.connectGatt(ctx, false, new BluetoothGattCallback() {
+    if (!auto) cb.state(3, "Bluetooth: з'єднуюсь з " + addr + "… (якщо спитає PIN — він на екрані пристрою, типово 123456)");
+    gatt = dev.connectGatt(ctx, auto, new BluetoothGattCallback() {
       @Override public void onConnectionStateChange(BluetoothGatt g, int st, int ns) {
         if (gen != my) { try { g.close(); } catch (Exception ignored) {} return; }
         if (ns == BluetoothProfile.STATE_CONNECTED) { if (!g.requestMtu(512)) g.discoverServices(); }
-        else if (ns == BluetoothProfile.STATE_DISCONNECTED) { on = false; gatt = null; cTo = cFrom = null; try { g.close(); } catch (Exception ignored) {} cb.state(0, "Bluetooth: з'єднання втрачено (код " + st + ")."); }
+        else if (ns == BluetoothProfile.STATE_DISCONNECTED) { on = false; gatt = null; cTo = cFrom = null; try { g.close(); } catch (Exception ignored) {} if (had) { cb.state(3, "Bluetooth: зв'язок зник, під'єднаюсь, щойно вузол з'явиться…"); new android.os.Handler(ctx.getMainLooper()).postDelayed(() -> { if (gen == my) ble(last, true); }, 1500); }
+          else cb.state(0, "Bluetooth: з'єднання не вдалося (код " + st + ")."); }
       }
       @Override public void onMtuChanged(BluetoothGatt g, int mtu, int st) { g.discoverServices(); }
       @Override public void onServicesDiscovered(BluetoothGatt g, int st) {
@@ -120,7 +124,7 @@ public class MeshLink {
     });
   }
   volatile boolean reading;
-  void ready() { cb.state(1, "Bluetooth"); reading = true; pump(); }
+  void ready() { had = true; cb.state(1, "Bluetooth"); reading = true; pump(); }
   synchronized void pump() {
     if (!on || busyOp || gatt == null || cTo == null) return;
     byte[] w = q.poll();
@@ -130,7 +134,7 @@ public class MeshLink {
 
   public void send(byte[] toRadio) { q.add(toRadio); if (gatt != null) pump(); }
   public void stop() {
-    boolean was = on; on = false; gen++; q.clear(); base = null;
+    boolean was = on || had; had = false; on = false; gen++; q.clear(); base = null;
     BluetoothGatt g = gatt; gatt = null; cTo = cFrom = null;
     if (g != null) { try { g.disconnect(); g.close(); } catch (Exception ignored) {} }
     if (was) cb.state(0, "Meshtastic відключено.");
