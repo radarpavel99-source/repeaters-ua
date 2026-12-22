@@ -150,9 +150,18 @@ public class MainActivity extends Activity {
   @Override protected void onDestroy() {
     if (MeshService.ui == this) MeshService.ui = null;
     if (meshOn) { meshOn = false; MeshService.end(this); }
-    termOn = false; super.onDestroy();
+    termOn = false; atsOn = false; if (atsL != null) atsL.stop(); super.onDestroy();
   }
   void notePerm() { if (Build.VERSION.SDK_INT >= 33 && MeshService.bg(this) && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) runOnUiThread(() -> requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2)); }
+  volatile boolean atsOn; AtsLink atsL;
+  AtsLink ats() {
+    if (atsL == null) atsL = new AtsLink(getApplicationContext(), new AtsLink.Cb() {
+      public void rx(byte[] b, int n) { js("atsRx(\"" + android.util.Base64.encodeToString(b, 0, n, android.util.Base64.NO_WRAP) + "\")"); }
+      public void state(int s, String m) { js("atsState(" + s + "," + JSONObject.quote(m) + ")"); }
+      public void found(String a, String n, int r) { js("atsFound(" + JSONObject.quote(a) + "," + JSONObject.quote(n) + "," + r + ")"); }
+    });
+    return atsL;
+  }
   boolean blePerm() {
     String[] need = Build.VERSION.SDK_INT >= 31 ? new String[]{"android.permission.BLUETOOTH_SCAN", "android.permission.BLUETOOTH_CONNECT"} : new String[]{Manifest.permission.ACCESS_FINE_LOCATION};
     for (String x : need) if (checkSelfPermission(x) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -206,8 +215,13 @@ public class MainActivity extends Activity {
       try {
         UsbDeviceConnection conn = um.openDevice(drv.getDevice());
         port.open(conn);
-        port.setParameters(op.equals("mesh") || op.equals("espflash") ? 115200 : op.equals("term") ? start : 38400, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE);
+        port.setParameters(op.equals("mesh") || op.equals("espflash") || op.equals("ats") ? 115200 : op.equals("term") ? start : 38400, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE);
         try { port.setDTR(true); port.setRTS(true); } catch (Exception ignored) {}
+        if (op.equals("ats")) {
+          atsOn = true; termQ.clear(); byte[] rb = new byte[8192]; js("atsState(1,\"USB\")");
+          while (atsOn) { byte[] w; while ((w = termQ.poll()) != null) port.write(w, 2000); int n = port.read(rb, 60); if (n > 0) js("atsRx(\"" + android.util.Base64.encodeToString(rb, 0, n, android.util.Base64.NO_WRAP) + "\")"); }
+          return;
+        }
         if (op.equals("term")) {
           termOn = true; termQ.clear(); termRst = false; byte[] rb = new byte[4096];
           js("termState(1)");
@@ -541,6 +555,7 @@ public class MainActivity extends Activity {
         try { port.close(); } catch (Exception ignored) {}
         busy = false;
         if (op.equals("term")) { termOn = false; js("termState(0)"); }
+        if (op.equals("ats")) { atsOn = false; js("atsState(0,\"USB від'єднано.\")"); }
         if (op.equals("mesh")) MeshService.end(this);
         if (op.equals("mesh") && meshOn) { meshOn = false; runOnUiThread(() -> web.evaluateJavascript("meshState(0,\"USB: з'єднання втрачено\")", null)); }
       }
@@ -889,6 +904,12 @@ public class MainActivity extends Activity {
         return "";
       } catch (Exception e) { return "Помилка: " + e.getMessage(); }
     }
+    @JavascriptInterface public void atsUsb() { if (atsL != null) atsL.stop(); radio("ats", null, 0, false, 2); }
+    @JavascriptInterface public void atsWifi(String h) { atsOn = false; ats().tcp(h); }
+    @JavascriptInterface public void atsScan() { runOnUiThread(() -> { if (blePerm()) ats().scan(); else js("atsState(2,\"Дозвольте доступ до Bluetooth і натисніть ще раз\")"); }); }
+    @JavascriptInterface public void atsBle(String a) { runOnUiThread(() -> { if (blePerm()) { atsOn = false; ats().ble(a); } }); }
+    @JavascriptInterface public void atsSend(String b64) { byte[] d = android.util.Base64.decode(b64, 0); if (atsOn) termQ.add(d); else ats().send(d); }
+    @JavascriptInterface public void atsStop() { atsOn = false; if (atsL != null) atsL.stop(); }
     @JavascriptInterface public void termStart(int baud) { radio("term", null, baud, false, 2); }
     @JavascriptInterface public void termSend(String b64) { termQ.add(android.util.Base64.decode(b64, 0)); }
     @JavascriptInterface public void termReset() { termRst = true; }
