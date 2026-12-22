@@ -108,7 +108,9 @@ public class MainActivity extends Activity {
   }
 
   private static final String ACTION_USB = "ua.ham.repeaters.USB_PERMISSION";
-  private volatile boolean busy, rssiOn, scrOn, meshOn;
+  private volatile boolean busy, rssiOn, scrOn, meshOn, termOn, termRst, espStop;
+  private final java.util.concurrent.ConcurrentLinkedQueue<byte[]> termQ = new java.util.concurrent.ConcurrentLinkedQueue<>();
+  void js(String s) { runOnUiThread(() -> web.evaluateJavascript(s, null)); }
   private final java.util.concurrent.ConcurrentLinkedQueue<byte[]> meshQ = new java.util.concurrent.ConcurrentLinkedQueue<>();
 
   void updMsg(String m) {
@@ -201,8 +203,62 @@ public class MainActivity extends Activity {
       try {
         UsbDeviceConnection conn = um.openDevice(drv.getDevice());
         port.open(conn);
-        port.setParameters(op.equals("mesh") ? 115200 : 38400, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE);
+        port.setParameters(op.equals("mesh") || op.equals("espflash") ? 115200 : op.equals("term") ? start : 38400, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE);
         try { port.setDTR(true); port.setRTS(true); } catch (Exception ignored) {}
+        if (op.equals("term")) {
+          termOn = true; termQ.clear(); termRst = false; byte[] rb = new byte[4096];
+          js("termState(1)");
+          while (termOn) {
+            byte[] w; while ((w = termQ.poll()) != null) port.write(w, 2000);
+            if (termRst) { // EN через RTS (ESP32), DTR — для Arduino
+              termRst = false; port.setDTR(false); port.setRTS(true); Thread.sleep(120); port.setRTS(false); Thread.sleep(50); port.setDTR(true); port.setRTS(true);
+            }
+            int n = port.read(rb, 60); if (n > 0) js("termRx(\"" + android.util.Base64.encodeToString(rb, 0, n, android.util.Base64.NO_WRAP) + "\")");
+          }
+          return;
+        }
+        if (op.equals("espflash")) {
+          espStop = false; JSONObject q = new JSONObject(json); JSONArray ps = q.getJSONArray("parts");
+          byte[][] data = new byte[ps.length()][];
+          for (int i = 0; i < data.length; i++) { // спершу все завантажуємо й перевіряємо, потім чіпаємо плату
+            JSONObject x = ps.getJSONObject(i);
+            if (x.has("url")) { msg("Завантажую " + x.getString("name") + "…", false); data[i] = httpGet(x.getString("url")); }
+            else data[i] = android.util.Base64.decode(x.getString("b64"), 0);
+            if (x.has("md5") && !EspFlasher.md5(data[i]).equals(x.getString("md5"))) throw new Exception("Файл " + x.getString("name") + " завантажився пошкодженим. Спробуйте ще раз.");
+            if (espStop) throw new Exception("Зупинено");
+          }
+          boolean jtag = drv.getDevice().getVendorId() == 0x303A;
+          EspFlasher.Io io = new EspFlasher.Io() {
+            public void write(byte[] b) throws java.io.IOException { port.write(b, 5000); }
+            public int read(byte[] b, int ms) throws java.io.IOException { return port.read(b, Math.max(ms, 10)); }
+            public void dtr(boolean v) throws java.io.IOException { port.setDTR(v); }
+            public void rts(boolean v) throws java.io.IOException { port.setRTS(v); }
+            public void baud(int b) throws java.io.IOException { port.setParameters(b, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE); }
+          };
+          EspFlasher.Log lg = new EspFlasher.Log() {
+            public void msg(String m) { MainActivity.this.msg(m, false); }
+            public void progress(int pc, String w) { js("espProg(" + pc + "," + JSONObject.quote(w) + ")"); }
+            public boolean stop() { return espStop; }
+          };
+          runOnUiThread(() -> getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON));
+          try {
+            for (int at = 0; ; at++) {
+              EspFlasher f = new EspFlasher(io, lg, jtag);
+              try {
+                f.connect();
+                if (q.has("chip") && q.getInt("chip") != f.chipId) throw new IllegalStateException("Обрана прошивка для іншого чипа, а підключено " + f.chip + ". Нічого не записано.");
+                if (at == 0 && !f.fast(460800)) { msg("Висока швидкість не пішла — пишу на звичайній, це кілька хвилин.", false); f = new EspFlasher(io, lg, jtag); f.connect(); }
+                for (int i = 0; i < data.length; i++) f.write(data[i], ps.getJSONObject(i).getInt("off"), ps.getJSONObject(i).getString("name"));
+                f.reboot(); break;
+              } catch (java.io.IOException e) {
+                if (espStop || at >= 1) throw e;
+                msg("⚠ " + e.getMessage() + " Пробую ще раз, повільніше…", false);
+              }
+            }
+          } finally { runOnUiThread(() -> getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)); js("espProg(-1,'')"); }
+          msg("✅ Готово. Плата перезапускається. Якщо не стартувала — натисніть на ній RST.", true);
+          return;
+        }
         if (op.equals("mesh")) {
           // Meshtastic: сирий міст байтів, протокол (кадри 94 C3 len + protobuf) розбирає JS
           if (ml != null) ml.stop();
@@ -481,6 +537,7 @@ public class MainActivity extends Activity {
       } finally {
         try { port.close(); } catch (Exception ignored) {}
         busy = false;
+        if (op.equals("term")) { termOn = false; js("termState(0)"); }
         if (op.equals("mesh") && meshOn) { meshOn = false; runOnUiThread(() -> web.evaluateJavascript("meshState(0,\"USB: з'єднання втрачено\")", null)); }
       }
     }).start();
@@ -800,6 +857,12 @@ public class MainActivity extends Activity {
         return "";
       } catch (Exception e) { return "Помилка: " + e.getMessage(); }
     }
+    @JavascriptInterface public void termStart(int baud) { radio("term", null, baud, false, 2); }
+    @JavascriptInterface public void termSend(String b64) { termQ.add(android.util.Base64.decode(b64, 0)); }
+    @JavascriptInterface public void termReset() { termRst = true; }
+    @JavascriptInterface public void termStop() { termOn = false; }
+    @JavascriptInterface public void espFlash(String json) { radio("espflash", json, 0, false, 2); }
+    @JavascriptInterface public void espCancel() { espStop = true; }
     @JavascriptInterface public void meshStart() { radio("mesh", null, 0, false, 2); }
     @JavascriptInterface public void meshSend(String b64) {
       byte[] d = android.util.Base64.decode(b64, 0);
