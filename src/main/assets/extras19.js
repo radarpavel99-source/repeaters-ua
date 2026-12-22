@@ -57,7 +57,7 @@
   const save = () => localStorage.atsMem = JSON.stringify(mem);
 
   // ---------- сторінка ----------
-  const T = [['main', '🎛 Керування'], ['mem', '⭐ Пам\'ять'], ['scan', '📊 Огляд'], ['scr', '🖼 Екран']]; let sub = 'main';
+  const T = [['main', '🎛 Керування'], ['mem', '⭐ Пам\'ять'], ['scan', '📊 Огляд'], ['scr', '🖼 Екран']]; let sub = 'main'; const EXT = {};
   const sUnit = r => { if (!S || S.mode === 'FM') return ''; const d = [[74, 'S9+40'], [64, 'S9+30'], [54, 'S9+20'], [44, 'S9+10'], [34, 'S9'], [28, 'S8'], [22, 'S7'], [16, 'S6'], [10, 'S5'], [4, 'S4']].find(x => r > x[0]); return d ? d[1] : 'S0–3'; };
   function live() {
     if (!$$('atf') || !S) return; $$('atf').textContent = fkhz(S.f); $$('atm').textContent = `${S.band} · ${S.mode} · крок ${S.step} · смуга ${S.bw}`;
@@ -98,7 +98,7 @@
   function renderAts(m) {
     m.innerHTML = moreTabs() + `<div class="form"><div class="box" id="atst" style="margin:0 0 10px"></div><button class="btn" id="atstop" style="display:none;margin-bottom:8px">⏹ Перервати</button>
       <div id="atcon"><p class="muted">Спершу на приймачі: <b>Settings → USB Port</b>, <b>Bluetooth</b> або <b>TCP Port → Ad hoc</b>. Потрібна прошивка esp32-si4732/ats-mini 2.34 або новіша; для Wi-Fi — від 2.39, для назв комірок — від 2.42. Версію видно в Settings → About.</p><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn pri" id="atu">🔌 Кабель</button><button class="btn" id="atb">📶 Bluetooth</button></div><div style="display:grid;grid-template-columns:1fr 110px;gap:8px;margin-top:8px"><input id="ath" value="${esc(localStorage.atsIp || '10.1.1.1')}"><button class="btn" id="atw">🌐 Wi-Fi</button></div><p class="muted">10.1.1.1 — коли телефон підключено до мережі «ATS-Mini» (на приймачі Wi-Fi → AP Only). У домашній мережі впишіть IP приймача.</p></div><div id="atfl"></div><button class="btn" id="atoff" style="display:none">⏹ Відключити</button>
-      <div class="chips" style="padding:10px 0">${T.map(([k, n]) => `<button class="chip ${k === sub ? 'on' : ''}" data-as="${k}">${n}</button>`).join('')}</div><div id="atp">${({main: pMain, mem: pMem, scan: pScan, scr: pScr})[sub]()}</div></div>`;
+      <div class="chips" style="padding:10px 0">${T.map(([k, n]) => `<button class="chip ${k === sub ? 'on' : ''}" data-as="${k}">${n}</button>`).join('')}</div><div id="atp">${(({main: pMain, mem: pMem, scan: pScan, scr: pScr})[sub] || EXT[sub].page)()}</div></div>`;
     const re = () => { renderAts(m); bindMoreTabs(m); }, A = () => (window.Android && Android.atsUsb) || (alert('Працює лише в застосунку на телефоні'), false), q = (s, f) => m.querySelectorAll(s).forEach(f), own = () => { if (!$$('atst')) return; re(); };
     $$('atu').onclick = () => { if (A()) { note = ''; rlog = []; Android.atsUsb(); } }; $$('atb').onclick = () => { if (A()) { found = {}; Android.atsScan(); } };
     $$('atw').onclick = () => { if (!A()) return; const h = $$('ath').value.trim().replace(/^https?:\/\//, '').replace(/[/:].*$/, ''); if (!h) return; localStorage.atsIp = h; Android.atsWifi(h); };
@@ -122,16 +122,22 @@
       q('[data-asp]', b => b.onclick = () => { [$$('as1').value, $$('as2').value, $$('as3').value] = b.dataset.asp.split('|'); }); scanUi();
       $$('asg').onclick = () => { const v = i => parseFloat($$(i).value.replace(',', '.')) * 1000, a = v('as1'), z = v('as2'), d = v('as3'), fm = a >= 64e6; if (!(z > a) || !(d > 0) || (z - a) / d > 1500) return alert('Перевірте межі й крок: щонайбільше 1500 точок'); if (fm ? z > 108e6 : z > 3e7 || a < 15e4) return alert('Межі: 150–30000 кГц або 64000–108000 кГц'); localStorage.atsA = a / 1000; localStorage.atsZ = z / 1000; localStorage.atsT = d / 1000;
         run('Огляд діапазону…', async () => { const f0 = S.f, m0 = S.mode; if (!await tune(a, fm ? 'FM' : 'AM')) return; sc = {a, z, p: []}; if (window.Android && Android.keepOn) Android.keepOn(true);
-          try { for (let f = a; f <= z && !stopQ && on; f += d) { tx('F' + Math.round(f) + '\n'); const t0 = Date.now(); if (!await until(s => Date.now() - t0 > 90 && Math.abs(s.f - f) < (fm ? 1e4 : 1e3), 2500)) { await fresh(); continue; } sc.p.push([f, S.rssi, S.snr]); if (sc.p.length % 4 === 0) scanUi(); } } finally { if (window.Android && Android.keepOn) Android.keepOn(false); } scanUi(); if (on) await tune(f0, m0); }); };
+          try { await sweep(a, z, d, (f, r, n) => { sc.p.push([f, r, n]); if (sc.p.length % 4 === 0) scanUi(); }); } finally { if (window.Android && Android.keepOn) Android.keepOn(false); } scanUi(); if (on) await tune(f0, m0); }); };
     }
     if (sub === 'scr') $$('axg').onclick = () => run('Отримую знімок…', async () => {
       if (S.ver < 241) throw new Error('для знімка потрібна прошивка 2.41 або новіша');
       const u = await new Promise(r => { const s = shot = {d: [], n: 0, t: Date.now(), end: r}, k = setInterval(() => { if (shot !== s) clearInterval(k); else if (stopQ || !on || Date.now() - s.t > 6000) { clearInterval(k); shot = null; r(null); } }, 300); tx('c'); }); lastS = 0; tries = 0;
       if (!u) throw new Error('знімок не отримано. Можливо, прошивка стара'); const im = new Image(); await new Promise((ok, no) => { im.onload = ok; im.onerror = () => no(new Error('знімок пошкоджено')); im.src = URL.createObjectURL(new Blob([u], {type: 'image/bmp'})); }); if (!$$('axr')) return;
       const c = document.createElement('canvas'); c.width = im.width * 3; c.height = im.height * 3; const x = c.getContext('2d'); x.imageSmoothingEnabled = false; x.drawImage(im, 0, 0, c.width, c.height); const p = c.toDataURL('image/png'); $$('axr').innerHTML = `<img src="${p}" style="width:100%;border-radius:10px"><button class="btn" id="axs" style="margin-top:8px">📤 Поділитися</button>`; $$('axs').onclick = () => { if (window.Android && Android.shareFile) Android.shareFile('ats-mini.png', p); }; });
+    if (EXT[sub] && EXT[sub].bind) EXT[sub].bind(m, re);
     ui();
   }
-  window.__ats = {tune, S: () => S, mem: () => mem, sc: () => sc};
+  /** Прохід діапазону: at(частота, рівень, SNR) на кожній точці. Діапазон і режим уже мають бути вибрані. */
+  async function sweep(a, z, d, at) {
+    const fm = a >= 64e6;
+    for (let f = a; f <= z && !stopQ && on; f += d) { tx('F' + Math.round(f) + '\n'); const t0 = Date.now(); if (!await until(s => Date.now() - t0 > 90 && Math.abs(s.f - f) < (fm ? 1e4 : 1e3), 2500)) { await fresh(); continue; } at(f, S.rssi, S.snr); }
+  }
+  window.__ats = {tune, sweep, run, fkhz, bindT, sUnit, on: () => on, stopped: () => stopQ, S: () => S, mem: () => mem, sc: () => sc, busy: () => busy, note: t => { note = t; ui(); }, setBusy: t => { busy = t; ui(); }, reg: (k, n, page, bind, before) => { EXT[k] = {page, bind}; const i = T.findIndex(x => x[0] === before); T.splice(i < 0 ? T.length : i, 0, [k, n]); }, go: k => { sub = k; }, sub: () => sub};
   const g = MENU.find(x => x[0] === 'Ефір'); if (g) g[1].push(['ats', '📻', 'ATS Mini']); if (typeof DESC === 'object') DESC.ats = 'приймач SI4732: керування, пам\'ять, огляд';
   window.addEventListener('DOMContentLoaded', () => { const p = window.renderMore; window.renderMore = m => { if (msub === 'ats') { $('#title').textContent = 'ATS Mini'; renderAts(m); bindMoreTabs(m); } else p(m); }; });
   if (typeof CHANGES === 'object') CHANGES['7.0'] = ['Іконка застосунку: рація й mesh-мережа'];

@@ -86,7 +86,7 @@ function renderLog(m) {
   <div style="display:flex;gap:8px"><div style="flex:1"><label>Дата (UTC)</label><input id="ld" type="date" value="${d}"></div><div style="flex:1"><label>Час (UTC)</label><input id="lt" type="time" value="${t}"></div></div>
   <label>Позивний кореспондента</label><input id="lc" autocapitalize="characters" placeholder="UR0XYZ">
   <div style="display:flex;gap:8px"><div style="flex:1"><label>Частота, МГц</label><input id="lf" inputmode="decimal" value="${localStorage.lastF || '145.500'}"></div>
-  <div style="flex:1"><label>Режим</label><select id="lm">${['FM','AM','SSB','CW','DMR','C4FM','D-STAR'].map(x => `<option ${x === (localStorage.lastM || 'FM') ? 'selected' : ''}>${x}</option>`).join('')}</select></div></div>
+  <div style="flex:1"><label>Режим</label><select id="lm">${['FM','AM','SSB','CW','FT8','RTTY','DMR','C4FM','D-STAR'].map(x => `<option ${x === (localStorage.lastM || 'FM') ? 'selected' : ''}>${x}</option>`).join('')}</select></div></div>
   <div style="display:flex;gap:8px"><div style="flex:1"><label>RS надіслано</label><input id="ls" value="59"></div><div style="flex:1"><label>RS отримано</label><input id="lr" value="59"></div></div>
   <label>Ім'я / QTH / примітка</label><input id="ln">
   <p><button class="btn pri" id="lsv">Записати в журнал</button></p>
@@ -105,12 +105,12 @@ function renderLog(m) {
 }
 function adif() {
   const f = (k, v) => v ? `<${k}:${new TextEncoder().encode(String(v)).length}>${v} ` : '';
-  const band = mhz => mhz >= 144 && mhz <= 148 ? '2m' : mhz >= 430 && mhz <= 440 ? '70cm' : mhz >= 50 && mhz <= 54 ? '6m' : mhz >= 28 && mhz <= 29.7 ? '10m' : mhz >= 14 && mhz <= 14.35 ? '20m' : mhz >= 7 && mhz <= 7.2 ? '40m' : mhz >= 3.5 && mhz <= 3.8 ? '80m' : '';
+  const band = mhz => mhz >= 144 && mhz <= 148 ? '2m' : mhz >= 430 && mhz <= 440 ? '70cm' : mhz >= 50 && mhz <= 54 ? '6m' : ([[1.8, 2, '160m'], [3.5, 4, '80m'], [5.06, 5.45, '60m'], [7, 7.3, '40m'], [10.1, 10.15, '30m'], [14, 14.35, '20m'], [18.068, 18.168, '17m'], [21, 21.45, '15m'], [24.89, 24.99, '12m'], [28, 29.7, '10m']].find(b => mhz >= b[0] && mhz <= b[1]) || [])[2] || '';
   const mode = m => m === 'C4FM' ? 'DIGITALVOICE' : m === 'D-STAR' ? 'DIGITALVOICE' : m;
   return `Repeaters UA log export\n${f('ADIF_VER', '3.1.4')}${f('PROGRAMID', 'RepeatersUA')}<EOH>\n` + logs.map(q =>
     f('CALL', q.call) + f('QSO_DATE', q.d.replace(/-/g, '')) + f('TIME_ON', q.t.replace(':', '')) + f('FREQ', parseFloat(q.f).toFixed(6)) +
     f('BAND', band(parseFloat(q.f))) + f('MODE', mode(q.m)) + f('RST_SENT', q.s) + f('RST_RCVD', q.r) + f('STATION_CALLSIGN', myCall()) +
-    (q.g ? f('GRIDSQUARE', q.g) : '') + f('MY_GRIDSQUARE', loc(me.lat, me.lon)) + f('COMMENT', q.n) + '<EOR>').join('\n') + '\n';
+    (q.g ? f('GRIDSQUARE', q.g) : '') + f('MY_GRIDSQUARE', loc(me.lat, me.lon)) + f('COMMENT', q.n) + (q.swl ? f('SWL', 'Y') : '') + '<EOR>').join('\n') + '\n';
 }
 
 // ---------- Час UTC, схід і захід Сонця (алгоритм NOAA) ----------

@@ -715,7 +715,8 @@ public class MainActivity extends Activity {
     /** HearHam не віддає CORS-заголовків, тому завантажуємо нативно й відбираємо лише Україну. */
     /** Завантажити текст за https-адресою (без обмежень CORS). Результат: fetchDone(id, text) або fetchFail(id, error). */
     @JavascriptInterface public void fetchUrl(String id, String url) {
-      if (!url.startsWith("https://")) return;
+      boolean eibi = url.matches("https?://(www\\.)?eibispace\\.de/.*"); // розклад віддають і без https; це відкриті дані
+      if (!url.startsWith("https://") && !eibi) return;
       new Thread(() -> {
         try {
           java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
@@ -723,7 +724,7 @@ public class MainActivity extends Activity {
           c.setRequestProperty("User-Agent", "RepeatersUA-Android");
           if (c.getResponseCode() != 200) throw new Exception("HTTP " + c.getResponseCode());
           StringBuilder sb = new StringBuilder();
-          try (java.io.Reader rd = new java.io.InputStreamReader(c.getInputStream(), "UTF-8")) {
+          try (java.io.Reader rd = new java.io.InputStreamReader(c.getInputStream(), eibi ? "ISO-8859-1" : "UTF-8")) {
             char[] buf = new char[16384]; int n; while ((n = rd.read(buf)) > 0 && sb.length() < (4 << 20)) sb.append(buf, 0, n);
           }
           String js = "fetchDone(" + JSONObject.quote(id) + "," + JSONObject.quote(sb.toString()) + ")";
@@ -954,6 +955,10 @@ public class MainActivity extends Activity {
       catch (Exception e) { return ""; }
     }
     @JavascriptInterface public void fwSlots() { radio("slots", null, 0, false, 2); }
+    /** Копія рації цілком — для загального файлу копії застосунку. */
+    @JavascriptInterface public String backupB64(String name) {
+      try { if (!name.startsWith("uvk1_backup_") || name.contains("/")) return ""; return android.util.Base64.encodeToString(Files.readAllBytes(new File(getExternalFilesDir(null), name).toPath()), android.util.Base64.NO_WRAP); } catch (Exception e) { return ""; }
+    }
     @JavascriptInterface public String listBackups() {
       JSONArray a = new JSONArray();
       File[] bs = getExternalFilesDir(null).listFiles((d, n) -> n.startsWith("uvk1_backup_"));
