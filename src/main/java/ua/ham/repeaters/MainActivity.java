@@ -60,6 +60,7 @@ public class MainActivity extends Activity {
       @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
         Uri u = r.getUrl();
         if ("tile.openstreetmap.org".equals(u.getHost())) return tile(u);
+        if ("relief.local".equals(u.getHost())) return relief(u);
         return null;
       }
       @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
@@ -565,12 +566,40 @@ public class MainActivity extends Activity {
   }
 
   /** Тайли OSM, які ви переглядали, зберігаються й показуються без інтернету (масове завантаження заборонене правилами OSM). */
+  static WebResourceResponse none() { return new WebResourceResponse("image/png", null, 404, "none", new java.util.HashMap<>(), new java.io.ByteArrayInputStream(new byte[0])); }
+  File elevFile(int z, int x, int y) { return new File(getFilesDir(), "elev/" + z + "/" + x + "/" + y + ".png"); }
+  /** Рельєф із завантажених висот: колір за висотою й тіні. В інтернет не звертається. */
+  WebResourceResponse relief(Uri u) {
+    try {
+      java.util.List<String> p = u.getPathSegments();
+      int z = Integer.parseInt(p.get(0)), x = Integer.parseInt(p.get(1)), y = Integer.parseInt(p.get(2).replace(".png", ""));
+      File f = elevFile(z, x, y); if (!f.exists()) return none();
+      android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeFile(f.getPath()); if (b == null) return none();
+      int n = 256; int[] c = new int[n * n]; b.getPixels(c, 0, n, 0, 0, n, n); double[] h = new double[n * n];
+      for (int i = 0; i < c.length; i++) h[i] = ((c[i] >> 16) & 255) * 256 + ((c[i] >> 8) & 255) + (c[i] & 255) / 256.0 - 32768;
+      double m = 40075016.0 / (1 << z) / 256 * Math.cos(Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + .5) / (1 << z)))));
+      int[][] st = {{0, 40, 66, 54}, {120, 52, 84, 62}, {200, 84, 98, 66}, {300, 116, 104, 72}, {600, 134, 112, 88}, {1200, 158, 146, 134}, {2200, 220, 220, 224}};
+      for (int i = 0; i < n; i++) for (int j = 0; j < n; j++) {
+        double v = h[i * n + j], dx = (h[i * n + Math.min(n - 1, j + 1)] - h[i * n + Math.max(0, j - 1)]) / 2 / m, dy = (h[Math.min(n - 1, i + 1) * n + j] - h[Math.max(0, i - 1) * n + j]) / 2 / m;
+        double k = 1 + Math.max(-.5, Math.min(.5, (dx + dy) * 5)); int a = 0; while (a < st.length - 2 && v > st[a + 1][0]) a++;
+        double t = Math.max(0, Math.min(1, (v - st[a][0]) / (st[a + 1][0] - st[a][0]))); int o = 255;
+        for (int q = 1; q < 4; q++) o = o << 8 | (int) Math.max(0, Math.min(255, (st[a][q] + (st[a + 1][q] - st[a][q]) * t) * k));
+        c[i * n + j] = o;
+      }
+      java.io.ByteArrayOutputStream os = new java.io.ByteArrayOutputStream();
+      android.graphics.Bitmap.createBitmap(c, n, n, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.PNG, 90, os);
+      return new WebResourceResponse("image/png", null, new java.io.ByteArrayInputStream(os.toByteArray()));
+    } catch (Exception e) { return none(); }
+  }
+  static int[] txy(double la, double lo, int z) { int n = 1 << z; double r = Math.toRadians(la); return new int[]{Math.max(0, Math.min(n - 1, (int) ((lo + 180) / 360 * n))), Math.max(0, Math.min(n - 1, (int) ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n)))}; }
+  volatile boolean areaOn;
   WebResourceResponse tile(Uri u) {
     try {
       java.util.List<String> p = u.getPathSegments();
       if (p.size() != 3 || !p.get(2).endsWith(".png")) return null;
       File f = new File(getFilesDir(), "tiles/" + p.get(0) + "/" + p.get(1) + "/" + p.get(2));
       boolean fresh = f.exists() && System.currentTimeMillis() - f.lastModified() < 30L * 86400000L;
+      if ("c".equals(u.getQuery())) return f.exists() ? new WebResourceResponse("image/png", null, new java.io.FileInputStream(f)) : none(); // лише з пам'яті телефона
       if (!fresh) {
         try {
           byte[] d = httpGet(u.toString());
@@ -964,6 +993,29 @@ public class MainActivity extends Activity {
     }
     @JavascriptInterface public void clearTiles() { delTree(new File(getFilesDir(), "tiles")); }
     /** Висоти точок (м) за відкритими тайлами рельєфу Terrarium (AWS Open Data). */
+    @JavascriptInterface public void meshClosed(int mask) { getSharedPreferences("mesh", 0).edit().putInt("closed", mask).apply(); }
+    /** Чи є висоти для всіх точок у пам'яті телефона (тоді інтернет не потрібен). */
+    @JavascriptInterface public boolean elevHave(String json) {
+      try { JSONArray a = new JSONArray(json); for (int i = 0; i < a.length(); i++) { JSONArray p = a.getJSONArray(i); int[] t = txy(p.getDouble(0), p.getDouble(1), 12); if (!elevFile(12, t[0], t[1]).exists()) return false; } return true; } catch (Exception e) { return false; }
+    }
+    /** Завантажує рельєф області (відкриті дані AWS Terrain Tiles) для роботи без інтернету. */
+    @JavascriptInterface public void areaGet(double la, double lo, double km) {
+      if (areaOn) return; areaOn = true;
+      new Thread(() -> {
+        int done = 0, all = 0, bad = 0; double dl = km / 111.2, dg = km / (111.2 * Math.cos(Math.toRadians(la)));
+        java.util.ArrayList<int[]> l = new java.util.ArrayList<>();
+        for (int z = 6; z <= 12; z++) { int[] a = txy(la + dl, lo - dg, z), b = txy(la - dl, lo + dg, z); for (int x = a[0]; x <= b[0]; x++) for (int y = a[1]; y <= b[1]; y++) if (!elevFile(z, x, y).exists()) l.add(new int[]{z, x, y}); }
+        all = l.size();
+        for (int[] t : l) {
+          if (!areaOn) break;
+          try { byte[] d = httpGet("https://s3.amazonaws.com/elevation-tiles-prod/terrarium/" + t[0] + "/" + t[1] + "/" + t[2] + ".png"); File f = elevFile(t[0], t[1], t[2]), q = new File(f.getPath() + ".p"); f.getParentFile().mkdirs(); try (FileOutputStream o = new FileOutputStream(q)) { o.write(d); } q.renameTo(f); }
+          catch (Exception e) { if (++bad > 12) break; }
+          if (++done % 4 == 0) js("areaState(" + done + "," + all + ",0,0)");
+        }
+        boolean cancel = !areaOn; areaOn = false; js("areaState(" + done + "," + all + "," + bad + "," + (cancel ? 2 : 1) + ")");
+      }).start();
+    }
+    @JavascriptInterface public void areaStop() { areaOn = false; }
     @JavascriptInterface public void elevations(String json) {
       new Thread(() -> {
         try {

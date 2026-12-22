@@ -35,6 +35,8 @@ public class MeshService extends Service {
     else if (keep) synchronized (pending) { pending.add(js); if (pending.size() > 1000) pending.removeFirst(); }
   }
   static boolean bg(Context c) { return c.getSharedPreferences("mesh", 0).getBoolean("bg", true); }
+  /** Біти каналів зі своїм ключем: про решту не сповіщаємо. */
+  static int closed(Context c) { return c.getSharedPreferences("mesh", 0).getInt("closed", 0); }
   static void begin(Context c) {
     if (!bg(c)) return;
     try { Intent i = new Intent(c, MeshService.class); if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i); } catch (Exception ignored) {}
@@ -52,7 +54,7 @@ public class MeshService extends Service {
   static void note(Context c, String title, String text) {
     if (visible) return;
     try {
-      Notification n = nb(c, CH_MSG).setSmallIcon(android.R.drawable.stat_notify_chat).setContentTitle(title).setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text)).setAutoCancel(true).setContentIntent(open(c)).build();
+      Notification n = nb(c, CH_MSG).setSmallIcon(android.R.drawable.stat_notify_chat).setContentTitle(title).setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text)).setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(open(c)).build();
       c.getSystemService(NotificationManager.class).notify(noteId = 5000 + (noteId - 4999) % 20, n);
     } catch (Exception ignored) {}
   }
@@ -78,11 +80,12 @@ public class MeshService extends Service {
         if (f.n == 3) { while (walk(u, q, e, g) > 0) if (g.n == 1) my = g.v; }
         else if (f.n == 4) { long num = 0; String nm = null; while (walk(u, q, e, g) > 0) { if (g.n == 1) num = g.v; if (g.n == 2 && g.t == 2) nm = longName(u, g.a, g.b); } if (nm != null) names.put(num, nm); }
         else if (f.n == 2) {
-          long from = 0, to = 0; int da = -1, db = 0; while (walk(u, q, e, g) > 0) { if (g.n == 1) from = g.v; if (g.n == 2) to = g.v; if (g.n == 4 && g.t == 2) { da = g.a; db = g.b; } }
+          long from = 0, to = 0, ch = 0; boolean pki = false, mq = false; int da = -1, db = 0; while (walk(u, q, e, g) > 0) { if (g.n == 1) from = g.v; if (g.n == 2) to = g.v; if (g.n == 3 && g.t == 0) ch = g.v; if (g.n == 14) mq = g.v != 0; if (g.n == 17) pki = g.v != 0; if (g.n == 4 && g.t == 2) { da = g.a; db = g.b; } }
           if (da < 0) continue;
           int[] d = {da}; long port = 0; String txt = ""; int xa = 0, xb = 0; while (walk(u, d, db, g) > 0) { if (g.n == 1) port = g.v; if (g.n == 2 && g.t == 2) { xa = g.a; xb = g.b; } }
           if (port == 4) { String nm = longName(u, xa, xb); if (nm != null) names.put(from, nm); }
-          if (port == 1 && from != my) { String who = names.containsKey(from) ? names.get(from) : String.format("!%08x", from); note(c, "🕸 " + who + (to == my ? " (особисто)" : ""), new String(u, xa, xb - xa, StandardCharsets.UTF_8)); }
+          if (port == 1 && from != my && !mq && (pki || ch < 8 && (closed(c) >> ch & 1) == 1)) { // лише закриті канали й не з MQTT
+            String who = names.containsKey(from) ? names.get(from) : String.format("!%08x", from); note(c, "🕸 " + who + (to == my ? " (особисто)" : ""), new String(u, xa, xb - xa, StandardCharsets.UTF_8)); }
         }
       }
     } catch (Exception ignored) {}

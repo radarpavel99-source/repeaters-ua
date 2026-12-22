@@ -1,0 +1,162 @@
+// ── Meshtastic: приватність (без MQTT, лише закриті канали), SOS, тест дальності, графіки, рельєф без інтернету
+(function () {
+  const X = window.meshX, {rd, W, g1, str, flt, nm, hex, nodes, patch, kind} = X, Z = new Uint8Array(0);
+  const now = () => Date.now(), J = (k, d) => { try { return JSON.parse(localStorage[k]) || d; } catch (e) { return d; } };
+
+  // ---------- приватність ----------
+  X.isClosed = i => { const c = X.chan(i); return !!c.role && c.psk.length > 1; }; // один байт — загальновідомий ключ
+  X.mask = () => { let m = 0; for (let i = 0; i < 8; i++) if (X.isClosed(i)) m |= 1 << i; if (window.Android && Android.meshClosed) Android.meshClosed(m); };
+  /** Що на вузлі порушує приватність. null — налаштування ще не прочитано. */
+  function audit() {
+    if (!X.on() || !X.ready || !X.cfg[6]) return null;
+    const q = X.mod[1] ? rd(X.mod[1]) : {}, b = n => !!g1(q, n), out = [], L = X.chanList();
+    if (b(1)) out.push('увімкнено MQTT — вузол може віддавати дані в інтернет');
+    if (b(9)) out.push('MQTT через телефон увімкнено');
+    if (b(10)) out.push('вузол надсилає своє місце на публічну карту');
+    if (!X.val(6, 104)) out.push('приймає пакети, що прийшли з MQTT');
+    if (X.val(6, 105)) out.push('дозволяє чужим шлюзам віддавати ваші пакети в MQTT');
+    if (L.some(c => { const s = rd(c.raw); return g1(s, 5) || g1(s, 6); })) out.push('канал пов\'язано з MQTT');
+    const op = L.filter(c => c.psk.length < 2); if (op.length) out.push('відкриті канали: ' + op.map(c => c.name || (c.i ? 'канал ' + c.i : 'основний')).join(', ') + ' — їх може читати будь-хто');
+    return out;
+  }
+  X.audit = audit;
+  X.guard = force => {
+    const a = audit(); if (a === null) { alert('Зачекайте: ще читаю налаштування вузла, щоб перевірити приватність.'); return false; }
+    if (!X.isClosed(X.ch0())) { alert('Чат працює лише в закритих каналах, а такого каналу немає. Натисніть «🔒 Увімкнути приватність».'); return false; }
+    if (a.length && !force) { alert('Вузол ще не приватний:\n• ' + a.join('\n• ') + '\n\nНатисніть «🔒 Увімкнути приватність».'); return false; }
+    return true;
+  };
+  X.banner = () => { const a = audit(); if (a === null) return ''; return a.length ? `<div class="box" style="margin:10px 0;border:1px solid #F2A65A"><b>⚠ Вузол не приватний</b><ul style="margin:6px 0;padding-left:20px">${a.map(x => `<li>${esc(x)}</li>`).join('')}</ul><button class="btn pri" data-pvf>🔒 Увімкнути приватність</button></div>` : '<div class="muted" style="margin:8px 0">🔒 Приватно: MQTT вимкнено, канали закриті</div>'; };
+  const locMode = () => { const p = X.chanList().map(c => { const s = rd(c.raw), m = s[7] ? rd(g1(s, 7)) : {}; return g1(m, 1) || 0; }); const v = Math.max(0, ...p); return v === 0 ? 0 : v >= 32 ? 32 : 13; };
+  const pin = () => X.cfg[7] && X.val(7, 2) === 1 && X.val(7, 3) === 123456;
+  X.privBox = () => { const wf = X.val(4, 1); return `<h3>🔒 Приватність</h3>${X.banner()}<label>Хто бачить місце вузла</label><select id="pvl" style="width:100%;height:46px;border-radius:12px;background:#162026;color:#E6EEF0;border:1px solid #2A3A40;padding:0 12px;font-size:15px">${[[0, 'ніхто — не передавати'], [13, 'моя група, приблизно (близько 3 км)'], [32, 'моя група, точно']].map(([v, n]) => `<option value="${v}" ${v === locMode() ? 'selected' : ''}>${n}</option>`).join('')}</select><button class="btn" id="pvs" style="margin-top:8px">💾 Записати</button>
+    <p class="muted">В інтернет місце не передається за жодного вибору: MQTT і публічну карту вимкнено.${wf ? ' Wi-Fi вузла ввімкнено: якщо він потрібен лише для MQTT, вимкніть його нижче.' : ''}</p>${pin() ? '<p class="muted">⚠ Bluetooth вузла має заводський PIN 123456 — сторонній поруч може підключитися. Змініть його в офіційному застосунку Meshtastic: Bluetooth → Fixed PIN.</p>' : ''}`; };
+  const place = (raw, p) => { const s = rd(raw), m = s[7] ? g1(s, 7) : Z; return patch(raw, {7: patch(m, {1: p})}); };
+  const mqttOff = () => [35, W().b(1, patch(X.mod[1] || Z, {1: null, 5: 1, 6: null, 9: null, 10: null, 11: null})).out()];
+  /** Усі зміни приватності одним пакетом; prec — точність місця, undefined — лишити. */
+  function plan(prec) {
+    const L = X.chanList(), first = L[0], keep = [], out = [mqttOff(), [34, W().b(6, X.cfg[6]).out()]];
+    L.forEach((c, k) => { let raw = c.raw; if (c.psk.length < 2) { if (k) return; raw = patch(raw, {2: crypto.getRandomValues(new Uint8Array(32)), 3: c.name || 'Group'}); } if (prec !== undefined) raw = place(raw, prec); keep.push(raw); });
+    keep.forEach((raw, i) => out.push([33, X.mk(i, i ? 2 : 1, raw)])); for (let i = keep.length; i < 8; i++) if (X.chan(i).role) out.push([33, X.mk(i, 0, Z)]);
+    return {out, newKey: first && first.psk.length < 2, drop: L.slice(1).filter(c => c.psk.length < 2)};
+  }
+  X.privPlan = plan;
+  X.fixPriv = () => {
+    if (!audit()) return; const p = plan();
+    if (!confirm('Буде записано у вузол:\n• MQTT і публічну карту вимкнено\n• пакети з MQTT відкидаються' + (p.newKey ? '\n• основний канал отримає новий секретний ключ' : '') + (p.drop.length ? '\n• відкриті канали видалено: ' + p.drop.map(c => c.name || 'канал ' + c.i).join(', ') : '') + (p.newKey ? '\n\nВи перестанете чути загальну відкриту мережу. Щоб група вас чула, покажіть їй новий QR.' : '') + '\n\nПродовжити?')) return;
+    X.apply(p.out, '🔒 Приватність записано.' + (p.newKey ? ' Тепер покажіть групі QR: вкладка «Вузол» → «QR і посилання».' : ''));
+  };
+  X.bindPriv = m => { m.querySelectorAll('[data-pvf]').forEach(b => b.onclick = X.fixPriv);
+    $('#pvs').onclick = () => { const v = +$('#pvl').value, L = X.chanList(); if (audit().length) return alert('Спершу натисніть «🔒 Увімкнути приватність».'); X.apply(L.map(c => [33, X.mk(c.i, c.i ? 2 : 1, place(c.raw, v))])); }; };
+
+  // ---------- SOS ----------
+  let sosT = null, sosN = 0;
+  const RX = /(-?\d{1,2}\.\d{3,})[,; ]+(-?\d{1,3}\.\d{3,})/;
+  const sosText = () => { const c = typeof myCall === 'function' ? myCall() : ''; return `🆘 SOS ${c ? c + ' ' : ''}${me.lat.toFixed(5)}, ${me.lon.toFixed(5)}${me.approx ? ' (приблизно, без GPS)' : ''} ${new Date().toTimeString().slice(0, 5)}`; };
+  function sosBtn() { const b = document.getElementById('msos'); if (b) b.textContent = sosT ? `⏹ Зупинити SOS (надіслано ${sosN})` : '🆘 SOS з координатами у закритий канал'; }
+  X.sosOff = () => { clearInterval(sosT); sosT = null; if (window.Android && Android.keepOn) Android.keepOn(false); sosBtn(); };
+  X.sos = () => {
+    if (sosT) { X.sosOff(); return; }
+    if (!X.on()) return alert('Спершу підключіть вузол Meshtastic');
+    const a = audit(); if (!confirm(`Надіслати у канал «${X.chans[X.ch0()] || ''}»:\n${sosText()}\n\nПовтор кожні 2 хвилини, доки не зупините.${a && a.length ? '\n\n⚠ Вузол ще не приватний: ' + a[0] : ''}\nКоординати побачать усі учасники каналу.`)) return;
+    if (!X.sendText(sosText(), 0xffffffff, true)) return;
+    sosN = 1; if (window.Android && Android.keepOn) Android.keepOn(true);
+    sosT = setInterval(() => { if (sosN >= 30) return X.sosOff(); if (X.on() && X.isClosed(X.ch0())) { X.sendText(sosText(), 0xffffffff, true); sosN++; sosBtn(); } }, 120000); sosBtn();
+  };
+  X.onText = (from, t) => {
+    if (from === X.my() || !/🆘|\bSOS\b/i.test(t)) return;
+    const m = t.match(RX), S = J('meshSos', []); if (m) { S.unshift({n: from, t: now(), lat: +m[1], lon: +m[2]}); localStorage.meshSos = JSON.stringify(S.slice(0, 20)); }
+    if (navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]); if (window.Android && Android.speak) Android.speak('Увага. Сигнал біди в мережі Мештастік.');
+    setTimeout(() => { if (m && confirm(`🆘 ${nm(from)}:\n${t}\n\nПоказати на карті?`)) { openMesh(); X.go('map'); if (X.map) X.map.setView([+m[1], +m[2]], 14); } }, 100);
+  };
+
+  // ---------- тест дальності ----------
+  let R = J('meshRange', []), rt = null, wait = null, tgt = +localStorage.meshRt || 0, step = +localStorage.meshRs || 60;
+  const sr = () => localStorage.meshRange = JSON.stringify(R.slice(-2000)), rc = p => !p.ok ? '#F25F5C' : p.snr === null || p.snr > 0 ? '#5FD3B4' : p.snr > -10 ? '#F2C15A' : '#F2A65A';
+  function ping() {
+    if (!rt) return; if (wait) { R.push({...wait.p, ok: 0, snr: null}); wait = null; sr(); }
+    if (!X.on() || !X.isClosed(X.ch0())) return rngUi('Немає зв\'язку з вузлом');
+    if (me.approx) return rngUi('Чекаю GPS телефона…');
+    const id = X.rnd(); wait = {id, p: {t: now(), lat: +me.lat.toFixed(5), lon: +me.lon.toFixed(5), n: tgt}};
+    X.send(W().b(1, W().f32(2, tgt).v(3, X.ch0()).b(4, W().v(1, 256).s(2, 'range').out()).f32(6, id).v(10, 1).out()).out()); rngUi('Чекаю відповідь…');
+  }
+  X.onAck = (id, er, from, p) => {
+    if (!wait || wait.id !== id) return; const yes = !er && from === wait.p.n; if (!yes && !er) return; // «почув сусід» — ще не доставка
+    const hs = g1(p, 15), hl = g1(p, 9) || 0; R.push({...wait.p, ok: yes ? 1 : 0, snr: yes && p[8] ? flt(g1(p, 8)) : null, hop: yes && hs ? hs - hl : null}); wait = null; sr(); rngUi(yes ? 'Є зв\'язок' : 'Не доставлено'); if (navigator.vibrate) navigator.vibrate(yes ? 60 : [60, 80, 60]);
+  };
+  const stop = () => { clearInterval(rt); rt = null; wait = null; if (window.Android && Android.keepOn) Android.keepOn(false); };
+  let rmap = null, rlay = null;
+  function rngUi(s) {
+    const e = document.getElementById('rgs'); if (!e) return; const L = R.filter(p => !tgt || p.n === tgt), ok = L.filter(p => p.ok), T = nodes[tgt] && nodes[tgt].lat ? nodes[tgt] : null, far = T && ok.length ? Math.max(...ok.map(p => dist(p, T))) : null;
+    e.innerHTML = `${rt ? '🔴 ' + esc(s || 'Триває') : 'Зупинено'}<br>Точок: ${L.length}, зі зв'язком: ${ok.length}${L.length ? ' (' + Math.round(ok.length / L.length * 100) + ' %)' : ''}${far !== null ? `<br>Найдалі зі зв'язком: <b>${far.toFixed(2)} км</b>` : ''}`;
+    if (!rmap) return; if (rlay) rlay.remove(); rlay = L_(L, T).addTo(rmap);
+  }
+  const L_ = (l, T) => { const g = window.L.layerGroup(l.map(p => window.L.circleMarker([p.lat, p.lon], {radius: 7, color: '#0E1417', weight: 1, fillColor: rc(p), fillOpacity: .9}).bindPopup(`${new Date(p.t).toLocaleString('uk')}<br>${p.ok ? 'є зв\'язок' + (p.snr !== null ? ', SNR ' + p.snr.toFixed(1) : '') + (p.hop ? ', стрибків: ' + p.hop : p.hop === 0 ? ', напряму' : '') : 'немає зв\'язку'}${T ? '<br>' + dist(p, T).toFixed(2) + ' км' : ''}`))); if (T) window.L.marker([T.lat, T.lon]).bindTooltip(nm(tgt)).addTo(g); window.L.circleMarker([me.lat, me.lon], {radius: 7, color: '#fff', fillColor: '#4DA3FF', fillOpacity: 1}).addTo(g); return g; };
+  X.renderRng = m => {
+    const ns = Object.keys(nodes).filter(n => +n !== X.my()).sort((a, b) => (nodes[b].heard || 0) - (nodes[a].heard || 0)); if (!ns.includes(String(tgt))) tgt = +ns[0] || 0;
+    m.insertAdjacentHTML('beforeend', `<div class="form"><p class="muted">Залиште один вузол удома, з другим ідіть або їдьте. Застосунок щоразу питає домашній вузол і позначає на карті, де він відповів. Екран має бути ввімкнений.</p>
+      <label>Вузол, який відповідає</label><select id="rgn">${ns.map(n => `<option value="${n}" ${+n === tgt ? 'selected' : ''}>${esc(nm(+n))}</option>`).join('') || '<option value="0">вузлів ще не чути</option>'}</select>
+      <label>Питати кожні</label><select id="rgi">${[[30, '30 секунд'], [60, '1 хвилину'], [120, '2 хвилини'], [300, '5 хвилин']].map(([v, n]) => `<option value="${v}" ${v === step ? 'selected' : ''}>${n}</option>`).join('')}</select>
+      <button class="btn pri" id="rgo" style="margin-top:12px">${rt ? '⏹ Зупинити' : '▶ Почати'}</button><div class="box" id="rgs" style="margin:10px 0"></div></div>
+      <div id="rgm" style="height:46vh;margin:0 16px;border-radius:14px;overflow:hidden"></div>
+      <div class="form"><p class="muted"><span style="color:#5FD3B4">●</span> добре <span style="color:#F2C15A">●</span> слабше <span style="color:#F2A65A">●</span> на межі <span style="color:#F25F5C">●</span> немає. SNR показує, як ваш вузол чує відповідь (або останній ретранслятор).</p><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn" id="rgx">📤 Таблиця CSV</button><button class="btn" id="rgc">🗑 Очистити</button></div></div>`);
+    if (rmap) try { rmap.remove(); } catch (e) {} rlay = null; rmap = window.L.map('rgm', {zoomControl: false}).setView([me.lat, me.lon], 14); X.base(rmap); rngUi();
+    $('#rgn').onchange = e => { tgt = +e.target.value; localStorage.meshRt = tgt; rngUi(); }; $('#rgi').onchange = e => { step = +e.target.value; localStorage.meshRs = step; if (rt) { clearInterval(rt); rt = setInterval(ping, step * 1000); } };
+    $('#rgo').onclick = () => { if (rt) stop(); else { if (!X.on()) return alert('Спершу підключіть вузол'); if (!tgt) return alert('Немає вузла, який відповідав би'); if (!X.guard()) return; if (window.Android && Android.keepOn) Android.keepOn(true); rt = setInterval(ping, step * 1000); ping(); } $('#rgo').textContent = rt ? '⏹ Зупинити' : '▶ Почати'; rngUi(); };
+    $('#rgx').onclick = () => { if (!R.length) return alert('Точок ще немає'); const t = 'time,lat,lon,node,ok,snr,hops\n' + R.map(p => [new Date(p.t).toISOString(), p.lat, p.lon, hex(p.n), p.ok, p.snr ?? '', p.hop ?? ''].join(',')).join('\n'); if (window.Android && Android.shareFile) Android.shareFile('mesh_range.csv', t); else shareTxt('CSV', t); };
+    $('#rgc').onclick = () => { if (confirm('Видалити всі точки тесту?')) { R = []; sr(); rngUi(); } };
+  };
+
+  // ---------- графіки ----------
+  const H = J('meshHist', {}); let gn = 0, hs = 0;
+  X.onTele = (n, t) => {
+    const f = (o, k) => o[k] ? Math.round(flt(g1(o, k)) * 100) / 100 : null, a = H[n] = H[n] || []; let r = a[a.length - 1]; if (!r || now() - r[0] > 60000) a.push(r = [now(), null, null, null, null, null, null]);
+    if (t[2]) { const d = rd(g1(t, 2)); if (d[1]) r[1] = Math.min(100, g1(d, 1)); r[2] = f(d, 2) ?? r[2]; r[3] = f(d, 3) ?? r[3]; r[4] = f(d, 4) ?? r[4]; }
+    if (t[3]) { const d = rd(g1(t, 3)); r[5] = f(d, 1) ?? r[5]; r[6] = f(d, 2) ?? r[6]; }
+    while (a.length && (a.length > 600 || now() - a[0][0] > 7 * 864e5)) a.shift();
+    const ks = Object.keys(H); if (ks.length > 40) delete H[ks.sort((x, y) => (H[x].at(-1) || [0])[0] - (H[y].at(-1) || [0])[0])[0]];
+    clearTimeout(hs); hs = setTimeout(() => { localStorage.meshHist = JSON.stringify(H); if (document.getElementById('grb') && !document.querySelector('#grn:focus')) grUi(); }, 1500);
+  };
+  const G = [[1, 'Заряд', '%', 0, 100], [2, 'Напруга', 'В'], [3, 'Зайнятість ефіру', '%', 0], [4, 'Передача вузла', '%', 0], [5, 'Температура', '°C'], [6, 'Вологість', '%', 0, 100]];
+  function line(a, [k, n, u, lo, hi], span) {
+    const t1 = now(), t0 = t1 - span, p = a.filter(r => r[k] !== null && r[0] >= t0); if (!p.length) return '';
+    const v = p.map(r => r[k]), mn = Math.min(...v), mx = Math.max(...v), pad = Math.max((mx - mn) * .1, .05), A = lo ?? mn - pad, B = hi ?? mx + pad, x = t => 4 + (t - t0) / span * 332, y = q => 74 - (q - A) / (B - A || 1) * 66;
+    let d = ''; p.forEach((r, i) => { d += (i && r[0] - p[i - 1][0] < 3 * 36e5 ? 'L' : 'M') + x(r[0]).toFixed(1) + ' ' + y(r[k]).toFixed(1); });
+    const q = t => span > 864e5 ? new Date(t).toLocaleDateString('uk', {day: 'numeric', month: 'short'}) : new Date(t).toTimeString().slice(0, 5);
+    return `<div class="box" style="margin:8px 0"><div style="display:flex;justify-content:space-between"><b>${n}</b><b>${v.at(-1)} ${u}</b></div><svg viewBox="0 0 340 92" width="100%"><path d="M4 8H336M4 41H336M4 74H336" stroke="#2A3A40"/><path d="${d}" fill="none" stroke="#5FD3B4" stroke-width="2" stroke-linejoin="round"/>${p.length < 60 ? p.map(r => `<circle cx="${x(r[0]).toFixed(1)}" cy="${y(r[k]).toFixed(1)}" r="2.5" fill="#5FD3B4"/>`).join('') : ''}<text x="4" y="88" fill="#8FA3AB" font-size="10">${q(t0)}</text><text x="336" y="88" fill="#8FA3AB" font-size="10" text-anchor="end">зараз</text></svg><div class="muted" style="font-size:12px">від ${mn} до ${mx} ${u}</div></div>`;
+  }
+  let span = 864e5;
+  function grUi() { const e = document.getElementById('grb'); if (e) e.innerHTML = G.map(g => line(H[gn] || [], g, span)).join('') || '<p class="muted">За цей час даних немає. Вузли надсилають телеметрію зазвичай раз на пів години й рідше.</p>'; }
+  X.renderGr = m => {
+    const ks = Object.keys(H).filter(n => H[n].length).sort((a, b) => (+b === X.my()) - (+a === X.my()) || H[b].at(-1)[0] - H[a].at(-1)[0]); if (!ks.includes(String(gn))) gn = +ks[0] || 0;
+    m.insertAdjacentHTML('beforeend', `<div class="form"><select id="grn">${ks.map(n => `<option value="${n}" ${+n === gn ? 'selected' : ''}>${esc(nm(+n))}</option>`).join('') || '<option>даних ще немає</option>'}</select><div class="chips" style="padding:10px 0">${[[864e5, 'Доба'], [7 * 864e5, 'Тиждень']].map(([v, n]) => `<button class="chip ${v === span ? 'on' : ''}" data-grs="${v}">${n}</button>`).join('')}</div><div id="grb"></div><p class="muted">Записується, поки телефон підключений до вузла. Зберігається тиждень, лише в телефоні.</p></div>`);
+    $('#grn').onchange = e => { gn = +e.target.value; grUi(); }; m.querySelectorAll('[data-grs]').forEach(b => b.onclick = () => { span = +b.dataset.grs; render(); }); grUi();
+  };
+
+  // ---------- карта без інтернету, профіль ----------
+  let net = false; // дозвіл тягнути карту діє лише до закриття застосунку
+  X.base = mp => {
+    window.L.tileLayer('https://relief.local/{z}/{x}/{y}.png', {maxZoom: 18, maxNativeZoom: 12, minNativeZoom: 6, attribution: 'Рельєф: AWS Terrain Tiles'}).addTo(mp);
+    window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png' + (net ? '' : '?c'), {maxZoom: 18, attribution: '© OpenStreetMap', errorTileUrl: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'}).addTo(mp);
+  };
+  X.overlay = lay => J('meshSos', []).filter(s => now() - s.t < 2 * 864e5).forEach(s => window.L.marker([s.lat, s.lon], {icon: window.L.divIcon({className: '', iconSize: [32, 32], html: '<div style="font-size:28px">🆘</div>'})}).bindPopup(`<b>${esc(nm(s.n))}</b><br>${new Date(s.t).toLocaleString('uk')}`).addTo(lay));
+  X.offBox = () => {
+    const b = $('#mbox2'); b.innerHTML = `<div class="box"><b>Карта без інтернету</b><p class="muted">Щоб не видавати, який район ви дивитесь, ця карта бере лише те, що вже є в телефоні: переглянуті раніше ділянки й завантажений рельєф.</p><label>Рельєф навколо мого місця</label><select id="ofk"><option value="15">15 км</option><option value="30" selected>30 км</option><option value="60">60 км</option></select><button class="btn pri" id="ofg" style="margin-top:8px">📥 Завантажити рельєф</button><div id="ofs" class="muted" style="margin:8px 0"></div><p class="muted">Потім працюють без мережі і карта висот, і профіль траси. Сервер побачить лише завантажений район.</p>
+      <label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="ofn" style="width:22px;height:22px;flex:0 0 auto" ${net ? 'checked' : ''}> Поки що дозволити завантажувати дороги й назви з OpenStreetMap</label><p class="muted">Сервер карти бачитиме, який район ви дивитесь, але не вузли й не їхні назви. Переглянуте залишиться в телефоні.</p></div>`; b.scrollIntoView();
+    $('#ofg').onclick = () => { if (!(window.Android && Android.areaGet)) return alert('Працює лише в застосунку на телефоні'); if ($('#ofg').dataset.on) { Android.areaStop(); return; } $('#ofg').dataset.on = 1; $('#ofg').textContent = '⏹ Зупинити'; $('#ofs').textContent = 'Починаю…'; Android.areaGet(me.lat, me.lon, +$('#ofk').value); };
+    $('#ofn').onchange = e => { net = e.target.checked; render(); };
+  };
+  window.areaState = (d, all, bad, end) => { const s = $('#ofs'), b = $('#ofg'); if (!s) return; s.textContent = end === 1 ? (bad ? `Готово частково: не завантажилось ${bad}. Натисніть ще раз.` : all ? `✓ Завантажено: ${d}` : '✓ Цей район уже є в телефоні') : end === 2 ? 'Зупинено' : `${d} з ${all}`; if (end) { delete b.dataset.on; b.textContent = '📥 Завантажити рельєф'; } };
+  X.profile = async (p, name) => {
+    const N = 120, pts = []; for (let i = 0; i <= N; i++) pts.push([me.lat + (p.lat - me.lat) * i / N, me.lon + (p.lon - me.lon) * i / N]);
+    if (window.Android && Android.elevHave && !Android.elevHave(JSON.stringify(pts)) && !confirm('Рельєфу цієї траси немає в телефоні. Завантажити з інтернету? Сервер побачить квадрати карти приблизно 6 км, але не точні координати й не назви вузлів.')) return;
+    const b = $('#mbox2'); if (X.map) X.map.closePopup(); const f = [1, 3].includes(X.val(6, 7)) || X.val(6, 7) === 15 ? 868 : 433;
+    b.innerHTML = `<div class="box"><b>⛰ ${esc(name)}</b><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div><label>Моя антена, м</label><input id="pfa" inputmode="decimal" value="${localStorage.myH || 1.5}"></div><div><label>Антена вузла, м</label><input id="pfb" inputmode="decimal" value="5"></div></div><div id="pfo"><p class="muted">Завантажую рельєф…</p></div></div>`; b.scrollIntoView();
+    let el; try { el = await getElev(pts); } catch (e) { $('#pfo').innerHTML = '<p>Не вдалося: ' + esc(e.message) + '</p>'; return; }
+    const d = dist(me, p), go = () => { const q = i => Math.max(0, parseFloat($(i).value.replace(',', '.')) || 0), a = q('#pfa'), c = q('#pfb'), clear = h => { const r = profileAnalysis(el, d, h, c, f); return !r.blocked && !r.fres; };
+      let h = null; if (!clear(a)) for (let k = Math.ceil(a); k <= 100; k++) if (clear(k)) { h = k; break; }
+      $('#pfo').innerHTML = profileSvg(el, d, a, c, f) + (clear(a) ? '' : `<p>${h ? `Щоб траса стала чистою, підніміть свою антену до <b>${h} м</b>.` : 'Навіть 100 м моєї антени не вистачить — потрібен ретранслятор на висоті.'}</p>`); };
+    $('#pfa').oninput = $('#pfb').oninput = go; go();
+  };
+  if (typeof CHANGES === 'object') CHANGES['6.7'] = ['🔒 Meshtastic — лише приватно: MQTT і публічна карта вимикаються, чат тільки в закритих каналах, місце не йде в інтернет', 'Meshtastic: 🆘 SOS із координатами, 📶 тест дальності на карті, 📈 графіки вузлів', 'Карта вузлів без інтернету: рельєф завантажується заздалегідь; профіль траси до вузла з потрібною висотою антени'];
+})();

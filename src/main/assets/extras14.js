@@ -15,12 +15,13 @@
     const my = X.my(), ln = (a, b, o, tip) => { const p = at(a), q = at(b); if (p && q && p.lat && q.lat) L.polyline([[p.lat, p.lon], [q.lat, q.lon]], o).bindTooltip(tip).addTo(lay); };
     for (const [k, o] of Object.entries(nodes)) if (+k !== my && o.lat && o.hops === 0 && Date.now() - (o.heard || 0) < 864e5) ln(my, +k, {color: snrC(o.snr), weight: 3}, `Напряму${o.snr !== undefined ? ', SNR ' + (+o.snr).toFixed(1) : ''}`);
     for (const l of Object.values(X.links)) if (Date.now() - l.t < 864e5) ln(l.a, l.b, {color: snrC(l.snr), weight: 2, dashArray: '6 6'}, `${esc(nm(l.a))} ↔ ${esc(nm(l.b))}${l.snr !== null ? ', SNR ' + (+l.snr).toFixed(1) : ''}`);
+    if (X.overlay) X.overlay(lay);
     if (X.route) X.route.path.slice(1).forEach((b, i) => ln(X.route.path[i], b, {color: '#FF9B3D', weight: 5, opacity: .8}, 'Маршрут'));
     L.circleMarker([me.lat, me.lon], {radius: 7, color: '#fff', fillColor: '#4DA3FF', fillOpacity: 1}).bindTooltip('Телефон').addTo(lay);
     for (const [k, o] of Object.entries(nodes)) if (o.lat) {
       const mine = +k === my, c = mine ? '#4DA3FF' : col(o);
       const w = document.createElement('div'); w.innerHTML = `<b>${esc(o.long || hex(+k))}</b><br>${mine ? 'мій вузол' : o.heard ? ago(o.heard) : ''}${o.snr !== undefined ? '<br>SNR ' + (+o.snr).toFixed(1) : ''}${o.hops !== undefined ? '<br>стрибків: ' + o.hops : ''}${o.bat ? '<br>🔋 ' + (o.bat > 100 ? 'живлення' : o.bat + '%') : ''}${o.alt ? '<br>висота ' + o.alt + ' м' : ''}<br>${dist(me, o).toFixed(1)} км, азимут ${Math.round(az(me, o))}°`;
-      if (!mine) { const b = document.createElement('button'); b.textContent = '🧭 Маршрут'; b.style.cssText = 'margin-top:6px;padding:8px 12px;border-radius:10px;border:0;background:#5FD3B4;font-weight:700'; b.onclick = () => X.trace(+k); w.appendChild(document.createElement('br')); w.appendChild(b); }
+      if (!mine) { const b = document.createElement('button'); b.textContent = '🧭 Маршрут'; b.style.cssText = 'margin-top:6px;padding:8px 12px;border-radius:10px;border:0;background:#5FD3B4;font-weight:700'; b.onclick = () => X.trace(+k); w.appendChild(document.createElement('br')); w.appendChild(b); const q = document.createElement('button'); q.textContent = '⛰ Профіль траси'; q.style.cssText = b.style.cssText + ';margin-left:6px'; q.onclick = () => X.profile({lat: o.lat, lon: o.lon}, nm(+k)); w.appendChild(q); }
       L.marker([o.lat, o.lon], {icon: L.divIcon({className: '', iconSize: [38, 26], html: `<div style="background:${c};color:#0E1417;border-radius:13px;height:26px;line-height:26px;text-align:center;font-weight:700;font-size:12px;box-shadow:0 1px 4px #000">${esc((o.short || hex(+k).slice(-4)).slice(0, 4))}</div>`})}).bindPopup(w).addTo(lay);
     }
     const nf = document.getElementById('mmi'); if (nf) { const a = Object.values(nodes), g = a.filter(o => o.lat).length; nf.innerHTML = (X.route ? `🧭 ${X.route.path.map(n => esc(nm(n))).join(' → ')}<br>` : '') + `На карті ${g} з ${a.length} вузлів.${g < a.length ? ' Решта не передає координат.' : ''}`; }
@@ -28,12 +29,12 @@
   X.renderMap = m => {
     m.insertAdjacentHTML('beforeend', `<div id="mmap" style="height:58vh;margin:0 16px;border-radius:14px;overflow:hidden"></div><div class="form"><div id="mmi" class="muted" style="margin:10px 0"></div>
       <div class="muted" style="font-size:13px"><span style="color:#5FD3B4">●</span> до години · <span style="color:#F2C15A">●</span> до доби · <span style="color:#7b8a92">●</span> давніше<br>Суцільна лінія — чую напряму, пунктир — сусіди інших вузлів (якщо в них увімкнено Neighbor Info), помаранчева — маршрут. Дотик до вузла — деталі.</div>
-      <div class="row" style="padding:10px 0"><button class="btn" id="mfit">⤢ Показати всі</button>${X.route ? '<button class="btn" id="mrx">✕ Прибрати маршрут</button>' : ''}</div></div>`);
+      <div class="row" style="padding:10px 0"><button class="btn" id="mfit">⤢ Показати всі</button><button class="btn" id="mofl">🗺 Карта без інтернету</button>${X.route ? '<button class="btn" id="mrx">✕ Прибрати маршрут</button>' : ''}</div></div>`);
     if (map) { try { map.remove(); } catch (e) {} } lay = null;
     map = L.map('mmap', {zoomControl: false}).setView([me.lat, me.lon], 10);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 18, attribution: '© OpenStreetMap'}).addTo(map);
+    X.base(map); X.map = map;
     draw(); const fit = () => { const p = Object.values(nodes).filter(o => o.lat).map(o => [o.lat, o.lon]).concat([[me.lat, me.lon]]); if (p.length > 1) map.fitBounds(p, {padding: [40, 40], maxZoom: 14}); }; fit();
-    $('#mfit').onclick = fit; if ($('#mrx')) $('#mrx').onclick = () => { X.route = null; render(); };
+    $('#mfit').onclick = fit; $('#mofl').onclick = () => X.offBox(); m.insertAdjacentHTML('beforeend', '<div class="form" id="mbox2"></div>'); if ($('#mrx')) $('#mrx').onclick = () => { X.route = null; render(); };
   };
   X.tick = sub => { if (sub === 'map' && document.getElementById('mmap') && Date.now() - last > 3000 && !document.querySelector('.leaflet-popup')) draw(); if (sub === 'set') { const c = document.getElementById('msc'); if (c) c.innerHTML = head(); if (!drawn && X.ready && X.on()) render(); } };
   X.trace = n => {
@@ -57,6 +58,8 @@
   const admin = (n, v) => { const a = W(); if (v instanceof Uint8Array) a.b(n, v); else a.v(n, v); const id = rnd(); X.send(W().b(1, W().f32(2, X.my()).b(4, W().v(1, 6).b(2, a.out()).out()).f32(6, id).v(10, 1).out()).out()); return id; };
   /** Пише пакет змін одним блоком: begin → зміни → commit. */
   function apply(list, note) {
+    // приватність: жоден запис не вмикає MQTT
+    list = list.map(([n, v]) => { if (n === 33) { const c = rd(v); return c[2] ? [n, patch(v, {2: patch(g1(c, 2), {5: null, 6: null})})] : [n, v]; } if (n === 34 && rd(v)[6]) return [n, W().b(6, patch(g1(rd(v), 6), {104: 1, 105: null})).out()]; return [n, v]; });
     admin(64, 1); list.forEach(([n, v]) => admin(n, v)); admin(65, 1); drawn = false;
     alert((note || 'Надіслано на вузол.') + ' Вузол може перезапуститися — зв\'язок відновиться за кілька секунд.');
     setTimeout(() => { if (X.on()) X.reload(); }, 6000);
@@ -78,7 +81,7 @@
     let h = `<div class="form"><div class="box" id="msc" style="margin:0 0 12px">${head()}</div>`;
     if (!rdy) { m.insertAdjacentHTML('beforeend', h + '</div>'); return; }
     const o = rd(X.own || new Uint8Array(0)), lora = rd(cfg(6)), up = g1(lora, 1) !== undefined ? g1(lora, 1) : 0;
-    h += `<h3>Вузол</h3><label>Повна назва (позивний, ім'я)</label><input id="sl" value="${esc(str(g1(o, 2)))}"><label>Коротка — до 4 знаків латиницею або 2 українських</label><input id="ss" value="${esc(str(g1(o, 3)))}" maxlength="4"><label>Роль</label>${sel('sr', RL, val(1, 1))}
+    h += X.privBox() + `<h3>Вузол</h3><label>Повна назва (позивний, ім'я)</label><input id="sl" value="${esc(str(g1(o, 2)))}"><label>Коротка — до 4 знаків латиницею або 2 українських</label><input id="ss" value="${esc(str(g1(o, 3)))}" maxlength="4"><label>Роль</label>${sel('sr', RL, val(1, 1))}
       <h3>Радіо</h3><label>Регіон</label>${sel('sg', RG, val(6, 7))}<label>Режим — однаковий в усіх вузлів групи</label>${up ? sel('sp', PR, val(6, 2)) : '<div class="muted">Задано власні параметри модему — тут не змінюються.</div>'}
       <label>Стрибків (ретрансляцій)</label>${sel('sh', [1, 2, 3, 4, 5, 6, 7].map(k => [k, k + (k === 3 ? ' — стандарт' : '')]), val(6, 8, 3))}<label>Потужність, дБм (0 — дозволений максимум)</label><input id="sw" type="number" min="0" max="30" value="${val(6, 10)}">
       <h3>Координати</h3><label>GPS вузла</label>${sel('sm', [[0, 'вимкнено'], [1, 'увімкнено'], [2, 'немає модуля']], val(2, 13))}<label>Надсилати координати кожні, хв (0 — стандартно)</label><input id="si" type="number" min="0" value="${Math.round(val(2, 1) / 60)}">
@@ -89,7 +92,7 @@
       <h3>Канали</h3>${chans().map(c => `<div class="freq" style="margin-bottom:6px"><div><b>${esc(c.name || (c.i === 0 ? 'Основний' : 'Канал ' + c.i))}</b><div class="muted" style="font-size:13px">${c.i === 0 ? 'головний · ' : ''}${kind(c.psk)}</div></div><div style="display:flex;gap:6px"><button class="chip" data-ce="${c.i}">✎</button>${c.i ? `<button class="chip" data-cd="${c.i}">✕</button>` : ''}</div></div>`).join('')}
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px"><button class="btn pri" id="cad">➕ Канал групи</button><button class="btn" id="cqr">📱 QR і посилання</button></div>
       <div id="cbox"></div><h3>Приєднатися до групи</h3><p class="muted">Відскануйте QR групи камерою телефона, скопіюйте посилання meshtastic.org/e/… і вставте сюди.</p><input id="cin" placeholder="https://meshtastic.org/e/#…"><button class="btn" id="cim" style="margin-top:8px">📥 Прочитати посилання</button></div>`;
-    m.insertAdjacentHTML('beforeend', h);
+    m.insertAdjacentHTML('beforeend', h); X.bindPriv(m);
     $('#sok').onclick = () => {
       const l = $('#sl').value.trim(), s = $('#ss').value.trim(); if (!l || !s) return alert('Вкажіть повну й коротку назву'); if (bytes(l) > 39) return alert('Повна назва задовга: до 39 латинських або 19 українських літер'); if (bytes(s) > 4) return alert('Коротка назва: до 4 латинських або 2 українських літер');
       const L0 = [], n = i => +$('#' + i).value, reg = n('sg'); if (n('sw') < 0 || n('sw') > 30) return alert('Потужність: 0–30 дБм');
@@ -111,26 +114,27 @@
   };
   const mk = (i, role, st) => { const w = W(); if (i) w.v(1, i); w.b(2, st); if (role) w.v(3, role); return w.out(); };
   function edit(c) {
-    $('#cbox').innerHTML = `<div class="box" style="margin:12px 0"><b>${c.fresh ? 'Новий канал' : 'Канал ' + c.i}</b><label>Назва — до 11 латинських літер</label><input id="cn" value="${esc(c.name)}" autocapitalize="off"><label>Ключ</label><select id="ck" style="${S}">${c.fresh ? '' : `<option value="k">лишити: ${kind(c.psk)}</option>`}<option value="n">🔒 новий випадковий, 256 біт</option><option value="d">🔓 загальновідомий (читають усі)</option></select><p class="muted">Назва й ключ мають бути однакові в усіх. Після запису покажіть групі QR.</p><button class="btn pri" id="cs">💾 Записати</button></div>`;
+    $('#cbox').innerHTML = `<div class="box" style="margin:12px 0"><b>${c.fresh ? 'Новий канал' : 'Канал ' + c.i}</b><label>Назва — до 11 латинських літер</label><input id="cn" value="${esc(c.name)}" autocapitalize="off"><label>Ключ</label><select id="ck" style="${S}">${c.fresh ? '' : `<option value="k">лишити: ${kind(c.psk)}</option>`}<option value="n">🔒 новий випадковий, 256 біт</option></select><p class="muted">Назва й ключ мають бути однакові в усіх. Після запису покажіть групі QR.</p><button class="btn pri" id="cs">💾 Записати</button></div>`;
     $('#cbox').scrollIntoView({block: 'center'});
     $('#cs').onclick = () => { const n = $('#cn').value.trim(), k = $('#ck').value; if (c.i && !n) return alert('Вкажіть назву'); if (bytes(n) > 11) return alert('Назва задовга: до 11 латинських або 5 українських літер'); if (!c.fresh && k !== 'k' && !confirm('Ключ зміниться: старі учасники перестануть вас чути, доки не отримають новий QR.')) return;
-      const psk = k === 'k' ? c.psk : k === 'd' ? new Uint8Array([1]) : crypto.getRandomValues(new Uint8Array(32)); apply([[33, mk(c.i, c.i === 0 ? 1 : 2, patch(c.raw, {2: psk, 3: n}))]]); };
+      const psk = k === 'k' ? c.psk : crypto.getRandomValues(new Uint8Array(32)); apply([[33, mk(c.i, c.i === 0 ? 1 : 2, patch(c.raw, {2: psk, 3: n}))]]); };
   }
-  const link = l => { const w = W(); l.forEach(c => w.b(1, c.raw)); w.b(2, cfg(6)); let s = ''; for (const x of w.out()) s += String.fromCharCode(x); return 'https://meshtastic.org/e/#' + btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+  const link = l => { const w = W(); l.forEach(c => w.b(1, patch(c.raw, {5: null, 6: null}))); w.b(2, patch(cfg(6), {104: 1, 105: null})); let s = ''; for (const x of w.out()) s += String.fromCharCode(x); return 'https://meshtastic.org/e/#' + btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
   function share() {
-    const l = chans(); $('#cbox').innerHTML = `<div class="box" style="margin:12px 0"><b>Чим поділитися</b>${l.map(c => `<label style="display:flex;gap:10px;align-items:center"><input type="checkbox" style="width:22px;height:22px;flex:0 0 auto" data-cq="${c.i}" checked> ${esc(c.name || (c.i ? 'Канал ' + c.i : 'Основний'))}</label>`).join('')}<div id="cqi" style="background:#fff;border-radius:12px;padding:10px;margin:10px 0"></div><button class="btn" id="cqs">📤 Надіслати посилання</button><p class="muted">Підходить і для офіційного застосунку Meshtastic. Хто має цей QR — читає ваші канали, тож не викладайте його відкрито.</p></div>`;
+    const l = chans().filter(c => c.psk.length > 1); if (!l.length) return alert('Немає закритих каналів. Спершу увімкніть приватність або створіть канал групи.'); $('#cbox').innerHTML = `<div class="box" style="margin:12px 0"><b>Чим поділитися</b>${l.map(c => `<label style="display:flex;gap:10px;align-items:center"><input type="checkbox" style="width:22px;height:22px;flex:0 0 auto" data-cq="${c.i}" checked> ${esc(c.name || (c.i ? 'Канал ' + c.i : 'Основний'))}</label>`).join('')}<div id="cqi" style="background:#fff;border-radius:12px;padding:10px;margin:10px 0"></div><button class="btn" id="cqs">📤 Надіслати посилання</button><p class="muted">Підходить і для офіційного застосунку Meshtastic. Хто має цей QR — читає ваші канали, тож не викладайте його відкрито.</p></div>`;
     const dr = () => { const p = l.filter(c => $(`[data-cq="${c.i}"]`).checked); if (!p.length) { $('#cqi').innerHTML = ''; return ''; } const u = link(p), q = qrcode(0, 'L'); q.addData(u); q.make(); $('#cqi').innerHTML = q.createSvgTag({cellSize: 4, margin: 8, scalable: true}); return u; };
     document.querySelectorAll('[data-cq]').forEach(x => x.onchange = dr); dr(); $('#cqs').onclick = () => { const u = dr(); if (u) shareTxt('Канали Meshtastic', u); }; $('#cbox').scrollIntoView({block: 'start'});
   }
   function parse(t) { const h = t.trim().match(/meshtastic\.org\/e\/[^#]*#([A-Za-z0-9_\-=+/]+)/i); if (!h) throw new Error('Це не посилання Meshtastic'); const a = atob(h[1].replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '')), u = Uint8Array.from(a, c => c.charCodeAt(0)), f = rd(u); if (!f[1]) throw new Error('У посиланні немає каналів'); return {ch: f[1].map(raw => { const s = rd(raw); return {raw: raw.slice(), name: str(g1(s, 3)), psk: g1(s, 2) || new Uint8Array(0)}; }), lora: f[2] ? g1(f, 2).slice() : null}; }
   function join() {
-    let p; try { p = parse($('#cin').value); } catch (e) { return alert('❌ ' + (e.message.includes('atob') ? 'Посилання пошкоджене' : e.message)); }
+    let p, nOpen = 0; try { p = parse($('#cin').value); nOpen = p.ch.filter(c => c.psk.length < 2).length; p.ch = p.ch.filter(c => c.psk.length > 1); if (!p.ch.length) throw new Error('У посиланні лише відкриті канали, а чат тільки закритий'); } catch (e) { return alert('❌ ' + (e.message.includes('atob') ? 'Посилання пошкоджене' : e.message)); }
     const L2 = p.lora ? rd(p.lora) : {}, reg = g1(L2, 7) || 0, same = p.lora && reg === val(6, 7) && (g1(L2, 2) || 0) === val(6, 2);
-    $('#cbox').innerHTML = `<div class="box" style="margin:12px 0"><b>У посиланні:</b><ul>${p.ch.map(c => `<li>${esc(c.name || 'Основний')} — ${kind(c.psk)}</li>`).join('')}</ul><button class="btn pri" id="ca">➕ Додати до моїх каналів</button><button class="btn" id="cr" style="margin-top:8px">♻️ Замінити всі мої канали</button><p class="muted">${p.lora ? (same ? 'Регіон і режим збігаються.' : '⚠ Регіон або режим інші. «Додати» їх не змінює, тож група може вас не чути; «Замінити» бере налаштування радіо з посилання.') : ''}</p></div>`;
+    $('#cbox').innerHTML = `<div class="box" style="margin:12px 0"><b>У посиланні:</b><ul>${p.ch.map(c => `<li>${esc(c.name || 'Основний')} — ${kind(c.psk)}</li>`).join('')}</ul>${nOpen ? `<p class="muted">Відкритих каналів пропущено: ${nOpen}.</p>` : ''}<button class="btn pri" id="ca">➕ Додати до моїх каналів</button><button class="btn" id="cr" style="margin-top:8px">♻️ Замінити всі мої канали</button><p class="muted">${p.lora ? (same ? 'Регіон і режим збігаються.' : '⚠ Регіон або режим інші. «Додати» їх не змінює, тож група може вас не чути; «Замінити» бере налаштування радіо з посилання.') : ''}</p></div>`;
     $('#cbox').scrollIntoView({block: 'center'});
     $('#ca').onclick = () => { const have = chans(), nw = p.ch.filter(c => !have.some(h => h.name === c.name && String(h.psk) === String(c.psk))); if (!nw.length) return alert('Ці канали у вас уже є'); const u = have.map(c => c.i), fr = [1, 2, 3, 4, 5, 6, 7].filter(i => !u.includes(i)); if (nw.length > fr.length) return alert('Не вистачає місця: каналів може бути 8'); apply(nw.map((c, k) => [33, mk(fr[k], 2, c.raw)])); };
     $('#cr').onclick = () => { if (p.ch.length > 8) return alert('Забагато каналів'); if (!confirm('Усі ваші канали буде стерто. Продовжити?')) return; const l = p.ch.map((c, i) => [33, mk(i, i ? 2 : 1, c.raw)]); for (let i = p.ch.length; i < 8; i++) if (chan(i).role) l.push([33, mk(i, 0, new Uint8Array(0))]); if (p.lora && reg) { const ch = {}; [1, 2, 3, 4, 5, 7, 8, 11].forEach(n => ch[n] = g1(L2, n) ?? null); if (!val(6, 7)) ch[9] = 1; l.push([34, W().b(6, patch(cfg(6), ch)).out()]); } apply(l); };
   }
+  Object.assign(X, {apply, cfg, val, chan, chanList: chans, mk, rnd, kind, ago});
   window.__ms = {patch, link, parse, chans};
   if (typeof CHANGES === 'object') CHANGES['6.5'] = ['Meshtastic → 🗺 Карта: вузли, прямий зв\'язок, сусіди, маршрут до вузла', 'Meshtastic → ⚙️ Налаштування вузла: назва, роль, регіон (зокрема Україна 868 і 433), режим, канали, Wi-Fi', 'QR і посилання для групи, приєднання за посиланням', 'Зв\'язок і сповіщення, коли застосунок згорнуто; сам під\'єднується після обриву', 'Позначки доставки повідомлень'];
 })();
