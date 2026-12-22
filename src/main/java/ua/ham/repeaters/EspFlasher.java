@@ -120,6 +120,11 @@ public class EspFlasher {
     io.baud(115200); nap(60); drain(); return false;
   }
 
+  /** Те саме, коли вже працює stub: йому треба вказати й попередню швидкість. */
+  public void fast2(int baud) throws IOException {
+    if (jtag) return; ok("зміна швидкості", 0x0F, le(baud, 115200), 0, 1000, 0); io.baud(baud); nap(60); drain(); reg(0x40001000L);
+  }
+
   // ---------- запис ----------
   static String md5(byte[] b) throws IOException { try { StringBuilder s = new StringBuilder(); for (byte x : MessageDigest.getInstance("MD5").digest(b)) s.append(String.format("%02x", x & 255)); return s.toString(); } catch (java.security.NoSuchAlgorithmException e) { throw new IOException(e); } }
   /** Чип, для якого зібрано образ, або -1. */
@@ -149,6 +154,31 @@ public class EspFlasher {
     String got = new String(r, 8, 32, "US-ASCII").toLowerCase();
     if (!got.equals(md5(d))) throw new IOException("Контрольна сума «" + name + "» не збіглася — запис пошкоджено, прошийте ще раз.");
     log.msg("✓ " + name + " записано й перевірено");
+  }
+  // ---------- читання (потрібен stub: ROM S3 читати флеш не вміє) ----------
+  void ram(long addr, byte[] d) throws IOException {
+    int bs = 0x800, n = (d.length + bs - 1) / bs; ok("підготовка пам'яті", 0x05, le(d.length, n, bs, addr), 0, 5000, 0);
+    for (int i = 0; i < n; i++) { byte[] b = Arrays.copyOfRange(d, i * bs, Math.min(d.length, (i + 1) * bs)), p = new byte[16 + b.length]; System.arraycopy(le(b.length, i, 0, 0), 0, p, 0, 16); System.arraycopy(b, 0, p, 16, b.length); int x = 0xEF; for (byte q : b) x ^= q & 255; ok("завантаження програми читання", 0x07, p, x, 5000, 0); }
+  }
+  public void stub(byte[] text, long ta, byte[] data, long da, long entry) throws IOException {
+    ram(ta, text); if (data.length > 0) ram(da, data); drainKeep(); cmdSend(0x06, le(0, entry));
+    long end = System.currentTimeMillis() + 5000; while (true) { byte[] f = frame((int) Math.max(1, end - System.currentTimeMillis())); if (f == null) throw new IOException("Програма читання не запустилася. Від'єднайте кабель і спробуйте ще раз."); if (f.length == 4 && f[0] == 'O' && f[1] == 'H' && f[2] == 'A' && f[3] == 'I') break; }
+    ok("підключення пам'яті", 0x0D, new byte[4], 0, 3000, 0); ok("параметри пам'яті", 0x0B, le(0, (long) flashMb << 20, 0x10000, 0x1000, 0x100, 0xFFFF), 0, 3000, 0);
+  }
+  void drainKeep() { frames.clear(); }
+  void cmdSend(int op, byte[] d) throws IOException {
+    ByteArrayOutputStream p = new ByteArrayOutputStream(); p.write(0); p.write(op); p.write(d.length); p.write(d.length >> 8); p.write(new byte[4], 0, 4); p.write(d, 0, d.length); slip(p.toByteArray());
+  }
+  void slip(byte[] b) throws IOException { ByteArrayOutputStream o = new ByteArrayOutputStream(); o.write(0xC0); for (byte x : b) { int c = x & 255; if (c == 0xC0) { o.write(0xDB); o.write(0xDC); } else if (c == 0xDB) { o.write(0xDB); o.write(0xDD); } else o.write(c); } o.write(0xC0); io.write(o.toByteArray()); }
+  /** Уся флеш-пам'ять у файл; наприкінці звіряється MD5, порахований самим чипом. */
+  public void readAll(java.io.File to) throws IOException {
+    long len = (long) flashMb << 20, got = 0; MessageDigest md; try { md = MessageDigest.getInstance("MD5"); } catch (java.security.NoSuchAlgorithmException e) { throw new IOException(e); }
+    log.msg("Читаю " + flashMb + " МБ. Не від'єднуйте кабель…"); ok("читання пам'яті", 0xD2, le(0, len, 0x1000, 64), 0, 5000, 0);
+    try (java.io.OutputStream o = new java.io.BufferedOutputStream(new java.io.FileOutputStream(to))) {
+      while (got < len) { byte[] f = frame(8000); if (f == null) throw new IOException("Читання обірвалося на " + got * 100 / len + "%"); if (got + f.length > len || f.length != 0x1000 && got + f.length < len) throw new IOException("Плата надіслала пошкоджені дані"); o.write(f); md.update(f); got += f.length; slip(le(got)); if (got % 0x10000 == 0) log.progress((int) (got * 100 / len), "Копія прошивки"); }
+    }
+    byte[] dg = frame(8000); if (dg == null || dg.length != 16 || !Arrays.equals(dg, md.digest())) throw new IOException("Контрольна сума копії не збіглася — копію видалено, спробуйте ще раз.");
+    log.msg("✓ Копію прочитано й перевірено");
   }
   public void reboot() throws IOException {
     if (jtag && (chipId == 5 || chipId == 9)) {

@@ -153,6 +153,15 @@ public class MainActivity extends Activity {
     termOn = false; atsOn = false; if (atsL != null) atsL.stop(); super.onDestroy();
   }
   void notePerm() { if (Build.VERSION.SDK_INT >= 33 && MeshService.bg(this) && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) runOnUiThread(() -> requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2)); }
+  byte[] zipB; String zipFor;
+  File espDir() { File d = new File(getExternalFilesDir(null), "esp"); d.mkdirs(); return d; }
+  File espFile(String n) { if (!n.matches("[A-Za-z0-9._-]{1,80}\\.bin") || n.contains("..")) throw new IllegalArgumentException("Хибна назва файлу"); return new File(espDir(), n); }
+  static String sha256(byte[] b) throws Exception { StringBuilder s = new StringBuilder(); for (byte x : java.security.MessageDigest.getInstance("SHA-256").digest(b)) s.append(String.format("%02x", x & 255)); return s.toString(); }
+  static byte[] unzip(byte[] z, String name) throws java.io.IOException {
+    try (java.util.zip.ZipInputStream in = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(z))) {
+      java.util.zip.ZipEntry e; while ((e = in.getNextEntry()) != null) { String n = e.getName(); if (!n.substring(n.lastIndexOf('/') + 1).equals(name)) continue; java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); byte[] b = new byte[16384]; int k; while ((k = in.read(b)) > 0) { o.write(b, 0, k); if (o.size() > 32 << 20) throw new java.io.IOException("Завеликий файл"); } return o.toByteArray(); }
+    } return null;
+  }
   volatile boolean atsOn; AtsLink atsL;
   AtsLink ats() {
     if (atsL == null) atsL = new AtsLink(getApplicationContext(), new AtsLink.Cb() {
@@ -239,7 +248,12 @@ public class MainActivity extends Activity {
           byte[][] data = new byte[ps.length()][];
           for (int i = 0; i < data.length; i++) { // спершу все завантажуємо й перевіряємо, потім чіпаємо плату
             JSONObject x = ps.getJSONObject(i);
-            if (x.has("url")) { msg("Завантажую " + x.getString("name") + "…", false); data[i] = httpGet(x.getString("url")); }
+            if (x.has("zip")) { // файл усередині архіву випуску
+              if (zipFor == null || !zipFor.equals(x.getString("zip"))) { msg("Завантажую прошивку…", false); zipB = httpGet(x.getString("zip")); zipFor = x.getString("zip"); if (x.has("sha256") && !sha256(zipB).equals(x.getString("sha256"))) { zipFor = null; throw new Exception("Архів завантажився пошкодженим. Спробуйте ще раз."); } }
+              data[i] = unzip(zipB, x.getString("entry")); if (data[i] == null) throw new Exception("В архіві немає файлу " + x.getString("entry"));
+            }
+            else if (x.has("copy")) data[i] = Files.readAllBytes(espFile(x.getString("copy")).toPath());
+            else if (x.has("url")) { msg("Завантажую " + x.getString("name") + "…", false); data[i] = httpGet(x.getString("url")); }
             else data[i] = android.util.Base64.decode(x.getString("b64"), 0);
             if (x.has("md5") && !EspFlasher.md5(data[i]).equals(x.getString("md5"))) throw new Exception("Файл " + x.getString("name") + " завантажився пошкодженим. Спробуйте ще раз.");
             if (espStop) throw new Exception("Зупинено");
@@ -264,7 +278,14 @@ public class MainActivity extends Activity {
               try {
                 f.connect();
                 if (q.has("chip") && q.getInt("chip") != f.chipId) throw new IllegalStateException("Обрана прошивка для іншого чипа, а підключено " + f.chip + ". Нічого не записано.");
-                if (at == 0 && !f.fast(460800)) { msg("Висока швидкість не пішла — пишу на звичайній, це кілька хвилин.", false); f = new EspFlasher(io, lg, jtag); f.connect(); }
+                if (at == 0 && !q.has("backup") && !f.fast(460800)) { msg("Висока швидкість не пішла — пишу на звичайній, це кілька хвилин.", false); f = new EspFlasher(io, lg, jtag); f.connect(); }
+                if (q.has("backup")) {
+                  if (f.chipId != 9) throw new IllegalStateException("Копія працює лише для ESP32-S3, а підключено " + f.chip + ".");
+                  byte[] sj; try (java.io.InputStream in = getAssets().open("stub_s3.json")) { java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); byte[] b = new byte[8192]; int n; while ((n = in.read(b)) > 0) o.write(b, 0, n); sj = o.toByteArray(); }
+                  JSONObject s = new JSONObject(new String(sj, "UTF-8")); f.stub(android.util.Base64.decode(s.getString("text"), 0), s.getLong("text_start"), android.util.Base64.decode(s.getString("data"), 0), s.getLong("data_start"), s.getLong("entry")); if (at == 0) f.fast2(460800);
+                  File tmp = new File(espDir(), "read.tmp"), to = espFile(q.getString("backup")); try { f.readAll(tmp); if (!tmp.renameTo(to)) throw new java.io.IOException("Не вдалося зберегти копію"); } finally { tmp.delete(); }
+                  try { f.reboot(); } catch (java.io.IOException ignored) {} js("espCopies()"); msg("✅ Копію прошивки збережено. Якщо приймач не ввімкнувся сам, вимкніть і ввімкніть його.", true); return;
+                }
                 for (int i = 0; i < data.length; i++) f.write(data[i], ps.getJSONObject(i).getInt("off"), ps.getJSONObject(i).getString("name"));
                 f.reboot(); break;
               } catch (java.io.IOException e) {
@@ -916,6 +937,13 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void termReset() { termRst = true; }
     @JavascriptInterface public void termStop() { termOn = false; }
     @JavascriptInterface public void espFlash(String json) { radio("espflash", json, 0, false, 2); }
+    @JavascriptInterface public String espList() { JSONArray a = new JSONArray(); File[] l = espDir().listFiles((d, n) -> n.endsWith(".bin")); if (l != null) for (File f : l) try { a.put(new JSONObject().put("n", f.getName()).put("s", f.length()).put("t", f.lastModified())); } catch (Exception ignored) {} return a.toString(); }
+    @JavascriptInterface public void espDel(String n) { espFile(n).delete(); }
+    @JavascriptInterface public void espShare(String n) {
+      try { File d = new File(getCacheDir(), "share"); d.mkdirs(); File t = new File(d, n); Files.copy(espFile(n).toPath(), t.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        runOnUiThread(() -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM, ShareProvider.uriFor(n)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Зберегти копію прошивки")));
+      } catch (Exception e) { updMsg("Не вдалося підготувати файл: " + e.getMessage()); }
+    }
     @JavascriptInterface public void espCancel() { espStop = true; }
     @JavascriptInterface public void meshStart() { notePerm(); radio("mesh", null, 0, false, 2); }
     @JavascriptInterface public void meshSend(String b64) {
