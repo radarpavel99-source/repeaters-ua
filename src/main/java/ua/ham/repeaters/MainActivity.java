@@ -849,6 +849,20 @@ public class MainActivity extends Activity {
         return "Збережено в «Завантаження»: " + name;
       } catch (Exception e) { return "Помилка: " + e.getMessage(); }
     }
+    /** Текстовий файл (скетч) у «Завантаження». "" — Android до 10: тоді JS відкриває «Надіслати». */
+    @JavascriptInterface public String saveText(String name, String text) {
+      if (Build.VERSION.SDK_INT < 29) return "";
+      try {
+        String safe = name.replaceAll("[^A-Za-z0-9._-]", "_");
+        android.content.ContentValues v = new android.content.ContentValues();
+        v.put(android.provider.MediaStore.Downloads.DISPLAY_NAME, safe);
+        v.put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/octet-stream");
+        Uri u = getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+        if (u == null) return "Помилка: немає доступу до «Завантажень»";
+        try (java.io.OutputStream o = getContentResolver().openOutputStream(u)) { o.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
+        return "Збережено в «Завантаження»: " + safe;
+      } catch (Exception e) { return "Помилка: " + e.getMessage(); }
+    }
     @JavascriptInterface public void torch(boolean on) {
       try {
         android.hardware.camera2.CameraManager cm = (android.hardware.camera2.CameraManager) getSystemService(Context.CAMERA_SERVICE);

@@ -210,7 +210,7 @@
   function pCons() {
     const pl = plan(cur.b, cur.m), any = pl.mods.length, code = any ? sketch(cur.b, pl) : '';
     return `<p>1. Плата</p>${bsel('lbs')}${im(B[cur.b].img, B[cur.b].n).replace('260px', '130px')}<p>2. Модулі</p>` + [...new Set(Object.values(M).map(m => m.g))].map(g => `<div class="muted" style="font-size:12px;margin:8px 0 4px">${g}</div><div style="display:flex;flex-wrap:wrap;gap:6px">${Object.entries(M).filter(([, m]) => m.g === g).map(([k, m]) => `<button class="chip ${cur.m[k] ? 'on' : ''}" data-lm="${k}">${m.i} ${m.n.split(' — ')[0].split(' (')[0]}${cur.m[k] > 1 ? ' ×' + cur.m[k] : ''}</button>`).join('')}</div>`).join('') + '<p class="muted" style="font-size:13px">Повторний дотик додає ще один (кнопки, реле, світлодіоди, серво), далі — прибирає.</p>'
-      + (any ? `${pl.warn.map(w => `<div class="warn" style="background:#33301a">${w}</div>`).join('')}<p>3. Схема</p><div data-zoomsvg>${svg(cur.b, pl)}</div><p>4. З'єднання</p>${wires(cur.b, pl)}<p class="muted">Струм, найбільше: 3.3 В — ${pl.ma[0]} мА, 5 В — ${pl.ma[1]} мА${pl.ma[2] ? `, окреме 5 В — ${pl.ma[2]} мА` : ''}</p><p>5. Скетч для Arduino IDE</p><pre class="mono" style="background:#10181C;border-radius:12px;padding:12px;font-size:12px;overflow:auto;max-height:360px;white-space:pre">${esc(code)}</pre><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn pri" id="lcp">📋 Копіювати</button><button class="btn" id="lsh">📤 Файл .ino</button><button class="btn" id="lsv">💾 Зберегти схему</button><button class="btn" id="lcl">🗑 Очистити</button></div>` : '<p class="muted">Додайте хоча б один модуль.</p>')
+      + (any ? `${pl.warn.map(w => `<div class="warn" style="background:#33301a">${w}</div>`).join('')}<p>3. Схема</p><div data-zoomsvg>${svg(cur.b, pl)}</div><p>4. З'єднання</p>${wires(cur.b, pl)}<p class="muted">Струм, найбільше: 3.3 В — ${pl.ma[0]} мА, 5 В — ${pl.ma[1]} мА${pl.ma[2] ? `, окреме 5 В — ${pl.ma[2]} мА` : ''}</p><p>5. Скетч для Arduino IDE</p><pre class="mono" style="background:#10181C;border-radius:12px;padding:12px;font-size:12px;overflow:auto;max-height:360px;white-space:pre">${esc(code)}</pre><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn pri" id="lcp">📋 Копіювати</button><button class="btn" id="lsf">💾 Файл .ino</button><button class="btn" id="lsh">📤 Надіслати файл</button><button class="btn" id="lsv">⭐ Зберегти схему</button><button class="btn" id="lcl">🗑 Очистити</button></div>` : '<p class="muted">Додайте хоча б один модуль.</p>')
       + (saved.length ? `<h3>Збережені</h3>${saved.map((s, i) => `<div class="freq" style="margin-bottom:6px"><button class="chip" data-lop="${i}">${esc(s.n)}</button><button class="chip" data-ldl="${i}">✕</button></div>`).join('')}` : '');
   }
   const pEsp = () => `${im('esp32_parts', 'Будова ESP32 DevKitC')}
@@ -269,7 +269,13 @@ void loop() {           // безкінечно
     if ($('#lcp')) {
       const code = () => sketch(cur.b, plan(cur.b, cur.m));
       $('#lcp').onclick = e => { const t = document.createElement('textarea'); t.value = code(); document.body.appendChild(t); t.select(); const ok = document.execCommand('copy'); t.remove(); e.target.textContent = ok ? '✓ Скопійовано' : 'Не вдалося — скористайтесь «Файл .ino»'; };
-      $('#lsh').onclick = () => shareTxt('sketch.ino', code());
+      const fn = () => [cur.b, ...Object.keys(M).filter(k => cur.m[k])].join('_').slice(0, 50) + '.ino';
+      const send = () => { if (window.Android && Android.shareFile) Android.shareFile(fn(), code()); else shareTxt(fn(), code()); };
+      $('#lsh').onclick = send;
+      $('#lsf').onclick = () => {
+        if (window.Android && Android.saveText) { const r = Android.saveText(fn(), code()); if (r) alert(r); else send(); return; }
+        const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([code()], {type: 'application/octet-stream'})); a.download = fn(); a.click();
+      };
       $('#lsv').onclick = () => { const n = prompt('Назва схеми', B[cur.b].n.split(' (')[0]); if (!n) return; saved.push({n, b: cur.b, m: {...cur.m}}); localStorage.labS = JSON.stringify(saved); redo(); };
       $('#lcl').onclick = () => { cur.m = {}; redo(); };
     }
@@ -300,5 +306,6 @@ void loop() {           // безкінечно
     };
     if (typeof goBack === 'function') { const _gb = goBack; window.goBack = function () { const z = document.getElementById('labzoom'); if (z) { z.remove(); return true; } return _gb(); }; }
   });
+  if (typeof CHANGES === 'object') CHANGES['6.3'] = ['Конструктор: скетч зберігається файлом .ino у «Завантаження», можна й надіслати файлом'];
   if (typeof CHANGES === 'object') CHANGES['6.2'] = ['Навчання → 🔧 Майстерня: ESP32 і Arduino — фото, розпіновки, 22 модулі, готові схеми', 'Конструктор: обираєте плату й модулі — застосунок розводить виводи, малює схему, попереджає про помилки й пише скетч', 'Довідник LoRa і Meshtastic: фото плат, розпіновки, підключення', 'Незнайома прошивка рації: перед записом питає підтвердження і зберігає копію', 'Meshtastic: виправлено підключення по Bluetooth і Wi-Fi'];
 })();
