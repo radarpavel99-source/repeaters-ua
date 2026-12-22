@@ -172,14 +172,18 @@ public class EspFlasher {
   void slip(byte[] b) throws IOException { ByteArrayOutputStream o = new ByteArrayOutputStream(); o.write(0xC0); for (byte x : b) { int c = x & 255; if (c == 0xC0) { o.write(0xDB); o.write(0xDC); } else if (c == 0xDB) { o.write(0xDB); o.write(0xDD); } else o.write(c); } o.write(0xC0); io.write(o.toByteArray()); }
   /** Уся флеш-пам'ять у файл; наприкінці звіряється MD5, порахований самим чипом. */
   public void readAll(java.io.File to) throws IOException {
-    long len = (long) flashMb << 20, got = 0; MessageDigest md; try { md = MessageDigest.getInstance("MD5"); } catch (java.security.NoSuchAlgorithmException e) { throw new IOException(e); }
-    log.msg("Читаю " + flashMb + " МБ. Не від'єднуйте кабель…"); ok("читання пам'яті", 0xD2, le(0, len, 0x1000, 64), 0, 5000, 0);
-    try (java.io.OutputStream o = new java.io.BufferedOutputStream(new java.io.FileOutputStream(to))) {
-      while (got < len) { byte[] f = frame(8000); if (f == null) throw new IOException("Читання обірвалося на " + got * 100 / len + "%"); if (got + f.length > len || f.length != 0x1000 && got + f.length < len) throw new IOException("Плата надіслала пошкоджені дані"); o.write(f); md.update(f); got += f.length; slip(le(got)); if (got % 0x10000 == 0) log.progress((int) (got * 100 / len), "Копія прошивки"); }
-    }
-    byte[] dg = frame(8000); if (dg == null || dg.length != 16 || !Arrays.equals(dg, md.digest())) throw new IOException("Контрольна сума копії не збіглася — копію видалено, спробуйте ще раз.");
+    log.msg("Читаю " + flashMb + " МБ. Не від'єднуйте кабель…");
+    try (java.io.OutputStream o = new java.io.BufferedOutputStream(new java.io.FileOutputStream(to))) { read(0, (long) flashMb << 20, o); }
     log.msg("✓ Копію прочитано й перевірено");
   }
+  public void read(long off, long len, java.io.OutputStream o) throws IOException {
+    long got = 0; MessageDigest md; try { md = MessageDigest.getInstance("MD5"); } catch (java.security.NoSuchAlgorithmException e) { throw new IOException(e); }
+    ok("читання пам'яті", 0xD2, le(off, len, 0x1000, 64), 0, 5000, 0);
+    while (got < len) { byte[] f = frame(8000); if (f == null) throw new IOException("Читання обірвалося на " + got * 100 / len + "%"); if (got + f.length > len || f.length != 0x1000 && got + f.length < len) throw new IOException("Плата надіслала пошкоджені дані"); o.write(f); md.update(f); got += f.length; slip(le(got)); if (got % 0x10000 == 0) log.progress((int) (got * 100 / len), "Копія прошивки"); }
+    byte[] dg = frame(8000); if (dg == null || dg.length != 16 || !Arrays.equals(dg, md.digest())) throw new IOException("Контрольна сума прочитаного не збіглася, спробуйте ще раз.");
+  }
+  /** Додаткова пам'ять у модулі S3: ospi (8 МБ), qspi (2 МБ) або порожньо, якщо чип не каже. */
+  public String psram() throws IOException { if (chipId != 9) return ""; int c = (int) (reg(0x60007044L + 16) >> 3 & 3); return c == 1 ? "ospi" : c == 2 ? "qspi" : ""; }
   public void reboot() throws IOException {
     if (jtag && (chipId == 5 || chipId == 9)) {
       long b = 0x60008000L, wp = b + (chipId == 9 ? 0xB0 : 0xA8), w0 = b + (chipId == 9 ? 0x98 : 0x90);

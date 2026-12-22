@@ -505,6 +505,7 @@ if (typeof CHANGES === 'object' && CHANGES['4.9']) CHANGES['4.9'].push('Спек
     const e = fwCheck(u); if (e) { alert(e); return; }
     window._fw = {name, b: u, meta: meta || {}}; render();
   }
+  window.__setFw = setFw;
   async function getFusion(btn) {
     const info = document.getElementById('fwi');
     try {

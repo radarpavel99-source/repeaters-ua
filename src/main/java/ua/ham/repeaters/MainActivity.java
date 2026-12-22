@@ -153,15 +153,21 @@ public class MainActivity extends Activity {
     termOn = false; atsOn = false; if (atsL != null) atsL.stop(); super.onDestroy();
   }
   void notePerm() { if (Build.VERSION.SDK_INT >= 33 && MeshService.bg(this) && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) runOnUiThread(() -> requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2)); }
-  byte[] zipB; String zipFor;
   File espDir() { File d = new File(getExternalFilesDir(null), "esp"); d.mkdirs(); return d; }
   File espFile(String n) { if (!n.matches("[A-Za-z0-9._-]{1,80}\\.bin") || n.contains("..")) throw new IllegalArgumentException("Хибна назва файлу"); return new File(espDir(), n); }
   static String sha256(byte[] b) throws Exception { StringBuilder s = new StringBuilder(); for (byte x : java.security.MessageDigest.getInstance("SHA-256").digest(b)) s.append(String.format("%02x", x & 255)); return s.toString(); }
-  static byte[] unzip(byte[] z, String name) throws java.io.IOException {
-    try (java.util.zip.ZipInputStream in = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(z))) {
-      java.util.zip.ZipEntry e; while ((e = in.getNextEntry()) != null) { String n = e.getName(); if (!n.substring(n.lastIndexOf('/') + 1).equals(name)) continue; java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); byte[] b = new byte[16384]; int k; while ((k = in.read(b)) > 0) { o.write(b, 0, k); if (o.size() > 32 << 20) throw new java.io.IOException("Завеликий файл"); } return o.toByteArray(); }
-    } return null;
+  void stubUp(EspFlasher f, boolean quick) throws Exception {
+    byte[] sj; try (java.io.InputStream in = getAssets().open("stub_s3.json")) { java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); byte[] b = new byte[8192]; int n; while ((n = in.read(b)) > 0) o.write(b, 0, n); sj = o.toByteArray(); }
+    JSONObject s = new JSONObject(new String(sj, "UTF-8")); f.stub(android.util.Base64.decode(s.getString("text"), 0), s.getLong("text_start"), android.util.Base64.decode(s.getString("data"), 0), s.getLong("data_start"), s.getLong("entry")); if (quick) f.fast2(460800);
   }
+  volatile FwPack fwPack; volatile List<FwPack.Opt> fwOpts; volatile String fwModel = "";
+  String fwPlanJson(FwPack p) throws Exception {
+    List<FwPack.Opt> l = p.plan(); fwOpts = l; JSONArray a = new JSONArray(), b = new JSONArray(p.bad);
+    for (FwPack.Opt o : l) { int n = 0; for (FwPack.Part q : o.parts) n += q.d.length; a.put(new JSONObject().put("kind", o.kind).put("from", FwPack.base(o.from)).put("date", o.date).put("psram", o.psram).put("mb", o.needMb).put("chip", o.chip).put("warn", o.warn).put("size", n)); }
+    return new JSONObject().put("opts", a).put("bad", b).toString();
+  }
+  /** Файли прошивки рації (.bin, зокрема з архіву). */
+  static String fwBinsJson(FwPack p) throws Exception { JSONArray a = new JSONArray(); for (java.util.Map.Entry<String, byte[]> e : p.files.entrySet()) if (e.getValue().length <= 300 << 10) a.put(new JSONObject().put("n", FwPack.base(e.getKey())).put("b64", android.util.Base64.encodeToString(e.getValue(), android.util.Base64.NO_WRAP))); return a.toString(); }
   volatile boolean atsOn; AtsLink atsL;
   AtsLink ats() {
     if (atsL == null) atsL = new AtsLink(getApplicationContext(), new AtsLink.Cb() {
@@ -248,11 +254,7 @@ public class MainActivity extends Activity {
           byte[][] data = new byte[ps.length()][];
           for (int i = 0; i < data.length; i++) { // спершу все завантажуємо й перевіряємо, потім чіпаємо плату
             JSONObject x = ps.getJSONObject(i);
-            if (x.has("zip")) { // файл усередині архіву випуску
-              if (zipFor == null || !zipFor.equals(x.getString("zip"))) { msg("Завантажую прошивку…", false); zipB = httpGet(x.getString("zip")); zipFor = x.getString("zip"); if (x.has("sha256") && !sha256(zipB).equals(x.getString("sha256"))) { zipFor = null; throw new Exception("Архів завантажився пошкодженим. Спробуйте ще раз."); } }
-              data[i] = unzip(zipB, x.getString("entry")); if (data[i] == null) throw new Exception("В архіві немає файлу " + x.getString("entry"));
-            }
-            else if (x.has("copy")) data[i] = Files.readAllBytes(espFile(x.getString("copy")).toPath());
+            if (x.has("copy")) data[i] = Files.readAllBytes(espFile(x.getString("copy")).toPath());
             else if (x.has("url")) { msg("Завантажую " + x.getString("name") + "…", false); data[i] = httpGet(x.getString("url")); }
             else data[i] = android.util.Base64.decode(x.getString("b64"), 0);
             if (x.has("md5") && !EspFlasher.md5(data[i]).equals(x.getString("md5"))) throw new Exception("Файл " + x.getString("name") + " завантажився пошкодженим. Спробуйте ще раз.");
@@ -278,11 +280,27 @@ public class MainActivity extends Activity {
               try {
                 f.connect();
                 if (q.has("chip") && q.getInt("chip") != f.chipId) throw new IllegalStateException("Обрана прошивка для іншого чипа, а підключено " + f.chip + ". Нічого не записано.");
+                final String ps0 = f.psram(); js("espChip(" + JSONObject.quote(ps0) + "," + f.flashMb + "," + f.chipId + ")");
+                if (q.has("probe")) { try { f.reboot(); } catch (java.io.IOException ignored) {} msg("✅ " + f.chip + ", флеш " + f.flashMb + " МБ, PSRAM: " + (ps0.isEmpty() ? "чип не повідомляє" : ps0.toUpperCase()), true); return; }
+                if (q.has("plan")) {
+                  FwPack.Opt o = fwOpts == null || q.getInt("plan") >= fwOpts.size() ? null : fwOpts.get(q.getInt("plan")); if (o == null) throw new IllegalStateException("Спершу виберіть файл прошивки.");
+                  if (o.chip != f.chipId) throw new IllegalStateException("Прошивка для іншого чипа, а підключено " + f.chip + ". Нічого не записано.");
+                  if (o.needMb > f.flashMb) throw new IllegalStateException("Прошивці потрібно " + o.needMb + " МБ пам'яті, а в приймачі " + f.flashMb + " МБ. Нічого не записано.");
+                  if (!o.psram.isEmpty() && !ps0.isEmpty() && !o.psram.equals(ps0)) throw new IllegalStateException("Це варіант " + o.psram.toUpperCase() + ", а у вашому приймачі " + ps0.toUpperCase() + ". Візьміть інший файл. Нічого не записано.");
+                  List<FwPack.Part> pl = o.parts;
+                  if (o.kind.equals("app")) { // куди писати, каже таблиця розділів самого приймача
+                    stubUp(f, at == 0); java.io.ByteArrayOutputStream tb = new java.io.ByteArrayOutputStream(); f.read(0x8000, 0x1000, tb);
+                    try { pl = FwPack.place(o, tb.toByteArray()); } catch (java.io.IOException e) { throw new IllegalStateException(e.getMessage() + " Нічого не записано."); }
+                    f = new EspFlasher(io, lg, jtag); f.connect();
+                  }
+                  if (at == 0 && !f.fast(460800)) { f = new EspFlasher(io, lg, jtag); f.connect(); }
+                  for (FwPack.Part x : pl) f.write(x.d, x.off, x.name);
+                  f.reboot(); break;
+                }
                 if (at == 0 && !q.has("backup") && !f.fast(460800)) { msg("Висока швидкість не пішла — пишу на звичайній, це кілька хвилин.", false); f = new EspFlasher(io, lg, jtag); f.connect(); }
                 if (q.has("backup")) {
                   if (f.chipId != 9) throw new IllegalStateException("Копія працює лише для ESP32-S3, а підключено " + f.chip + ".");
-                  byte[] sj; try (java.io.InputStream in = getAssets().open("stub_s3.json")) { java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); byte[] b = new byte[8192]; int n; while ((n = in.read(b)) > 0) o.write(b, 0, n); sj = o.toByteArray(); }
-                  JSONObject s = new JSONObject(new String(sj, "UTF-8")); f.stub(android.util.Base64.decode(s.getString("text"), 0), s.getLong("text_start"), android.util.Base64.decode(s.getString("data"), 0), s.getLong("data_start"), s.getLong("entry")); if (at == 0) f.fast2(460800);
+                  stubUp(f, at == 0);
                   File tmp = new File(espDir(), "read.tmp"), to = espFile(q.getString("backup")); try { f.readAll(tmp); if (!tmp.renameTo(to)) throw new java.io.IOException("Не вдалося зберегти копію"); } finally { tmp.delete(); }
                   try { f.reboot(); } catch (java.io.IOException ignored) {} js("espCopies()"); msg("✅ Копію прошивки збережено. Якщо приймач не ввімкнувся сам, вимкніть і ввімкніть його.", true); return;
                 }
@@ -402,6 +420,8 @@ public class MainActivity extends Activity {
           byte[][] pk = Fwpkg.split(fw); byte[] pack = null;
           if (pk != null) { fw = pk[0]; pack = pk[1]; msg("Пакет F4HWN: програма " + fw.length + " байт + шрифти й меню " + pack.length + " байт", false); }
           boolean inApp = rv >= 0x08002000 && rv < 0x08020000;
+          String want = fwModel; fwModel = "";
+          if (want.equals("k10") && !fl.k10 || want.equals("k1") && !bl.startsWith("7.") || want.equals("k1") && fl.k10 || want.equals("k5") && (fl.k10 || !bl.matches("^[1-5]\\..*"))) throw new Exception("Прошивку вибрано для іншої моделі рації. Нічого не записано.");
           if (fl.k10) {
             if (!inApp) throw new Exception("Цей файл не для UV-K10 (вектор скидання 0x" + Integer.toHexString(rv) + ", а має бути 0x08002000…0x0801FFFF). Для K10 потрібен «сирий» .bin саме для K10 (напр. f4hwn.k10.bin). Нічого не записано.");
             if (fw.length > Flasher.MAX) throw new Exception("Файл завеликий для UV-K10 (" + fw.length + " байт, максимум 122880)");
@@ -937,6 +957,23 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void termReset() { termRst = true; }
     @JavascriptInterface public void termStop() { termOn = false; }
     @JavascriptInterface public void espFlash(String json) { radio("espflash", json, 0, false, 2); }
+    @JavascriptInterface public void fwExpect(String m) { fwModel = m; }
+    /** Завантажує файли прошивки з GitHub. mode: esp — розібрати для ESP32, bin — віддати файли .bin рації. */
+    @JavascriptInterface public void fwGet(String json) {
+      new Thread(() -> {
+        String id = ""; try {
+          JSONObject q = new JSONObject(json); id = q.getString("id"); JSONArray u = q.getJSONArray("files"); FwPack p = new FwPack();
+          for (int i = 0; i < u.length(); i++) {
+            JSONObject x = u.getJSONObject(i); String url = x.getString("u"); if (!url.matches("https://(github\\.com|raw\\.githubusercontent\\.com)/.*")) throw new Exception("Дозволено лише файли з GitHub");
+            byte[] b; try { b = httpGet(url); } catch (java.io.IOException e) { throw new Exception("Файл не завантажився. Перевірте інтернет."); } if (!x.optString("sha").isEmpty() && !sha256(b).equals(x.getString("sha"))) throw new Exception("Файл завантажився пошкодженим. Спробуйте ще раз."); p.add(x.getString("n"), b);
+          }
+          js("fwGot(" + JSONObject.quote(id) + "," + (q.getString("mode").equals("esp") ? fwPlanJson(p) : fwBinsJson(p)) + ",'')");
+        } catch (Throwable e) { js("fwGot(" + JSONObject.quote(id) + ",null," + JSONObject.quote(e instanceof OutOfMemoryError ? "Бракує пам'яті телефона" : e instanceof java.io.EOFException || e instanceof java.util.zip.ZipException ? "Архів пошкоджений або обрізаний" : String.valueOf(e.getMessage())) + ")"); }
+      }).start();
+    }
+    @JavascriptInterface public void fwClear() { fwPack = new FwPack(); fwOpts = null; }
+    @JavascriptInterface public String fwPut(String name, String b64) { try { if (fwPack == null) fwClear(); fwPack.add(name, android.util.Base64.decode(b64, 0)); return ""; } catch (Throwable e) { return "Не вдалося прочитати " + name + ": файл пошкоджений або завеликий"; } }
+    @JavascriptInterface public String fwLocal(String mode) { try { FwPack p = fwPack; fwPack = null; return mode.equals("esp") ? fwPlanJson(p) : fwBinsJson(p); } catch (Throwable e) { return "null"; } }
     @JavascriptInterface public String espList() { JSONArray a = new JSONArray(); File[] l = espDir().listFiles((d, n) -> n.endsWith(".bin")); if (l != null) for (File f : l) try { a.put(new JSONObject().put("n", f.getName()).put("s", f.length()).put("t", f.lastModified())); } catch (Exception ignored) {} return a.toString(); }
     @JavascriptInterface public void espDel(String n) { espFile(n).delete(); }
     @JavascriptInterface public void espShare(String n) {
