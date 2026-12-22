@@ -119,6 +119,26 @@ public class MainActivity extends Activity {
     runOnUiThread(() -> web.evaluateJavascript("radioMsg(" + JSONObject.quote(m) + "," + done + ")", null));
   }
 
+  /** Незнайома прошивка: питаємо користувача перед записом (викликається з робочого потоку). */
+  boolean askUnknown(String fw) throws InterruptedException {
+    final boolean[] yes = {false}; final java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
+    runOnUiThread(() -> {
+      try {
+        new android.app.AlertDialog.Builder(this).setTitle("Незнайома прошивка")
+          .setMessage("Прошивка «" + fw + "» застосунку невідома. Запис піде за стандартною розміткою пам'яті. Якщо в цій прошивці розмітка інша, канали чи налаштування можуть зіпсуватися.\n\nПеред записом буде збережено резервну копію. Записувати?")
+          .setPositiveButton("Записати", (d, w) -> yes[0] = true).setNegativeButton("Скасувати", null)
+          .setOnDismissListener(d -> l.countDown()).show();
+      } catch (Exception e) { l.countDown(); }
+    });
+    return l.await(120, java.util.concurrent.TimeUnit.SECONDS) && yes[0];
+  }
+  String fullBackup(UvK1 r) throws Exception {
+    byte[] m = new byte[UvK1.PROG_SIZE];
+    for (int a = 0; a < m.length; a += UvK1.BLOCK) { System.arraycopy(r.readMem(a, UvK1.BLOCK), 0, m, a, UvK1.BLOCK); msg("Резервна копія… " + (a * 100 / m.length) + "%", false); }
+    File f = new File(getExternalFilesDir(null), "uvk1_backup_" + System.currentTimeMillis() + ".bin");
+    try (FileOutputStream o = new FileOutputStream(f)) { o.write(m); }
+    return f.getName();
+  }
   MeshLink ml;
   MeshLink mesh() {
     if (ml == null) ml = new MeshLink(this, new MeshLink.Cb() {
@@ -341,7 +361,12 @@ public class MainActivity extends Activity {
         if (fw == null) throw firstErr;
         msg("Прошивка: " + fw, false);
         boolean known = fw.matches("^v?(7\\.0[0-9]|[2-5]\\.0[0-9])\\..*") || fw.toLowerCase().matches(".*(autumn|f4hwn|egzumer|fusion|karina|карин).*");
-        if (!known && !op.equals("read") && !op.equals("setread") && !op.equals("rssi")) msg("⚠ Прошивка «" + fw + "» незнайома — пишу за стандартною розміткою пам'яті. Перед записом зберігаю повну резервну копію; якщо щось не так — «Відновити копію».", false);
+        boolean unkWrite = !known && !op.equals("read") && !op.equals("setread") && !op.equals("rssi");
+        if (unkWrite) {
+          if (!askUnknown(fw)) { msg("Запис скасовано. У рації нічого не змінено.", true); return; }
+          r.hello(); // поки чекали відповіді, рація могла завершити сеанс
+        }
+        if (unkWrite && op.equals("setwrite")) msg("Резервна копія: " + fullBackup(r), false);
         if (op.equals("restore")) {
           File[] bs = getExternalFilesDir(null).listFiles((d, n) -> n.startsWith("uvk1_backup_"));
           if (bs == null || bs.length == 0) throw new Exception("Резервних копій немає");
@@ -355,6 +380,7 @@ public class MainActivity extends Activity {
           bs = new File[]{src};
           byte[] img = Files.readAllBytes(src.toPath());
           if (img.length != UvK1.PROG_SIZE) throw new Exception("Пошкоджена резервна копія");
+          if (unkWrite) msg("Резервна копія: " + fullBackup(r), false);
           for (int a = 0; a < UvK1.PROG_SIZE; a += UvK1.BLOCK) {
             byte[] b = new byte[UvK1.BLOCK]; System.arraycopy(img, a, b, 0, UvK1.BLOCK);
             r.writeMem(a, b);
@@ -455,6 +481,7 @@ public class MainActivity extends Activity {
       } finally {
         try { port.close(); } catch (Exception ignored) {}
         busy = false;
+        if (op.equals("mesh") && meshOn) { meshOn = false; runOnUiThread(() -> web.evaluateJavascript("meshState(0,\"USB: з'єднання втрачено\")", null)); }
       }
     }).start();
   }
