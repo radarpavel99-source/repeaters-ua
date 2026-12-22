@@ -1,0 +1,131 @@
+package ua.ham.repeaters;
+
+import android.annotation.SuppressLint;
+import android.bluetooth.*;
+import android.bluetooth.le.*;
+import android.content.Context;
+import android.os.ParcelUuid;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentLinkedQueue;
+
+/**
+ * Meshtastic по Wi-Fi (HTTP API /api/v1/toradio, /api/v1/fromradio) і Bluetooth LE
+ * (служба 6ba1b218…, характеристики ToRadio / FromRadio / FromNum — за meshtastic docs «Client API»).
+ * Наверх віддає сирі protobuf FromRadio, приймає сирі ToRadio.
+ */
+@SuppressLint("MissingPermission")
+public class MeshLink {
+  public interface Cb { void pkt(byte[] fromRadio); void state(int s, String msg); void found(String addr, String name, int rssi); }
+  static final UUID SVC = UUID.fromString("6ba1b218-15a8-461f-9fa8-5dcae273eafd");
+  static final UUID TO = UUID.fromString("f75c76d2-129e-4dad-a1dd-7866124401e7");
+  static final UUID FROM = UUID.fromString("2c55e69e-4993-11ed-b878-0242ac120002");
+  static final UUID NUM = UUID.fromString("ed9da18c-a800-4f66-a670-aa7547e34453");
+  static final UUID CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
+
+  final Context ctx; final Cb cb;
+  final ConcurrentLinkedQueue<byte[]> q = new ConcurrentLinkedQueue<>();
+  volatile boolean on;
+  public MeshLink(Context c, Cb cb) { ctx = c; this.cb = cb; }
+
+  // ---------------- Wi-Fi ----------------
+  String base;
+  public void wifi(String host) {
+    stop(); on = true; base = "http://" + host.replaceAll("^https?://", "").replaceAll("/+$", "");
+    new Thread(() -> {
+      cb.state(1, "Wi-Fi: " + base);
+      int fails = 0; long idle = 0;
+      while (on) {
+        try {
+          byte[] w;
+          while ((w = q.poll()) != null) http("PUT", "/api/v1/toradio", w);
+          byte[] r = http("GET", "/api/v1/fromradio?all=false", null);
+          fails = 0;
+          if (r.length > 0) { cb.pkt(r); idle = 0; } else Thread.sleep(idle++ > 5 ? 700 : 150);
+        } catch (Exception e) {
+          if (++fails == 3) cb.state(2, "Wi-Fi: немає зв'язку з " + base + " (" + e.getMessage() + "). Перевірте IP і що телефон у тій самій мережі.");
+          try { Thread.sleep(1500); } catch (InterruptedException ignored) {}
+        }
+      }
+      cb.state(0, "Meshtastic відключено.");
+    }).start();
+  }
+  byte[] http(String m, String path, byte[] body) throws Exception {
+    HttpURLConnection c = (HttpURLConnection) new URL(base + path).openConnection();
+    c.setConnectTimeout(4000); c.setReadTimeout(6000); c.setRequestMethod(m);
+    c.setRequestProperty("Accept", "application/x-protobuf");
+    if (body != null) { c.setDoOutput(true); c.setRequestProperty("Content-Type", "application/x-protobuf"); try (OutputStream o = c.getOutputStream()) { o.write(body); } }
+    int code = c.getResponseCode(); if (code / 100 != 2) throw new Exception("HTTP " + code);
+    try (InputStream in = c.getInputStream()) { ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] b = new byte[2048]; int n; while ((n = in.read(b)) > 0) o.write(b, 0, n); return o.toByteArray(); }
+    finally { c.disconnect(); }
+  }
+
+  // ---------------- Bluetooth LE ----------------
+  BluetoothLeScanner sc; ScanCallback scb; BluetoothGatt gatt; BluetoothGattCharacteristic cTo, cFrom;
+  volatile boolean busyOp;
+
+  public void scan() {
+    BluetoothAdapter ad = ((BluetoothManager) ctx.getSystemService(Context.BLUETOOTH_SERVICE)).getAdapter();
+    if (ad == null || !ad.isEnabled()) { cb.state(2, "Увімкніть Bluetooth на телефоні."); return; }
+    stopScan(); sc = ad.getBluetoothLeScanner();
+    scb = new ScanCallback() {
+      @Override public void onScanResult(int t, ScanResult r) { BluetoothDevice d = r.getDevice(); String n = d.getName(); cb.found(d.getAddress(), n == null ? "" : n, r.getRssi()); }
+      @Override public void onScanFailed(int e) { cb.state(2, "Пошук Bluetooth не вдався (код " + e + ")."); }
+    };
+    ScanFilter f = new ScanFilter.Builder().setServiceUuid(new ParcelUuid(SVC)).build();
+    sc.startScan(java.util.Collections.singletonList(f), new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), scb);
+    cb.state(3, "Шукаю пристрої Meshtastic поруч (10 с)…");
+    new android.os.Handler(ctx.getMainLooper()).postDelayed(this::stopScan, 10000);
+  }
+  void stopScan() { try { if (sc != null && scb != null) sc.stopScan(scb); } catch (Exception ignored) {} scb = null; }
+
+  public void ble(String addr) {
+    stop(); stopScan(); on = true;
+    BluetoothAdapter ad = ((BluetoothManager) ctx.getSystemService(Context.BLUETOOTH_SERVICE)).getAdapter();
+    BluetoothDevice dev = ad.getRemoteDevice(addr);
+    cb.state(3, "Bluetooth: з'єднуюсь з " + addr + "… (якщо спитає PIN — він на екрані пристрою, типово 123456)");
+    gatt = dev.connectGatt(ctx, false, new BluetoothGattCallback() {
+      @Override public void onConnectionStateChange(BluetoothGatt g, int st, int ns) {
+        if (ns == BluetoothProfile.STATE_CONNECTED) g.requestMtu(512);
+        else if (ns == BluetoothProfile.STATE_DISCONNECTED) { boolean was = on; on = false; try { g.close(); } catch (Exception ignored) {} cb.state(0, was ? "Bluetooth: з'єднання втрачено." : "Meshtastic відключено."); }
+      }
+      @Override public void onMtuChanged(BluetoothGatt g, int mtu, int st) { g.discoverServices(); }
+      @Override public void onServicesDiscovered(BluetoothGatt g, int st) {
+        BluetoothGattService s = g.getService(SVC);
+        if (s == null) { cb.state(2, "Це не пристрій Meshtastic (немає служби)."); g.disconnect(); return; }
+        cTo = s.getCharacteristic(TO); cFrom = s.getCharacteristic(FROM);
+        BluetoothGattCharacteristic n = s.getCharacteristic(NUM);
+        if (n != null) { g.setCharacteristicNotification(n, true); BluetoothGattDescriptor d = n.getDescriptor(CCCD); if (d != null) { d.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE); busyOp = true; g.writeDescriptor(d); return; } }
+        ready();
+      }
+      @Override public void onDescriptorWrite(BluetoothGatt g, BluetoothGattDescriptor d, int st) { busyOp = false; ready(); }
+      @Override public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic c, int st) { busyOp = false; pump(); }
+      @Override public void onCharacteristicRead(BluetoothGatt g, BluetoothGattCharacteristic c, int st) {
+        busyOp = false; byte[] v = c.getValue();
+        if (st == 0 && v != null && v.length > 0) { cb.pkt(v); reading = true; } else reading = false;
+        pump();
+      }
+      @Override public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic c) { reading = true; pump(); }
+    });
+  }
+  volatile boolean reading;
+  void ready() { cb.state(1, "Bluetooth підключено"); reading = true; pump(); }
+  synchronized void pump() {
+    if (!on || busyOp || gatt == null || cTo == null) return;
+    byte[] w = q.poll();
+    if (w != null) { cTo.setValue(w); cTo.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT); busyOp = gatt.writeCharacteristic(cTo); if (!busyOp) q.add(w); return; }
+    if (reading && cFrom != null) busyOp = gatt.readCharacteristic(cFrom);
+  }
+
+  public void send(byte[] toRadio) { q.add(toRadio); if (gatt != null) pump(); }
+  public void stop() {
+    boolean was = on; on = false; q.clear();
+    if (gatt != null) { try { gatt.disconnect(); } catch (Exception ignored) {} gatt = null; cTo = cFrom = null; }
+    else if (was && base == null) cb.state(0, "Meshtastic відключено.");
+    base = null;
+  }
+}

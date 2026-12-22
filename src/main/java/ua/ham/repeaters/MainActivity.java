@@ -108,7 +108,8 @@ public class MainActivity extends Activity {
   }
 
   private static final String ACTION_USB = "ua.ham.repeaters.USB_PERMISSION";
-  private volatile boolean busy, rssiOn, scrOn;
+  private volatile boolean busy, rssiOn, scrOn, meshOn;
+  private final java.util.concurrent.ConcurrentLinkedQueue<byte[]> meshQ = new java.util.concurrent.ConcurrentLinkedQueue<>();
 
   void updMsg(String m) {
     runOnUiThread(() -> web.evaluateJavascript("updMsg(" + JSONObject.quote(m) + ")", null));
@@ -118,6 +119,24 @@ public class MainActivity extends Activity {
     runOnUiThread(() -> web.evaluateJavascript("radioMsg(" + JSONObject.quote(m) + "," + done + ")", null));
   }
 
+  MeshLink ml;
+  MeshLink mesh() {
+    if (ml == null) ml = new MeshLink(this, new MeshLink.Cb() {
+      public void pkt(byte[] b) { final String js = "meshPkt(\"" + android.util.Base64.encodeToString(b, android.util.Base64.NO_WRAP) + "\")"; runOnUiThread(() -> web.evaluateJavascript(js, null)); }
+      public void state(int st, String m) { final String js = "meshState(" + st + "," + JSONObject.quote(m) + ")"; runOnUiThread(() -> web.evaluateJavascript(js, null)); }
+      public void found(String a, String n, int r) { final String js = "meshFound(" + JSONObject.quote(a) + "," + JSONObject.quote(n) + "," + r + ")"; runOnUiThread(() -> web.evaluateJavascript(js, null)); }
+    });
+    return ml;
+  }
+  boolean blePerm() {
+    String[] need = Build.VERSION.SDK_INT >= 31 ? new String[]{"android.permission.BLUETOOTH_SCAN", "android.permission.BLUETOOTH_CONNECT"} : new String[]{Manifest.permission.ACCESS_FINE_LOCATION};
+    for (String x : need) if (checkSelfPermission(x) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+      requestPermissions(need, 7);
+      web.evaluateJavascript("meshState(2," + JSONObject.quote("Дозвольте доступ до пристроїв поруч (Bluetooth) і натисніть ще раз") + ")", null);
+      return false;
+    }
+    return true;
+  }
   void radio(String op, String json, int start, boolean narrow, int power) {
     if (busy) { msg("Зачекайте: попередня операція ще триває", false); return; }
     UsbManager um = (UsbManager) getSystemService(Context.USB_SERVICE);
@@ -162,8 +181,28 @@ public class MainActivity extends Activity {
       try {
         UsbDeviceConnection conn = um.openDevice(drv.getDevice());
         port.open(conn);
-        port.setParameters(38400, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE);
+        port.setParameters(op.equals("mesh") ? 115200 : 38400, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE);
         try { port.setDTR(true); port.setRTS(true); } catch (Exception ignored) {}
+        if (op.equals("mesh")) {
+          // Meshtastic: сирий міст байтів, протокол (кадри 94 C3 len + protobuf) розбирає JS
+          if (ml != null) ml.stop();
+          meshOn = true; meshQ.clear(); byte[] rb = new byte[4096];
+          byte[] wake = new byte[32]; java.util.Arrays.fill(wake, (byte) 0xC3); port.write(wake, 1000);
+          try { Thread.sleep(100); } catch (InterruptedException ignored) {}
+          msg("Meshtastic: порт відкрито (115200)", false);
+          final String js0 = "meshState(1,\"USB\")"; runOnUiThread(() -> web.evaluateJavascript(js0, null));
+          while (meshOn) {
+            byte[] w; while ((w = meshQ.poll()) != null) port.write(w, 2000);
+            int r0 = port.read(rb, 60);
+            if (r0 > 0) {
+              final String js = "meshRx(\"" + android.util.Base64.encodeToString(rb, 0, r0, android.util.Base64.NO_WRAP) + "\")";
+              runOnUiThread(() -> web.evaluateJavascript(js, null));
+            }
+          }
+          msg("Meshtastic відключено.", true);
+          final String js1 = "meshState(0,\"\")"; runOnUiThread(() -> web.evaluateJavascript(js1, null));
+          return;
+        }
         if (op.equals("screen")) {
           // Трансляція екрана прошивки F4HWN (ENABLE_FEAT_F4HWN_SCREENSHOT), протокол як у k5viewer:
           // телефон шле 55 AA 00 00, рація — AA 55 02 <len BE> [блок, 8 байт]… 0A (або тип 01 — весь кадр 1024 байти).
@@ -302,7 +341,7 @@ public class MainActivity extends Activity {
         if (fw == null) throw firstErr;
         msg("Прошивка: " + fw, false);
         boolean known = fw.matches("^v?(7\\.0[0-9]|[2-5]\\.0[0-9])\\..*") || fw.toLowerCase().matches(".*(autumn|f4hwn|egzumer|fusion|karina|карин).*");
-        if (!known && !op.equals("read") && !op.equals("setread") && !op.equals("rssi")) throw new Exception("Прошивка " + fw + " невідома, тому запис вимкнено, щоб не зіпсувати рацію. Зчитування працює. Надішліть розробнику назву прошивки.");
+        if (!known && !op.equals("read") && !op.equals("setread") && !op.equals("rssi")) msg("⚠ Прошивка «" + fw + "» незнайома — пишу за стандартною розміткою пам'яті. Перед записом зберігаю повну резервну копію; якщо щось не так — «Відновити копію».", false);
         if (op.equals("restore")) {
           File[] bs = getExternalFilesDir(null).listFiles((d, n) -> n.startsWith("uvk1_backup_"));
           if (bs == null || bs.length == 0) throw new Exception("Резервних копій немає");
@@ -734,6 +773,16 @@ public class MainActivity extends Activity {
         return "";
       } catch (Exception e) { return "Помилка: " + e.getMessage(); }
     }
+    @JavascriptInterface public void meshStart() { radio("mesh", null, 0, false, 2); }
+    @JavascriptInterface public void meshSend(String b64) {
+      byte[] d = android.util.Base64.decode(b64, 0);
+      if (meshOn) { byte[] f = new byte[d.length + 4]; f[0] = (byte) 0x94; f[1] = (byte) 0xC3; f[2] = (byte) (d.length >> 8); f[3] = (byte) d.length; System.arraycopy(d, 0, f, 4, d.length); meshQ.add(f); }
+      else mesh().send(d);
+    }
+    @JavascriptInterface public void meshStop() { meshOn = false; if (ml != null) ml.stop(); }
+    @JavascriptInterface public void meshWifi(String host) { meshOn = false; mesh().wifi(host); }
+    @JavascriptInterface public void meshScan() { runOnUiThread(() -> { if (blePerm()) mesh().scan(); }); }
+    @JavascriptInterface public void meshBle(String addr) { runOnUiThread(() -> { if (blePerm()) { meshOn = false; mesh().ble(addr); } }); }
     @JavascriptInterface public void screenStart() { radio("screen", null, 0, false, 2); }
     @JavascriptInterface public void screenStop() { scrOn = false; }
     @JavascriptInterface public void rssiStart() { radio("rssi", null, 0, false, 2); }
