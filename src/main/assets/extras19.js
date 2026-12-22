@@ -134,5 +134,6 @@
   window.__ats = {tune, S: () => S, mem: () => mem, sc: () => sc};
   const g = MENU.find(x => x[0] === 'Ефір'); if (g) g[1].push(['ats', '📻', 'ATS Mini']); if (typeof DESC === 'object') DESC.ats = 'приймач SI4732: керування, пам\'ять, огляд';
   window.addEventListener('DOMContentLoaded', () => { const p = window.renderMore; window.renderMore = m => { if (msub === 'ats') { $('#title').textContent = 'ATS Mini'; renderAts(m); bindMoreTabs(m); } else p(m); }; });
+  if (typeof CHANGES === 'object') CHANGES['7.0'] = ['Іконка застосунку: рація й mesh-мережа'];
   if (typeof CHANGES === 'object') CHANGES['6.9'] = ['Нова іконка застосунку', 'Меню → Ефір → 📻 ATS Mini: керування приймачем через кабель, Bluetooth або Wi-Fi', 'ATS Mini: пам\'ять із назвами, огляд діапазону з графіком, знімок екрана, швидкі частоти'];
 })();
