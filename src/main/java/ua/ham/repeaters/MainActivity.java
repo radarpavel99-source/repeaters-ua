@@ -856,12 +856,12 @@ public class MainActivity extends Activity {
       try {
         File dir = new File(getCacheDir(), "share"); dir.mkdirs();
         String safe = name.replaceAll("[^A-Za-z0-9._-]", "_");
-        boolean png = safe.endsWith(".png") && text.startsWith("data:");
+        boolean wav = safe.endsWith(".wav"), png = (wav || safe.endsWith(".png")) && text.startsWith("data:");
         Files.write(new File(dir, safe).toPath(), png ? android.util.Base64.decode(text.substring(text.indexOf(',') + 1), 0) : text.getBytes("UTF-8"));
         runOnUiThread(() -> {
-          Intent i = new Intent(Intent.ACTION_SEND).setType(png ? "image/png" : safe.endsWith(".json") ? "application/json" : "text/plain")
+          Intent i = new Intent(Intent.ACTION_SEND).setType(wav ? "audio/wav" : png ? "image/png" : safe.endsWith(".json") ? "application/json" : "text/plain")
               .putExtra(Intent.EXTRA_STREAM, ShareProvider.uriFor(safe)).putExtra(Intent.EXTRA_SUBJECT, safe).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-          startActivity(Intent.createChooser(i, png ? "Зберегти картинку" : "Зберегти копію"));
+          startActivity(Intent.createChooser(i, wav ? "Надіслати запис" : png ? "Зберегти картинку" : "Зберегти копію"));
         });
       } catch (Exception e) { updMsg("Не вдалося підготувати файл: " + e.getMessage()); }
     }

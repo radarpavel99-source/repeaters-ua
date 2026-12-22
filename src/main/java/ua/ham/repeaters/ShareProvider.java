@@ -34,7 +34,7 @@ public class ShareProvider extends ContentProvider {
       return c;
     } catch (Exception e) { return null; }
   }
-  @Override public String getType(Uri u) { String n = u.getLastPathSegment(); return n != null && n.endsWith(".json") ? "application/json" : n != null && n.endsWith(".png") ? "image/png" : "application/octet-stream"; }
+  @Override public String getType(Uri u) { String n = u.getLastPathSegment(); return n != null && n.endsWith(".json") ? "application/json" : n != null && n.endsWith(".png") ? "image/png" : n != null && n.endsWith(".wav") ? "audio/wav" : "application/octet-stream"; }
   @Override public Uri insert(Uri u, ContentValues v) { return null; }
   @Override public int delete(Uri u, String s, String[] a) { return 0; }
   @Override public int update(Uri u, ContentValues v, String s, String[] a) { return 0; }

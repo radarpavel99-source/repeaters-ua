@@ -200,7 +200,7 @@
   window.__lab = {B, M, P, plan, sketch, svg};
 
   // ---------- сторінки ----------
-  const T = {plat: '🧩 Плати', cons: '🛠 Конструктор', sch: '📐 Схеми', mod: '🔌 Модулі', fl: '⚡ Прошити ESP32', ser: '🖥 Монітор порту', esp: 'ESP32', ard: 'Arduino', bas: '🧮 Основи'};
+  const T = {plat: '🧩 Плати', cons: '🛠 Конструктор', sch: '📐 Схеми', mod: '🔌 Модулі', pj: '🧰 Проєкти', fl: '⚡ Прошити ESP32', ser: '🖥 Монітор порту', esp: 'ESP32', ard: 'Arduino', bas: '🧮 Основи'};
   let lt = localStorage.labT || 'plat', cur = JSON.parse(localStorage.labC || '{"b":"esp32","m":{"lora868":1,"oled":1}}');
   let saved = JSON.parse(localStorage.labS || '[]');
   const keep = () => localStorage.labC = JSON.stringify(cur);
@@ -269,7 +269,7 @@ void loop() {           // безкінечно
   }
   function renderLab(m) {
     $('#title').textContent = 'Майстерня';
-    m.innerHTML = moreTabs() + `<div class="chips" id="labt" style="flex-wrap:wrap">${Object.entries(T).map(([k, n]) => `<button class="chip ${k === lt ? 'on' : ''}" data-lt="${k}">${n}</button>`).join('')}</div><div class="doc" id="labp">${({plat: pPlat, cons: pCons, sch: pSch, mod: pMod, esp: pEsp, ard: pArd, bas: pBas, fl: () => labX.fl(), ser: () => labX.ser()})[lt]()}</div>`;
+    m.innerHTML = moreTabs() + `<div class="chips" id="labt" style="flex-wrap:wrap">${Object.entries(T).map(([k, n]) => `<button class="chip ${k === lt ? 'on' : ''}" data-lt="${k}">${n}</button>`).join('')}</div><div class="doc" id="labp">${({plat: pPlat, cons: pCons, sch: pSch, mod: pMod, esp: pEsp, ard: pArd, bas: pBas, pj: () => labX.pj(), fl: () => labX.fl(), ser: () => labX.ser()})[lt]()}</div>`;
     const q = (s, f) => m.querySelectorAll(s).forEach(f), redo = () => { keep(); const y = window.scrollY, my = m.scrollTop; renderLab(m); if (typeof bindMoreTabs === 'function') bindMoreTabs(m); window.scrollTo(0, y); m.scrollTop = my; };
     const go = t => { lt = t; localStorage.labT = t; keep(); renderLab(m); bindMoreTabs(m); window.scrollTo(0, 0); m.scrollTop = 0; };
     q('[data-lt]', b => b.onclick = () => go(b.dataset.lt));
@@ -300,7 +300,7 @@ void loop() {           // безкінечно
       $('#lsv').onclick = () => { const n = prompt('Назва схеми', B[cur.b].n.split(' (')[0]); if (!n) return; saved.push({n, b: cur.b, m: {...cur.m}}); localStorage.labS = JSON.stringify(saved); redo(); };
       $('#lcl').onclick = () => { cur.m = {}; redo(); };
     }
-    if (lt === 'fl') labX.bindFl(m); if (lt === 'ser') labX.bindSer(m);
+    if (lt === 'pj') labX.bindPj(m); if (lt === 'fl') labX.bindFl(m); if (lt === 'ser') labX.bindSer(m);
     if (lt === 'bas') { q('#labp input', i => i.oninput = calc); calc(); }
   }
   function add(k, only) {
