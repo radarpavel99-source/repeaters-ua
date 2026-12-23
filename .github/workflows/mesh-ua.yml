@@ -1,0 +1,59 @@
+name: Meshtastic UA
+# Офіційний Meshtastic з українською кирилицею на екрані (OLED_UA) і без MQTT (MESHTASTIC_EXCLUDE_MQTT).
+# Код не змінюється, лише прапорці збірки. Реліз не стає «останнім», щоб не заважати оновленню застосунку.
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/mesh-ua.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: mesh-ua
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    outputs: { tag: '${{ steps.t.outputs.tag }}' }
+    steps:
+      - id: t
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          T=$(gh api repos/meshtastic/firmware/releases/latest -q .tag_name); test -n "$T"; echo "tag=$T" >> "$GITHUB_OUTPUT"; echo "$T"
+  build:
+    needs: tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [heltec-v3, heltec-v4, heltec-wsl-v3, heltec-wireless-tracker, tlora-t3s3-v1, t-deck, tbeam, tbeam-s3-core, tlora-v2-1-1_6, seeed-xiao-s3, heltec-mesh-node-t114, rak4631, t-echo]
+    steps:
+      - run: git clone -q --depth 1 --recurse-submodules --shallow-submodules --branch "${{ needs.tag.outputs.tag }}" https://github.com/meshtastic/firmware fw
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -q platformio
+      - name: Build
+        working-directory: fw
+        env: { PLATFORMIO_BUILD_FLAGS: '-DOLED_UA -DMESHTASTIC_EXCLUDE_MQTT=1' }
+        run: |
+          pio run -e "${{ matrix.env }}"
+          cd ".pio/build/${{ matrix.env }}"; ls -la | grep -E '\.(bin|uf2|zip)$' || true
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          V="${{ needs.tag.outputs.tag }}"; N="meshtastic-ua-${{ matrix.env }}-${V#v}"
+          F=$(ls *.factory.bin 2>/dev/null | head -1 || true); U=$(ls *.uf2 2>/dev/null | head -1 || true)
+          if [ -n "$F" ]; then cp "$F" "$GITHUB_WORKSPACE/out/$N-merged.bin"; cp "${F%.factory.bin}.bin" "$GITHUB_WORKSPACE/out/$N.bin"; fi
+          if [ -n "$U" ]; then cp "$U" "$GITHUB_WORKSPACE/out/$N.uf2"; fi
+          test -n "$(ls "$GITHUB_WORKSPACE/out")"
+      - uses: actions/upload-artifact@v4
+        with: { name: 'ua-${{ matrix.env }}', path: out }
+  release:
+    needs: [tag, build]
+    if: always() && needs.tag.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}', T: '${{ needs.tag.outputs.tag }}' }
+        run: |
+          cd out; sha256sum * > SHA256SUMS.txt; R="mesh-ua-${T#v}"
+          printf '%s\n' "Офіційний Meshtastic $T, зібраний з українською кирилицею на екрані та без MQTT." "" "Файли -merged.bin — начисто (адреса 0x0), просто .bin — оновлення, .uf2 — для плат nRF52." "На справжніх платах ці збірки не перевірено." "" "Код: https://github.com/meshtastic/firmware/tree/$T (GPL-3.0), прапорці: -DOLED_UA -DMESHTASTIC_EXCLUDE_MQTT=1" > ../notes.txt
+          if gh release view "$R" >/dev/null 2>&1; then gh release upload "$R" * --clobber; else gh release create "$R" * --latest=false --title "Meshtastic українською $T" --notes-file ../notes.txt; fi
