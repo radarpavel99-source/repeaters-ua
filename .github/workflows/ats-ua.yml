@@ -1,0 +1,47 @@
+name: ATS Mini UA
+# Офіційна esp32-si4732/ats-mini з українським меню на екрані (tools/ats-ua). Реліз не стає «останнім».
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ats-ua.yml', 'tools/ats-ua/**']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: ats-ua
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        psram: [ospi, qspi]
+    steps:
+      - uses: actions/checkout@v4
+      - id: t
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          T=$(gh api repos/esp32-si4732/ats-mini/releases/latest -q .tag_name); test -n "$T"; echo "$T" | tee tag.txt
+          git clone -q --depth 1 --branch "$T" https://github.com/esp32-si4732/ats-mini fw
+      - run: python3 tools/ats-ua/patch.py fw/ats-mini
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Build
+        run: |
+          arduino-cli compile --profile "esp32s3-${{ matrix.psram }}" --jobs 4 --output-dir bin fw/ats-mini | tail -20
+          ls -la bin; V=$(cat tag.txt); N="ats-mini-ua-${V#v}-${{ matrix.psram }}"; mkdir out
+          cp bin/ats-mini.ino.merged.bin "out/$N-merged.bin"; cp bin/ats-mini.ino.bin "out/$N-app.bin"
+          test "$(stat -c %s "out/$N-app.bin")" -lt 3145728
+          cp tag.txt "out/tag-${{ matrix.psram }}.tmp"; cp fw/LICENSE* "out/LICENSE-ats-mini.txt"
+      - uses: actions/upload-artifact@v4
+        with: { name: 'ats-${{ matrix.psram }}', path: out }
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
+        run: |
+          cd out; T=$(cat tag-ospi.tmp); rm -f *.tmp; sha256sum *.bin > SHA256SUMS.txt; R="ats-ua-${T#v}"
+          printf '%s\n' "Офіційна прошивка ATS Mini $T з українським меню на екрані. Решта така сама: керування, пам'ять і веб-сторінка." "" "-merged.bin — начисто (адреса 0x0), -app.bin — лише оновлення. OSPI або QSPI залежить від пам'яті вашого приймача." "На справжньому приймачі збірку не перевірено." "" "Код: https://github.com/esp32-si4732/ats-mini/tree/$T (MIT). Зміни: tools/ats-ua у цьому репозиторії. Шрифт: Liberation Sans, SIL OFL 1.1." > ../notes.txt
+          if gh release view "$R" >/dev/null 2>&1; then gh release upload "$R" * --clobber; else gh release create "$R" * --latest=false --title "ATS Mini українською $T" --notes-file ../notes.txt; fi
