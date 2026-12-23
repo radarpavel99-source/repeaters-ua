@@ -91,6 +91,7 @@ public class MainActivity extends Activity {
       }
     });
     setContentView(web);
+    live = this; if (getIntent() != null && getIntent().getStringExtra("air") != null) AirAlarm.pending = getIntent().getStringExtra("air");
     String t0 = getIntent() != null ? getIntent().getStringExtra("tab") : null;
     web.loadUrl("file:///android_asset/index.html" + (t0 != null ? "#" + t0 : ""));
     tts = new android.speech.tts.TextToSpeech(this, st -> { if (st == android.speech.tts.TextToSpeech.SUCCESS) tts.setLanguage(new java.util.Locale("uk", "UA")); });
@@ -111,6 +112,7 @@ public class MainActivity extends Activity {
   private static final String ACTION_USB = "ua.ham.repeaters.USB_PERMISSION";
   private volatile boolean busy, rssiOn, scrOn, meshOn, termOn, termRst, espStop;
   private final java.util.concurrent.ConcurrentLinkedQueue<byte[]> termQ = new java.util.concurrent.ConcurrentLinkedQueue<>();
+  static volatile MainActivity live;
   void js(String s) { runOnUiThread(() -> web.evaluateJavascript(s, null)); }
   private final java.util.concurrent.ConcurrentLinkedQueue<byte[]> meshQ = new java.util.concurrent.ConcurrentLinkedQueue<>();
 
@@ -135,6 +137,54 @@ public class MainActivity extends Activity {
     });
     return l.await(120, java.util.concurrent.TimeUnit.SECONDS) && yes[0];
   }
+  File[] calFiles() {
+    File[] l = getExternalFilesDir(null).listFiles((d, n) -> n.startsWith("calib_") && n.endsWith(".bin"));
+    if (l == null) return new File[0];
+    java.util.Arrays.sort(l, (a, b) -> Long.compare(b.lastModified(), a.lastModified())); return l;
+  }
+  static boolean sameCal(byte[] a, byte[] b) {
+    if (a.length < UvK1.CAL_LEN || b.length < UvK1.CAL_LEN) return false;
+    for (int i = 0; i < UvK1.CAL_LEN; i++) if (a[i] != b[i]) return false; return true;
+  }
+  /** Читає калібрування двічі, звіряє й кладе в окремий файл. */
+  String calSave(UvK1 r, String fw) throws Exception {
+    byte[] a = r.readCal(), b = r.readCal();
+    if (!java.util.Arrays.equals(a, b)) throw new Exception("Два читання калібрування не збіглися: поганий контакт кабелю. Копію не збережено");
+    String bad = UvK1.badCal(a);
+    if (bad != null) throw new Exception("Те, що віддала рація, не схоже на калібрування: " + bad + ". Копію не збережено");
+    for (File f : calFiles()) if (sameCal(a, Files.readAllBytes(f.toPath()))) { f.setLastModified(System.currentTimeMillis()); return f.getName(); }
+    File f = new File(getExternalFilesDir(null), "calib_" + new java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(new java.util.Date()) + ".bin");
+    try (FileOutputStream o = new FileOutputStream(f)) { o.write(a); }
+    if (!java.util.Arrays.equals(a, Files.readAllBytes(f.toPath()))) { f.delete(); throw new Exception("Файл копії записався з помилкою. Перевірте вільне місце в телефоні"); }
+    return f.getName();
+  }
+  void calOp(UvK1 r, String op, String fw, String json) throws Exception {
+    if (op.equals("cal")) {
+      String n = calSave(r, fw); js("calDone(" + JSONObject.quote(n) + ")");
+      msg("Готово: калібрування прочитано двічі, збіглося, збережено у " + n, true); return;
+    }
+    if (op.equals("check")) {
+      JSONObject o = new JSONObject().put("fw", fw).put("layout", r.layout);
+      byte[] c = r.readCal(); String bad = UvK1.badCal(c); o.put("cal", bad == null ? "" : bad);
+      boolean same = false; int n = 0; for (File f : calFiles()) { n++; same |= sameCal(c, Files.readAllBytes(f.toPath())); }
+      o.put("calCopies", n).put("calSame", same);
+      int[] b = r.battery(); if (b != null) o.put("batt", b[0]);
+      int ch = 0; for (int a = 0; a < 0x0C80; a += 0x80) { byte[] m = r.readMem(a, 0x80); for (int k = 0; k < 0x80; k += 16) if ((m[k] & 0xff) != 0xff) ch++; }
+      o.put("ch", ch); js("radioCheck(" + JSONObject.quote(o.toString()) + ")");
+      msg("Рацію перевірено.", true); return;
+    }
+    File src = null; for (File f : calFiles()) if (f.getName().equals(json)) src = f;
+    if (src == null) throw new Exception("Копію калібрування не знайдено");
+    byte[] c = Files.readAllBytes(src.toPath()); String bad = UvK1.badCal(c);
+    if (bad != null) throw new Exception("Копія не схожа на калібрування: " + bad + ". Нічого не записано");
+    byte[] cur = r.readCal();
+    if (sameCal(cur, c)) { msg("Калібрування в рації вже таке саме, як у копії. Записувати нічого.", true); return; }
+    File keep = new File(getExternalFilesDir(null), "calib_before_" + System.currentTimeMillis() + ".bin");
+    try (FileOutputStream o = new FileOutputStream(keep)) { o.write(cur); }
+    msg("Те, що зараз у рації, збережено у " + keep.getName() + ". Записую калібрування…", false);
+    r.writeCal(c); r.reset();
+    msg("Готово: калібрування відновлено й перевірено читанням. Рація перезавантажується.", true);
+  }
   String fullBackup(UvK1 r) throws Exception {
     byte[] m = new byte[UvK1.PROG_SIZE];
     for (int a = 0; a < m.length; a += UvK1.BLOCK) { System.arraycopy(r.readMem(a, UvK1.BLOCK), 0, m, a, UvK1.BLOCK); msg("Резервна копія… " + (a * 100 / m.length) + "%", false); }
@@ -146,8 +196,9 @@ public class MainActivity extends Activity {
   void meshOff() { meshOn = false; }
   @Override protected void onResume() { super.onResume(); MeshService.visible = true; }
   @Override protected void onPause() { MeshService.visible = false; super.onPause(); }
-  @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if ("mesh".equals(i.getStringExtra("tab"))) js("openMesh()"); }
+  @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if (i.getStringExtra("air") != null) { AirAlarm.pending = ""; js("airFire(" + JSONObject.quote(i.getStringExtra("air")) + ")"); } if ("mesh".equals(i.getStringExtra("tab"))) js("openMesh()"); }
   @Override protected void onDestroy() {
+    if (live == this) live = null;
     if (MeshService.ui == this) MeshService.ui = null;
     if (meshOn) { meshOn = false; MeshService.end(this); }
     termOn = false; atsOn = false; if (atsL != null) atsL.stop(); super.onDestroy();
@@ -475,11 +526,15 @@ public class MainActivity extends Activity {
         if (fw == null) throw firstErr;
         msg("Прошивка: " + fw, false);
         boolean known = fw.matches("^v?(7\\.0[0-9]|[2-5]\\.0[0-9])\\..*") || fw.toLowerCase().matches(".*(autumn|f4hwn|egzumer|fusion|karina|карин).*");
-        boolean unkWrite = !known && !op.equals("read") && !op.equals("setread") && !op.equals("rssi");
+        boolean unkWrite = !known && !op.equals("read") && !op.equals("setread") && !op.equals("rssi") && !op.equals("cal") && !op.equals("check");
         if (unkWrite) {
           if (!askUnknown(fw)) { msg("Запис скасовано. У рації нічого не змінено.", true); return; }
           r.hello(); // поки чекали відповіді, рація могла завершити сеанс
         }
+        r.detect(fw);
+        if (r.layout == 1) msg("Розкладка пам'яті: F4HWN, 1024 канали (застосунок працює з каналами 1…200, решту не чіпає)", false);
+        js("rset1024(" + r.layout + ")");
+        if (op.equals("cal") || op.equals("calrestore") || op.equals("check")) { calOp(r, op, fw, json); return; }
         if (unkWrite && op.equals("setwrite")) msg("Резервна копія: " + fullBackup(r), false);
         if (op.equals("restore")) {
           File[] bs = getExternalFilesDir(null).listFiles((d, n) -> n.startsWith("uvk1_backup_"));
@@ -494,9 +549,12 @@ public class MainActivity extends Activity {
           bs = new File[]{src};
           byte[] img = Files.readAllBytes(src.toPath());
           if (img.length != UvK1.PROG_SIZE) throw new Exception("Пошкоджена резервна копія");
+          byte[] fx = UvK1.fixOld(img); boolean part = fx != img;
+          if (part) { img = fx; msg("Копію зроблено старою версією застосунку з F4HWN: частоти відновлю, а назв каналів і налаштувань у ній немає", false); }
           if (unkWrite) msg("Резервна копія: " + fullBackup(r), false);
           for (int a = 0; a < UvK1.PROG_SIZE; a += UvK1.BLOCK) {
             byte[] b = new byte[UvK1.BLOCK]; System.arraycopy(img, a, b, 0, UvK1.BLOCK);
+            if (part && a >= 0x0C80) { byte[] cur = r.readMem(a, UvK1.BLOCK); for (int k = 0; k < UvK1.BLOCK; k++) if (!UvK1.isAttr(a + k)) b[k] = cur[k]; }
             r.writeMem(a, b);
             msg("Відновлення… " + (a * 100 / UvK1.PROG_SIZE) + "%", false);
           }
@@ -838,6 +896,22 @@ public class MainActivity extends Activity {
       } catch (Exception e) { updMsg("Помилка оновлення: " + e.getMessage()); }
     }
     @JavascriptInterface public void radioEdit(String json) { radio("edit", json, 0, false, 2); }
+    @JavascriptInterface public void calRead() { radio("cal", null, 0, false, 2); }
+    @JavascriptInterface public void calRestore(String name) { radio("calrestore", name, 0, false, 2); }
+    @JavascriptInterface public void radioCheck() { radio("check", null, 0, false, 2); }
+    @JavascriptInterface public String calList() {
+      JSONArray a = new JSONArray();
+      try { for (File f : calFiles()) a.put(new JSONObject().put("n", f.getName()).put("t", f.lastModified()).put("b64", android.util.Base64.encodeToString(Files.readAllBytes(f.toPath()), android.util.Base64.NO_WRAP))); } catch (Exception ignored) {}
+      return a.toString();
+    }
+    /** Додає копію з файла (наприклад, збережену в хмарі). */
+    @JavascriptInterface public String calImport(String b64) {
+      try {
+        byte[] c = android.util.Base64.decode(b64, 0); if (c.length != 0x200 && c.length != UvK1.CAL_LEN) return "Файл має бути 512 байт, а тут " + c.length;
+        String bad = UvK1.badCal(c); if (bad != null) return "Файл не схожий на калібрування: " + bad;
+        try (FileOutputStream o = new FileOutputStream(new File(getExternalFilesDir(null), "calib_import_" + System.currentTimeMillis() + ".bin"))) { o.write(c); } return "";
+      } catch (Exception e) { return "Не вдалося: " + e.getMessage(); }
+    }
     @JavascriptInterface public void radioRestore() { radio("restore", null, 0, false, 2); }
     /** Друк або збереження в PDF через системний діалог. */
     @JavascriptInterface public void printHtml(String title, String html) {
@@ -885,7 +959,8 @@ public class MainActivity extends Activity {
     @JavascriptInterface public String backupChannels(String name) {
       try {
         if (!name.startsWith("uvk1_backup_") || name.contains("/")) return "[]";
-        return decodeChannels(Files.readAllBytes(new File(getExternalFilesDir(null), name).toPath())).toString();
+        byte[] im = Files.readAllBytes(new File(getExternalFilesDir(null), name).toPath());
+        return decodeChannels(im.length == UvK1.PROG_SIZE ? UvK1.fixOld(im) : im).toString();
       } catch (Exception e) { return "[]"; }
     }
     @JavascriptInterface public void setWidgetPass(String text) {
@@ -898,6 +973,53 @@ public class MainActivity extends Activity {
       if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED)
         requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2);
       PassAlarm.scheduleAll(MainActivity.this);
+    }
+    @JavascriptInterface public void setAir(String json) {
+      getSharedPreferences("air", 0).edit().putString("list", json).apply();
+      if (Build.VERSION.SDK_INT >= 33 && !"[]".equals(json) && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) runOnUiThread(() -> requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2));
+      AirAlarm.scheduleAll(MainActivity.this);
+    }
+    @JavascriptInterface public String airPending() { String p = AirAlarm.pending; AirAlarm.pending = ""; return p; }
+    /** Дозвіл на точні будильники (Android 12+). */
+    @JavascriptInterface public void airExact() {
+      if (Build.VERSION.SDK_INT >= 31) try { startActivity(new Intent("android.settings.REQUEST_SCHEDULE_EXACT_ALARM", Uri.parse("package:" + getPackageName()))); } catch (Exception ignored) {}
+    }
+    // ---------- записи ефіру ----------
+    File recFile(String n) throws Exception { if (!n.matches("[A-Za-z0-9._-]+\\.webm")) throw new Exception("назва"); File d = new File(getExternalFilesDir(null), "rec"); d.mkdirs(); return new File(d, n); }
+    @JavascriptInterface public String recPut(String n, String b64) {
+      try (FileOutputStream o = new FileOutputStream(recFile(n), true)) { o.write(android.util.Base64.decode(b64, 0)); return ""; } catch (Exception e) { return "" + e.getMessage(); }
+    }
+    @JavascriptInterface public String recList() {
+      JSONArray a = new JSONArray(); File[] l = new File(getExternalFilesDir(null), "rec").listFiles();
+      try { if (l != null) for (File f : l) a.put(new JSONObject().put("n", f.getName()).put("s", f.length()).put("t", f.lastModified())); } catch (Exception ignored) {}
+      return a.toString();
+    }
+    @JavascriptInterface public String recRead(String n, int off, int len) {
+      try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(recFile(n), "r")) { f.seek(off); byte[] b = new byte[(int) Math.max(0, Math.min(Math.min(len, 1 << 20), f.length() - off))]; f.readFully(b); return android.util.Base64.encodeToString(b, android.util.Base64.NO_WRAP); } catch (Exception e) { return ""; }
+    }
+    @JavascriptInterface public void recDel(String n) { try { recFile(n).delete(); } catch (Exception ignored) {} }
+    @JavascriptInterface public void recShare(String n) { try { shareCopy(recFile(n), "audio/webm"); } catch (Exception e) { updMsg("Не вдалося підготувати файл: " + e.getMessage()); } }
+    @JavascriptInterface public void calShare(String n) {
+      for (File f : calFiles()) if (f.getName().equals(n)) try { shareCopy(f, "application/octet-stream"); } catch (Exception e) { updMsg("Не вдалося підготувати файл: " + e.getMessage()); }
+    }
+    @JavascriptInterface public void calDel(String n) { for (File f : calFiles()) if (f.getName().equals(n)) f.delete(); }
+    void shareCopy(File f, String mime) throws Exception {
+      File d = new File(getCacheDir(), "share"); d.mkdirs(); Files.copy(f.toPath(), new File(d, f.getName()).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+      runOnUiThread(() -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, ShareProvider.uriFor(f.getName())).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Зберегти або надіслати")));
+    }
+    /** Стан телефона для сторінки перевірки. Без координат, позивного й особистих даних. */
+    @JavascriptInterface public String envInfo() {
+      JSONObject o = new JSONObject();
+      try {
+        o.put("app", appVersion()).put("android", Build.VERSION.RELEASE).put("sdk", Build.VERSION.SDK_INT).put("phone", Build.MANUFACTURER + " " + Build.MODEL);
+        o.put("otg", getPackageManager().hasSystemFeature("android.hardware.usb.host"));
+        o.put("mic", checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED);
+        o.put("loc", checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED);
+        o.put("note", getSystemService(android.app.NotificationManager.class).areNotificationsEnabled()).put("exact", AirAlarm.exact(MainActivity.this));
+        o.put("ble", Build.VERSION.SDK_INT < 31 || checkSelfPermission("android.permission.BLUETOOTH_CONNECT") == PackageManager.PERMISSION_GRANTED);
+        o.put("free", getExternalFilesDir(null).getUsableSpace() / 1048576); android.content.pm.PackageInfo w = Build.VERSION.SDK_INT >= 26 ? WebView.getCurrentWebViewPackage() : null; o.put("web", w == null ? "" : w.versionName);
+      } catch (Exception e) { try { o.put("err", "" + e.getMessage()); } catch (Exception ignored) {} }
+      return o.toString();
     }
     /** Голосовий ввід (системне розпізнавання мовлення). Результат: speechDone(text). */
     @JavascriptInterface public void listen() {

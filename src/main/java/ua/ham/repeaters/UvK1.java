@@ -118,7 +118,7 @@ public class UvK1 {
     throw new IOException(m);
   }
 
-  public byte[] readMem(int offset, int len) throws IOException {
+  byte[] rawRead(int offset, int len) throws IOException {
     byte[] cmd = {0x1b, 0x05, 0x08, 0x00, (byte) offset, (byte) (offset >> 8), (byte) len, 0, 0x6a, 0x39, 0x57, 0x64};
     send(cmd);
     byte[] r = receive();
@@ -128,7 +128,7 @@ public class UvK1 {
     return d;
   }
 
-  public void writeMem(int offset, byte[] data) throws IOException {
+  void rawWrite(int offset, byte[] data) throws IOException {
     int n = data.length;
     byte[] cmd = new byte[12 + n];
     cmd[0] = 0x1d; cmd[1] = 0x05; cmd[2] = (byte) (n + 8); cmd[3] = 0;
@@ -139,6 +139,177 @@ public class UvK1 {
     byte[] r = receive();
     if (r.length < 6 || (r[0] & 0xff) != 0x1e || (r[4] & 0xff) != (offset & 0xff) || (r[5] & 0xff) != ((offset >> 8) & 0xff))
       throw new IOException("Рація не підтвердила запис @" + Integer.toHexString(offset));
+  }
+
+  // ---------- Розмітки пам'яті ----------
+  // Застосунок працює з «класичним» образом 0x0000…0x1CFF на 200 каналів (CHIRP uvk5). F4HWN від 5.0 (і зроблені на її основі)
+  // має іншу карту на 1024 канали (App/driver/eeprom_compat.c, App/settings.c), тож тут образ перекладається в обидва боки.
+  /** 0 — класична, 1 — F4HWN на 1024 канали. */
+  int layout = 0;
+  /** Потужність у 3 бітах, зайнятість у біті 5 (F4HWN усіх версій). */
+  boolean pow3 = false;
+  static final int CAL_LEN = 0x190;            // саме калібрування: 0x1E00…0x1F8F
+  int calBase() { return layout == 1 ? 0xB000 : 0x1E00; }
+  static boolean blank(byte[] b) { for (byte x : b) if (x != -1) return false; return true; }
+
+  /** Визначає розмітку за самою пам'яттю, а не за назвою прошивки. */
+  void detect(String fw) throws IOException {
+    String f = fw == null ? "" : fw.toLowerCase();
+    byte[] cal = rawRead(0xB000, 0x80), hole = rawRead(0x8E80, 0x80);
+    boolean big = !blank(cal) && blank(hole) && !java.util.Arrays.equals(cal, rawRead(0x1000, 0x80));
+    layout = big ? 1 : 0;
+    pow3 = big || f.contains("f4hwn") || f.contains("fusion");
+    java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)\\.\\d+").matcher(f);
+    int maj = m.find() ? Integer.parseInt(m.group(1)) : 0;
+    if (!big && (f.contains("fusion") || f.contains("f4hwn") && maj >= 5 && maj < 20))
+      throw new IOException("Прошивка «" + fw + "» має розкладку пам'яті на 1024 канали, але рація відповіла незвично. Щоб нічого не зіпсувати, зупиняюсь. Вимкніть і ввімкніть рацію та спробуйте ще раз");
+  }
+
+  /** Адреса в F4HWN для байта класичного образу; -1 — такого там немає. */
+  static int big(int o) {
+    if (o < 0x0C80) return o;
+    if (o < 0x0D60) return 0x9000 + o - 0x0C80;
+    if (o >= 0x0E40 && o < 0x0E68) return 0xA028 + o - 0x0E40;
+    if (o == 0x0E70) return 0xA135;                                   // канал виклику переїхав
+    if (o > 0x0E70 && o < 0x0E80) return 0xA000 + o - 0x0E70;
+    if (o >= 0x0E88 && o < 0x0E90) return 0xA020 + o - 0x0E88;
+    if (o >= 0x0E90 && o < 0x0EE0) return 0xA0A8 + o - 0x0E90;
+    if (o >= 0x0EE0 && o < 0x0F18) return 0xA0F8 + o - 0x0EE0;
+    if (o >= 0x0F30 && o < 0x0F40) return 0xA138 + o - 0x0F30;
+    if (o >= 0x0F40 && o < 0x0F48) return 0xA150 + o - 0x0F40;
+    if (o >= NAME_BASE && o < NAME_BASE + 3200) return 0x4000 + o - NAME_BASE;
+    return -1;
+  }
+  static boolean isAttr(int o) { return o >= ATTR_BASE && o < ATTR_BASE + 200; }
+  static boolean isFlags(int o) { return o < 0x0C80 && (o & 15) == 12; }
+  static int attrOld(int v) {                                          // F4HWN → класичний
+    if (v == 0xFFFF || (v & 7) == 7) return 0x0F;
+    int sl = v >> 8;
+    return (v & 0x1F) == (v & 0x07) ? (v & 7) | slOld(sl) : (v & 7) | ((v >> 3 & 3) << 4) | slOld(sl);
+  }
+  static int slOld(int sl) { return sl == 1 ? 0x80 : sl == 2 ? 0x40 : sl == 25 ? 0xC0 : 0; }
+  static int attrNew(int o, int cur) {
+    if (attrOld(cur) == o) return cur;
+    if ((o & 8) != 0 || (o & 7) == 7) return 0x0007;
+    int sl = (o & 0xC0) == 0xC0 ? 25 : (o & 0x80) != 0 ? 1 : (o & 0x40) != 0 ? 2 : 0;
+    if (sl == 0 && cur != 0xFFFF && (cur & 7) != 7 && slOld(cur >> 8) == 0) sl = cur >> 8;   // список 3…24 не чіпаємо
+    return (o & 7) | ((o >> 4 & 3) << 3) | sl << 8;
+  }
+  static int flOld(int v) {
+    if (v == 0xFF) return v;
+    int p = v >> 2 & 7;
+    return (v & 3) | (p == 7 ? 2 : p == 6 ? 1 : 0) << 2 | ((v & 0x20) != 0 ? 0x10 : 0);
+  }
+  static int flNew(int o, int cur) {
+    if (o == 0xFF || flOld(cur) == o) return o == 0xFF ? 0xFF : cur;
+    int p = o >> 2 & 3, cp = cur == 0xFF ? 1 : cur >> 2 & 7;
+    int np = p >= 2 ? 7 : p == 1 ? 6 : cp >= 6 ? 1 : cp;
+    return (o & 3) | np << 2 | ((o & 0x10) != 0 ? 0x20 : 0) | (cur == 0xFF ? 0 : cur & 0x40);
+  }
+
+  private final java.util.HashMap<Integer, byte[]> cache = new java.util.HashMap<>();
+  private int at(int a) throws IOException {
+    int k = a & ~0x7F; byte[] b = cache.get(k);
+    if (b == null) { b = rawRead(k, 0x80); cache.put(k, b); }
+    return b[a & 0x7F] & 0xff;
+  }
+
+  public byte[] readMem(int offset, int len) throws IOException {
+    if (layout == 0) {
+      byte[] d = rawRead(offset, len);
+      if (pow3) for (int i = 0; i < len; i++) if (isFlags(offset + i)) d[i] = (byte) flOld(d[i] & 0xff);
+      return d;
+    }
+    cache.clear(); byte[] d = new byte[len];
+    for (int i = 0; i < len; i++) {
+      int o = offset + i, a = big(o);
+      if (isAttr(o)) { int x = 0x8000 + (o - ATTR_BASE) * 2; d[i] = (byte) attrOld(at(x) | at(x + 1) << 8); }
+      else if (a < 0) d[i] = -1;
+      else d[i] = (byte) (isFlags(o) ? flOld(at(a)) : at(a));
+    }
+    return d;
+  }
+
+  public void writeMem(int offset, byte[] data) throws IOException {
+    if (layout == 0) {
+      if (pow3) {
+        boolean any = false; for (int i = 0; i < data.length; i++) any |= isFlags(offset + i);
+        if (any) { byte[] cur = rawRead(offset, data.length); data = data.clone(); for (int i = 0; i < data.length; i++) if (isFlags(offset + i)) data[i] = (byte) flNew(data[i] & 0xff, cur[i] & 0xff); }
+      }
+      rawWrite(offset, data); return;
+    }
+    cache.clear(); java.util.TreeMap<Integer, Integer> w = new java.util.TreeMap<>();
+    for (int i = 0; i < data.length; i++) {
+      int o = offset + i, a = big(o), v = data[i] & 0xff;
+      if (isAttr(o)) { int x = 0x8000 + (o - ATTR_BASE) * 2, cur = at(x) | at(x + 1) << 8, nv = attrNew(v, cur); w.put(x, nv & 0xff); w.put(x + 1, nv >> 8); }
+      else if (a >= 0) {
+        if (isFlags(o)) v = flNew(v, at(a));
+        if (o == 0x0E70) { if (at(a) != v) { w.put(a, v); w.put(a + 1, 0); } continue; }
+        w.put(a, v);
+      }
+    }
+    // Рація пише групами по 8 байтів: беремо лише ті, де щось справді змінилося
+    java.util.TreeMap<Integer, byte[]> cells = new java.util.TreeMap<>();
+    for (java.util.Map.Entry<Integer, Integer> e : w.entrySet()) {
+      int a = e.getKey(); if (at(a) == e.getValue()) continue;
+      byte[] c = cells.get(a & ~7);
+      if (c == null) { c = new byte[8]; for (int k = 0; k < 8; k++) c[k] = (byte) at((a & ~7) + k); cells.put(a & ~7, c); }
+      c[a & 7] = (byte) (int) e.getValue();
+    }
+    Integer st = null; ByteArrayOutputStream run = new ByteArrayOutputStream();
+    for (java.util.Map.Entry<Integer, byte[]> e : cells.entrySet()) {
+      if (st != null && (e.getKey() != st + run.size() || run.size() >= BLOCK)) { rawWrite(st, run.toByteArray()); run.reset(); st = null; }
+      if (st == null) st = e.getKey();
+      run.write(e.getValue());
+    }
+    if (st != null) rawWrite(st, run.toByteArray());
+  }
+
+  /**
+   * Копії, зроблені до версії 7.4 з F4HWN на 1024 канали, містять «сирий» початок її пам'яті: атрибутів і назв там немає.
+   * Повертає образ у класичному вигляді (назви відновити неможливо) або той самий масив, якщо копія звичайна.
+   */
+  static byte[] fixOld(byte[] img) {
+    int ch = 0, at = 0;
+    for (int n = 0; n < 200; n++) if ((img[n * 16] & 0xff) != 0xff) { ch++; int a = img[ATTR_BASE + n] & 0xff; if (a == 0xff || (a & 8) != 0) at++; }
+    if (ch < 1 || at < ch) return img;
+    byte[] r = img.clone();
+    for (int i = 0x0C80; i < r.length; i++) r[i] = -1;
+    for (int n = 0; n < 200; n++) {
+      int a = n * 16; if ((r[a] & 0xff) == 0xff) { r[ATTR_BASE + n] = 0x0f; continue; }
+      long f = 0; for (int k = 3; k >= 0; k--) f = f << 8 | (r[a + k] & 0xff);
+      r[a + 12] = (byte) flOld(r[a + 12] & 0xff); r[ATTR_BASE + n] = (byte) band(f / 100000.0);
+    }
+    return r;
+  }
+
+  // ---------- Калібрування ----------
+  byte[] readCal() throws IOException {
+    byte[] o = new byte[0x200];
+    for (int i = 0; i < o.length; i += 0x80) System.arraycopy(rawRead(calBase() + i, 0x80), 0, o, i, 0x80);
+    return o;
+  }
+  /** null — схоже на справжнє калібрування, інакше причина. */
+  static String badCal(byte[] c) {
+    if (c.length < CAL_LEN) return "замало даних";
+    java.util.HashSet<Byte> u = new java.util.HashSet<>(); int ff = 0;
+    for (int i = 0; i < CAL_LEN; i++) { u.add(c[i]); if (c[i] == -1) ff++; }
+    if (u.size() < 12 || ff > CAL_LEN * 3 / 4) return "область порожня або однакова";
+    int[] b = new int[6]; for (int i = 0; i < 6; i++) b[i] = (c[0x140 + 2 * i] & 0xff) | (c[0x141 + 2 * i] & 0xff) << 8;
+    for (int i = 0; i < 5; i++) if (b[i] < 100 || b[i] > 6000) return "значення акумулятора незвичні (" + java.util.Arrays.toString(b) + ")";
+    return null;
+  }
+  void writeCal(byte[] c) throws IOException {
+    for (int i = 0; i < CAL_LEN; i += 0x40) {
+      int n = Math.min(0x40, CAL_LEN - i); byte[] b = new byte[n]; System.arraycopy(c, i, b, 0, n);
+      if (!java.util.Arrays.equals(b, rawRead(calBase() + i, n))) rawWrite(calBase() + i, b);
+    }
+    byte[] v = readCal();
+    for (int i = 0; i < CAL_LEN; i++) if (v[i] != c[i]) throw new IOException("Після запису калібрування не збіглося @" + Integer.toHexString(i) + ". Повторіть запис із тієї ж копії");
+  }
+  /** Напруга акумулятора у «сирих» одиницях АЦП: [напруга, струм] або null. */
+  int[] battery() {
+    try { byte[] r = cmd(0x0529, new byte[0], 1500); return r.length >= 8 ? new int[]{(r[4] & 0xff) | (r[5] & 0xff) << 8, (r[6] & 0xff) | (r[7] & 0xff) << 8} : null; } catch (IOException e) { return null; }
   }
 
   /** Рівень сигналу (команда 0x0527, як у k5prog/uvtools): [rssi, шум, глітч]. */
