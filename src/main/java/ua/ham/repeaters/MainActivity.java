@@ -315,6 +315,7 @@ public class MainActivity extends Activity {
           for (int i = 0; i < data.length; i++) { // спершу все завантажуємо й перевіряємо, потім чіпаємо плату
             JSONObject x = ps.getJSONObject(i);
             if (x.has("copy")) data[i] = Files.readAllBytes(espFile(x.getString("copy")).toPath());
+            else if (x.has("fill")) { data[i] = new byte[Math.min(x.getInt("fill"), 16 << 20)]; java.util.Arrays.fill(data[i], (byte) 0xFF); }
             else if (x.has("url")) { msg("Завантажую " + x.getString("name") + "…", false); data[i] = httpGet(x.getString("url")); }
             else data[i] = android.util.Base64.decode(x.getString("b64"), 0);
             if (x.has("md5") && !EspFlasher.md5(data[i]).equals(x.getString("md5"))) throw new Exception("Файл " + x.getString("name") + " завантажився пошкодженим. Спробуйте ще раз.");
@@ -340,13 +341,14 @@ public class MainActivity extends Activity {
               try {
                 f.connect();
                 if (q.has("chip") && q.getInt("chip") != f.chipId) throw new IllegalStateException("Обрана прошивка для іншого чипа, а підключено " + f.chip + ". Нічого не записано.");
+                if (q.optInt("mb") > f.flashMb) throw new IllegalStateException("Прошивці потрібно " + q.getInt("mb") + " МБ пам'яті, а на платі " + f.flashMb + " МБ. Нічого не записано.");
                 final String ps0 = f.psram(); js("espChip(" + JSONObject.quote(ps0) + "," + f.flashMb + "," + f.chipId + ")");
                 if (q.has("probe")) { try { f.reboot(); } catch (java.io.IOException ignored) {} msg("✅ " + f.chip + ", флеш " + f.flashMb + " МБ, PSRAM: " + (ps0.isEmpty() ? "чип не повідомляє" : ps0.toUpperCase()), true); return; }
                 if (q.has("plan")) {
                   FwPack.Opt o = fwOpts == null || q.getInt("plan") >= fwOpts.size() ? null : fwOpts.get(q.getInt("plan")); if (o == null) throw new IllegalStateException("Спершу виберіть файл прошивки.");
                   if (o.chip != f.chipId) throw new IllegalStateException("Прошивка для іншого чипа, а підключено " + f.chip + ". Нічого не записано.");
-                  if (o.needMb > f.flashMb) throw new IllegalStateException("Прошивці потрібно " + o.needMb + " МБ пам'яті, а в приймачі " + f.flashMb + " МБ. Нічого не записано.");
-                  if (!o.psram.isEmpty() && !ps0.isEmpty() && !o.psram.equals(ps0)) throw new IllegalStateException("Це варіант " + o.psram.toUpperCase() + ", а у вашому приймачі " + ps0.toUpperCase() + ". Візьміть інший файл. Нічого не записано.");
+                  if (o.needMb > f.flashMb) throw new IllegalStateException("Прошивці потрібно " + o.needMb + " МБ пам'яті, а на пристрої " + f.flashMb + " МБ. Нічого не записано.");
+                  if (!o.psram.isEmpty() && !ps0.isEmpty() && !o.psram.equals(ps0)) throw new IllegalStateException("Це варіант " + o.psram.toUpperCase() + ", а у вашому пристрої " + ps0.toUpperCase() + ". Візьміть інший файл. Нічого не записано.");
                   List<FwPack.Part> pl = o.parts;
                   if (o.kind.equals("app")) { // куди писати, каже таблиця розділів самого приймача
                     stubUp(f, at == 0); java.io.ByteArrayOutputStream tb = new java.io.ByteArrayOutputStream(); f.read(0x8000, 0x1000, tb);
@@ -354,6 +356,7 @@ public class MainActivity extends Activity {
                     f = new EspFlasher(io, lg, jtag); f.connect();
                   }
                   if (at == 0 && !f.fast(460800)) { f = new EspFlasher(io, lg, jtag); f.connect(); }
+                  if (q.optBoolean("wipe")) for (int[] w : o.wipe) { byte[] z = new byte[w[1]]; java.util.Arrays.fill(z, (byte) 0xFF); f.write(z, w[0], "Старі налаштування"); }
                   for (FwPack.Part x : pl) f.write(x.d, x.off, x.name);
                   f.reboot(); break;
                 }
@@ -362,7 +365,7 @@ public class MainActivity extends Activity {
                   if (f.chipId != 9) throw new IllegalStateException("Копія працює лише для ESP32-S3, а підключено " + f.chip + ".");
                   stubUp(f, at == 0);
                   File tmp = new File(espDir(), "read.tmp"), to = espFile(q.getString("backup")); try { f.readAll(tmp); if (!tmp.renameTo(to)) throw new java.io.IOException("Не вдалося зберегти копію"); } finally { tmp.delete(); }
-                  try { f.reboot(); } catch (java.io.IOException ignored) {} js("espCopies()"); msg("✅ Копію прошивки збережено. Якщо приймач не ввімкнувся сам, вимкніть і ввімкніть його.", true); return;
+                  try { f.reboot(); } catch (java.io.IOException ignored) {} js("espCopies()"); msg("✅ Копію прошивки збережено. Якщо пристрій не ввімкнувся сам, вимкніть і ввімкніть його.", true); return;
                 }
                 for (int i = 0; i < data.length; i++) f.write(data[i], ps.getJSONObject(i).getInt("off"), ps.getJSONObject(i).getString("name"));
                 f.reboot(); break;

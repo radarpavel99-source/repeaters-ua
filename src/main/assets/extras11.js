@@ -261,12 +261,13 @@
     if ($('#msos')) { $('#msos').onclick = () => X.sos && X.sos(); if (X.sosBtn) X.sosBtn(); } $('#mnw').onclick = () => { $('#mls').scrollTop = 1e7; $('#mnw').style.display = 'none'; }; $('#mls').onscroll = () => { const l = $('#mls'); if (l.scrollHeight - l.scrollTop - l.clientHeight < 40) $('#mnw').style.display = 'none'; };
     if ($('#mpi')) $('#mpi').onclick = () => doPing(n); $('#mcx').onclick = () => { if (confirm(`Видалити листування «${title(conv)}» у цьому телефоні?`)) { msgs = msgs.filter(x => keyOf(x) !== conv); save(); upd(); } }; reBar(); fill();
   }
-  const subs = () => `<div class="chips">${[['chat', '💬 Чати'], ['con', '🔌 Зв\'язок і вузли'], ['map', '🗺 Карта'], ['rng', '📶 Дальність'], ['wt', '👁 Свої'], ['gr', '📈 Графіки'], ['set', '⚙️ Вузол']].map(([k, n]) => `<button class="chip ${k === sub ? 'on' : ''}" data-msb="${k}">${n}</button>`).join('')}</div>`;
+  const subs = () => `<div class="chips">${[['chat', '💬 Чати'], ['con', '🔌 Зв\'язок і вузли'], ['map', '🗺 Карта'], ['rng', '📶 Дальність'], ['wt', '👁 Свої'], ['gr', '📈 Графіки'], ['set', '⚙️ Вузол'], ['fw', '⚡ Прошивка']].map(([k, n]) => `<button class="chip ${k === sub ? 'on' : ''}" data-msb="${k}">${n}</button>`).join('')}</div>`;
   const bindSubs = m => m.querySelectorAll('[data-msb]').forEach(b => b.onclick = () => { sub = b.dataset.msb; localStorage.meshSub = sub; render(); });
   function renderMesh(m) {
     seenHtml = '';
     if (sub === 'map' && X.renderMap) { m.innerHTML = moreTabs() + subs(); bindSubs(m); X.renderMap(m); return; }
     for (const [k, f] of [['rng', X.renderRng], ['gr', X.renderGr], ['wt', X.renderWt]]) if (sub === k && f) { m.innerHTML = moreTabs() + subs(); bindSubs(m); f(m); return; }
+    if (sub === 'fw' && X.renderFw) { m.innerHTML = moreTabs() + subs(); bindSubs(m); X.renderFw(m); return; }
     if (sub === 'set' && X.renderSet) { m.innerHTML = moreTabs() + subs(); bindSubs(m); X.renderSet(m); return; }
     if (sub !== 'con') {
       sub = 'chat'; if (conv) return renderConv(m); m.innerHTML = moreTabs() + subs() + `<div class="form" style="padding-top:0;padding-bottom:8px"><input id="mfd" placeholder="🔍 Пошук у повідомленнях" value="${esc(find)}"></div><div class="list" id="mcl"></div>${Object.keys(nodes).length > 1 ? '<div class="form"><button class="btn" id="mnd">✉ Написати вузлу особисто</button></div>' : ''}`;

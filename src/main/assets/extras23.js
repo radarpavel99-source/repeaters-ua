@@ -38,10 +38,10 @@
 
   // ---------- Прошивка ----------
   let got = null, pr = '', busy = false, st = ''; const psr = () => localStorage.atsPsram || '';
-  const cps = () => { try { return droid('espList') ? JSON.parse(Android.espList()).sort((a, b) => b.t - a.t) : []; } catch (e) { return []; } }, redo = () => { if (tab === 'more' && msub === 'ats' && A.sub() === 'fw') render(); };
+  const cps = () => { try { return droid('espList') ? JSON.parse(Android.espList()).filter(c => !/^mesh-/.test(c.n)).sort((a, b) => b.t - a.t) : []; } catch (e) { return []; } }, redo = () => { if (tab === 'more' && msub === 'ats' && A.sub() === 'fw') render(); };
   window.espCopies = () => { busy = false; pr = ''; redo(); }; const op = window.espProg; window.espProg = (p, w) => { if (op) op(p, w); if (p < 0) busy = false; pr = p < 0 ? '' : `${w}: ${p}%`; const e = $$('fwp'); if (e) e.innerHTML = p < 0 ? '' : `<div>${esc(pr)}</div><div style="height:10px;border-radius:5px;background:#162026"><div style="height:10px;border-radius:5px;background:#5FD3B4;width:${p}%"></div></div>`; if (p < 0 && $$('fwp')) redo(); };
   window.addEventListener('DOMContentLoaded', () => { const r = window.radioMsg; window.radioMsg = (t, d, ...x) => { const v = r && r(t, d, ...x); if (d && busy) { busy = false; pr = ''; redo(); } return v; }; });
-  window.espChip = (p, mb, id) => { if (id !== 9) return; if (p) localStorage.atsPsram = p; localStorage.atsMb = mb; };
+  window.espChip = (p, mb, id) => { if (id !== 9 || window.__mfwOn) return; if (p) localStorage.atsPsram = p; localStorage.atsMb = mb; };
   window.fwChosen = (n, j) => { got = {n, ...j}; if (tab === 'more' && msub === 'ats' && A.sub() === 'fw') { render(); const e = $$('fwg'); if (e) e.scrollIntoView({block: 'center'}); } };
   function go(o, t) { if (!droid('espFlash')) return alert('Працює лише в застосунку на телефоні'); if (busy) return; busy = true; st = ''; rlog = []; const w = () => { Android.espFlash(JSON.stringify(o)); }; if (A.on()) { Android.atsStop(); setTimeout(w, 900); } else w(); redo(); }
   const KN = {full: ['⬆️ Оновити', 'Повний набір. Пам\'ять і налаштування зазвичай лишаються, якщо прошивка споріднена з теперішньою.'], merged: ['🧹 Начисто', 'Усе одним файлом. Пам\'ять і налаштування приймача зітруться.'], app: ['⬆️ Лише програма', 'Файл оновлення: інші розділи не змінюються. Надійно лише для прошивок з такою самою розміткою пам\'яті.']};

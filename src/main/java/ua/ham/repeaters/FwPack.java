@@ -15,7 +15,7 @@ import java.util.zip.ZipInputStream;
 public class FwPack {
   public static class Part { public String name; public int off; public byte[] d; Part(String n, int o, byte[] b) { name = n; off = o; d = b; } }
   /** Один спосіб прошити: full — повний набір, merged — усе одним файлом (стирає налаштування), app — лише програма. */
-  public static class Opt { public String kind, from, title = "", ver = "", date = "", psram = "", warn = ""; public int needMb, chip = -1; public final List<Part> parts = new ArrayList<>(); }
+  public static class Opt { public String kind, from, title = "", ver = "", date = "", psram = "", warn = ""; public int needMb, chip = -1; public final List<Part> parts = new ArrayList<>(); /** Розділи з файлами налаштувань: {адреса, розмір}. */ public List<int[]> wipe = new ArrayList<>(); }
   static class Row { int type, sub, off, size; String name; }
 
   final Map<String, byte[]> files = new LinkedHashMap<>(); long total;
@@ -45,6 +45,7 @@ public class FwPack {
   static String str(byte[] b, int o, int n) { int e = o; while (e < o + n && b[e] > 31 && b[e] < 127) e++; return new String(b, o, e - o); }
   static Row find(List<Row> t, int type, int sub) { for (Row r : t) if (r.type == type && r.sub == sub) return r; return null; }
   static Row slot(List<Row> t) { Row r = find(t, 0, 0x10); return r != null ? r : find(t, 0, 0); }
+  static List<int[]> data(List<Row> t, int from) { List<int[]> l = new ArrayList<>(); for (Row r : t) if (r.type == 1 && r.sub >= 0x81 && r.sub <= 0x83 && r.off >= from && r.size > 0 && r.size <= 16 << 20) l.add(new int[]{r.off, r.size}); return l; }
   static int end(List<Row> t) { int m = 0; for (Row r : t) m = Math.max(m, r.off + r.size); return m; }
   static int mb(int bytes) { int m = 1; while (((long) m << 20) < bytes) m *= 2; return m; }
   /** Цілість програми: довжина за сегментами й дописаний SHA-256. */
@@ -69,9 +70,9 @@ public class FwPack {
     for (List<String> l : g.values()) {
       List<String> apps = new ArrayList<>(); String boot = null, tab = null, ota = null; boolean many = false;
       for (String n : l) { byte[] b = files.get(n); switch (kind(b)) { case "app": apps.add(n); break; case "boot": many |= boot != null; boot = n; break; case "table": many |= tab != null; tab = n; break; case "otadata": ota = n; break;
-        case "merged": try { if (seen.contains(Arrays.hashCode(b))) break; seen.add(Arrays.hashCode(b)); Opt o = new Opt(); o.kind = "merged"; o.from = n; List<Row> t = table(b, 0x8000); Row s = slot(t); if ((b[0] & 255) != 0xE9 || s == null || s.off + 64 > b.length) throw new IOException("немає завантажувача або програми"); if ((b[s.off] & 255) != 0xE9) { s = find(t, 0, 0); if (s == null || (b[s.off] & 255) != 0xE9) throw new IOException("у файлі немає програми"); } info(o, b, s.off, n); o.needMb = mb(Math.max(end(t), b.length)); o.parts.add(new Part("Прошивка", 0, b)); out.add(o); } catch (Exception e) { bad.add(base(n) + ": " + why(e)); } break;
+        case "merged": try { if (seen.contains(Arrays.hashCode(b))) break; seen.add(Arrays.hashCode(b)); Opt o = new Opt(); o.kind = "merged"; o.from = n; List<Row> t = table(b, 0x8000); Row s = slot(t); int b0 = (b[0] & 255) == 0xFF && b.length > 0x1000 ? 0x1000 : 0; if ((b[b0] & 255) != 0xE9 || s == null || s.off + 64 > b.length) throw new IOException("немає завантажувача або програми"); if ((b[s.off] & 255) != 0xE9) { s = find(t, 0, 0); if (s == null || (b[s.off] & 255) != 0xE9) throw new IOException("у файлі немає програми"); } info(o, b, s.off, n); o.wipe = data(t, b.length); o.needMb = mb(Math.max(end(t), b.length)); o.parts.add(new Part("Прошивка", 0, b)); out.add(o); } catch (Exception e) { bad.add(base(n) + ": " + why(e)); } break;
         default: bad.add(base(n) + ": невідомий вміст, не записуватиметься"); } }
-      if (many) { boot = tab = null; bad.add("Кілька наборів файлів разом: виберіть архів саме для вашого приймача"); }
+      if (many) { boot = tab = null; bad.add("Кілька наборів файлів разом: виберіть архів саме для вашого пристрою"); }
       for (String n : apps) try {
         byte[] b = files.get(n); if (seen.contains(Arrays.hashCode(b))) continue; seen.add(Arrays.hashCode(b)); Opt o = new Opt(); o.from = n; info(o, b, 0, n);
         if (boot != null && tab != null && apps.size() == 1) {
@@ -89,8 +90,8 @@ public class FwPack {
   static byte[] otadata() { byte[] b = new byte[0x2000]; Arrays.fill(b, (byte) 0xFF); System.arraycopy(EspFlasher.le(1), 0, b, 0, 4); System.arraycopy(EspFlasher.le(0x4743989AL), 0, b, 28, 4); return b; }
   /** Для «лише програми»: місце беремо з таблиці розділів самого приймача. */
   public static List<Part> place(Opt o, byte[] devTable) throws IOException {
-    List<Row> t = table(devTable, 0); Row s = slot(t), od = find(t, 1, 0); byte[] b = o.parts.get(0).d; if (s == null) throw new IOException("У приймачі не знайдено таблиці розділів. Потрібна повна прошивка, а не файл оновлення.");
-    if (b.length > s.size) throw new IOException("Прошивка (" + b.length / 1024 + " КБ) не вміщується в розділ приймача (" + s.size / 1024 + " КБ). Потрібна повна прошивка.");
+    List<Row> t = table(devTable, 0); Row s = slot(t), od = find(t, 1, 0); byte[] b = o.parts.get(0).d; if (s == null) throw new IOException("На пристрої не знайдено таблиці розділів. Потрібна повна прошивка, а не файл оновлення.");
+    if (b.length > s.size) throw new IOException("Прошивка (" + b.length / 1024 + " КБ) не вміщується в розділ пристрою (" + s.size / 1024 + " КБ). Потрібна повна прошивка.");
     List<Part> l = new ArrayList<>(); l.add(new Part("Прошивка", s.off, b)); if (od != null) l.add(new Part("Вибір розділу", od.off, otadata())); return l;
   }
 }

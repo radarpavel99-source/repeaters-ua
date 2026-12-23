@@ -3,7 +3,7 @@
   const RAW = 'https://raw.githubusercontent.com/meshtastic/meshtastic.github.io/HEAD/';
   const CH = {esp32: 0, esp32s2: 2, esp32c3: 5, esp32s3: 9, esp32c6: 13}, CN = {0: 'ESP32', 2: 'ESP32-S2', 5: 'ESP32-C3', 9: 'ESP32-S3', 13: 'ESP32-C6'};
   const NICE = {tbeam: 'LILYGO T-Beam', 'tbeam-s3-core': 'LILYGO T-Beam S3 Supreme', 'heltec-v2_0': 'Heltec V2.0', 'heltec-v2_1': 'Heltec V2.1', 'heltec-v3': 'Heltec V3', 'heltec-v4': 'Heltec V4', 'heltec-wsl-v3': 'Heltec Wireless Stick Lite V3', 'heltec-wireless-tracker': 'Heltec Wireless Tracker', 'heltec-wireless-paper': 'Heltec Wireless Paper', 'tlora-v2-1-1_6': 'LILYGO T-LoRa V2.1-1.6', 'tlora-t3s3-v1': 'LILYGO T3-S3', 't-deck': 'LILYGO T-Deck', 'station-g2': 'Station G2', 'seeed-xiao-s3': 'Seeed XIAO ESP32-S3', rak11200: 'RAK11200'};
-  let ver = '', boards = [], fs = [], busy = false, up = false;
+  let ver = '', targets = [], boards = [], fs = [], busy = false, up = false;
   const droid = k => (window.Android && Android[k]) || (alert('Працює лише в застосунку на телефоні'), false);
   const S = 'width:100%;height:46px;border-radius:12px;background:#162026;color:#E6EEF0;border:1px solid #2A3A40;padding:0 12px;font-size:15px';
   const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s); };
@@ -35,9 +35,7 @@
     <div class="box mono" id="rlog" style="font-size:13px;white-space:pre-wrap;margin:12px 0">${esc(rlog.join('\n'))}</div>
     <h3>Якщо не виходить</h3><ul><li>Кабель має передавати дані, а в телефоні ввімкнено OTG.</li><li>Затисніть <b>BOOT</b>, коротко натисніть <b>EN/RST</b>, тримайте BOOT до напису «Чип».</li><li>Перед першим увімкненням LoRa-плати прикрутіть <b>антену</b>.</li><li>Обрив запису платі не шкодить: просто прошийте ще раз.</li><li>T-Echo й RAK4631 (nRF52) так не прошиваються: у них файл UF2 копіюють на диск плати.</li></ul>`;
   const redo = () => { if (tab === 'more' && msub === 'lab') render(); };
-  async function loadList() {
-    note('fmst', 'Шукаю останню стабільну версію…');
-    try {
+  async function fetchList() {
       let v = '';
       try { const r = await fetch('https://api.github.com/repos/meshtastic/firmware/releases/latest'); if (r.ok) v = (await r.json()).tag_name.replace(/^v/, ''); } catch (e) {}
       let j = null;
@@ -48,23 +46,31 @@
         for (const x of l) { const q = await fetch(`${RAW}firmware-${x}/firmware-${x}.json`); if (q.ok) { v = x; j = await q.json(); break; } }
       }
       if (!j) throw new Error('список не знайдено');
-      ver = v; const top = Object.keys(NICE);
-      boards = j.targets.filter(t => CH[t.platform] !== undefined).sort((a, b) => { const x = top.indexOf(a.board), y = top.indexOf(b.board); return (x < 0 ? 99 : x) - (y < 0 ? 99 : y) || a.board.localeCompare(b.board); });
-      redo();
+      ver = v; const top = Object.keys(NICE); targets = j.targets;
+      boards = j.targets.filter(t => CH[t.platform] !== undefined).sort((a, b) => { const x = top.indexOf(a.board), y = top.indexOf(b.board); return (x < 0 ? 99 : x) - (y < 0 ? 99 : y) || a.board.localeCompare(b.board); }); return ver;
+  }
+  async function loadList() {
+    note('fmst', 'Шукаю останню стабільну версію…');
+    try { await fetchList(); redo();
     } catch (e) { note('fmst', '❌ Не вдалося: ' + esc(e.message || 'немає інтернету')); }
   }
+  /** Перелік частин офіційної прошивки для плати. */
+  async function official(bd, upd) {
+    let j; try { const r = await fetch(`${RAW}firmware-${ver}/firmware-${bd}-${ver}.mt.json`); if (!r.ok) throw 0; j = await r.json(); } catch (e) { throw new Error('Немає опису для цієї плати або інтернету.'); }
+    const f = n => j.files.find(x => x.name === n), P = (o, st) => { const x = (j.part || []).find(st); return x ? parseInt(x.offset, 16) : o; };
+    const mk = (x, off) => ({name: x.name, url: `${RAW}firmware-${ver}/${x.name}`, md5: x.md5, off});
+    const app = f(`firmware-${bd}-${ver}.bin`), fac = f(`firmware-${bd}-${ver}.factory.bin`), ota = j.files.find(x => /^mt-.*-ota\.bin$/.test(x.name)), lfs = f(`littlefs-${bd}-${ver}.bin`), parts = [];
+    if (upd) { if (!app) throw new Error('Для цієї плати немає файла оновлення.'); parts.push(mk(app, P(0x10000, x => x.subtype === 'ota_0'))); }
+    else { if (!fac) throw new Error('Для цієї плати немає повної прошивки.'); parts.push(mk(fac, 0)); const o1 = P(0, x => x.subtype === 'ota_1'), sp = P(0, x => x.subtype === 'spiffs'); if (ota && o1) parts.push(mk(ota, o1)); if (lfs && sp) parts.push(mk(lfs, sp)); }
+    return {parts, chip: CH[j.mcu], ver};
+  }
+  Object.assign(window.__fl, {fetchList, official, uf2: bd => `${RAW}firmware-${ver}/firmware-${bd}-${ver}.uf2`, ver: () => ver, has: bd => targets.some(t => t.board === bd)});
   async function goMesh() {
     if (!droid('espFlash')) return; const bd = $('#fbd').value, upd = document.querySelector('[name=fmd]:checked').value === 'upd'; localStorage.flBoard = bd;
     note('fpr', 'Читаю опис прошивки…');
-    let j; try { const r = await fetch(`${RAW}firmware-${ver}/firmware-${bd}-${ver}.mt.json`); if (!r.ok) throw 0; j = await r.json(); } catch (e) { return note('fpr', '❌ Немає опису для цієї плати або інтернету.'); }
-    const f = n => j.files.find(x => x.name === n), P = (o, st) => { const x = (j.part || []).find(st); return x ? parseInt(x.offset, 16) : o; };
-    const mk = (x, off) => ({name: x.name, url: `${RAW}firmware-${ver}/${x.name}`, md5: x.md5, off});
-    const app = f(`firmware-${bd}-${ver}.bin`), fac = f(`firmware-${bd}-${ver}.factory.bin`), ota = j.files.find(x => /^mt-.*-ota\.bin$/.test(x.name)), lfs = f(`littlefs-${bd}-${ver}.bin`);
-    const parts = [];
-    if (upd) { if (!app) return note('fpr', '❌ Для цієї плати немає файла оновлення.'); parts.push(mk(app, P(0x10000, x => x.subtype === 'ota_0'))); }
-    else { if (!fac) return note('fpr', '❌ Для цієї плати немає повної прошивки.'); parts.push(mk(fac, 0)); const o1 = P(0, x => x.subtype === 'ota_1'), sp = P(0, x => x.subtype === 'spiffs'); if (ota && o1) parts.push(mk(ota, o1)); if (lfs && sp) parts.push(mk(lfs, sp)); }
+    let o; try { o = await official(bd, upd); } catch (e) { return note('fpr', '❌ ' + e.message); }
     if (!confirm(`Прошити «${NICE[bd] || bd}», версія ${ver}?\n\n${upd ? 'Налаштування лишаться.' : 'Усе, що зараз на платі, буде стерто.'}\n\nПеревірте, що модель вибрано точно: прошивка іншої моделі запишеться, але екран чи радіо можуть не працювати.`)) return note('fpr', '');
-    run(parts, CH[j.mcu]);
+    run(o.parts, o.chip);
   }
   function goFiles() {
     if (!droid('espFlash')) return; const parts = [];
