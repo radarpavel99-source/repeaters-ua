@@ -263,8 +263,8 @@
   const PX = new Map(), byN = new Map(DX.map(d => [d.n, d]));
   for (const d of DX) for (const p of d.p.split(',')) { if (!p) continue; const r = p.match(/^(\w)(\w)-\1(\w)$/); if (r) for (let c = r[2].charCodeAt(0); c <= r[3].charCodeAt(0); c++) PX.set(r[1] + String.fromCharCode(c), d.n); else PX.set(p, d.n); }
   function dxcc(call) {
-    let c = String(call || '').toUpperCase().trim(); if (c === 'SV2ASP/A') return 'Афон'; const q = c.split('/').filter(x => x && !/^(P|M|MM|AM|A|QRP|QRPP|LH|\d)$/.test(x)); if (/\/(MM|AM)$/.test(c)) return ''; if (!q.length) return ''; if (q.length > 1) { q.sort((a, b) => a.length - b.length); c = q[0]; } else c = q[0]; if (!/^(\d[A-Z]|[A-Z]\d|[A-Z]{1,2})/.test(c)) return '';
-    for (let l = Math.min(6, c.length); l > 0; l--) { const n = PX.get(c.slice(0, l)); if (n) { if (n === 'Росія (Європа)') { const d = (c.match(/^[A-Z]+(\d)/) || [])[1]; return '890'.includes(d) && d ? 'Росія (Азія)' : n; } return n; } } return '';
+    let c = String(call || '').toUpperCase().trim(); if (c === 'SV2ASP/A') return 'Афон'; const q = c.split('/').filter(x => x && !/^(P|M|MM|AM|A|QRP|QRPP|LH|B|BCN|\d)$/.test(x)); if (/\/(MM|AM)$/.test(c)) return ''; if (!q.length) return ''; if (q.length > 1) { q.sort((a, b) => a.length - b.length); c = q[0]; } else c = q[0]; if (!/^(\d[A-Z]|[A-Z]\d|[A-Z]{1,2})/.test(c)) return '';
+    for (let l = Math.min(6, c.length); l > 0; l--) { const n = PX.get(c.slice(0, l)); if (n) { if (n === 'Росія (Європа)') { const d = (c.match(/^[A-Z]+(\d)/) || [])[1]; return '890'.includes(d) && d && !/^[A-Z]+[89][FGX]/.test(c) ? 'Росія (Азія)' : n; } return n; } } return '';
   }
   window.dxcc = dxcc;
   const wpx = c => { c = c.replace(/\/(P|M|MM|QRP)$/, ''); const m = c.match(/^([A-Z]?\d?[A-Z]{0,2}\d+)/) || c.match(/^(\d[A-Z]\d*)/); return m ? m[1] : c.slice(0, 2) + '0'; };
@@ -300,7 +300,7 @@
   }
   const MODE = {ssb: {n: 'SSB 100 Вт', dbw: 20, g: 8, bw: 2500, need: 6}, cw: {n: 'Морзе 100 Вт', dbw: 20, g: 8, bw: 500, need: 0}, ft8: {n: 'FT8 100 Вт', dbw: 20, g: 8, bw: 2500, need: -17}, qrp: {n: 'FT8 5 Вт', dbw: 7, g: 8, bw: 2500, need: -17}, bc: {n: 'Слухати мовлення', dbw: 50, g: 10, bw: 6000, need: 20}};
   const HB = [['80', 3.65], ['60', 5.36], ['40', 7.1], ['30', 10.12], ['20', 14.15], ['17', 18.1], ['15', 21.2], ['12', 24.93], ['10', 28.4]], BB = [['75', 3.95], ['49', 6], ['41', 7.35], ['31', 9.65], ['25', 11.8], ['22', 13.7], ['19', 15.4], ['16', 17.65], ['13', 21.6]];
-  window.__pr = {load, iono, pt, path, MODE, dxcc, wpx, modip};
+  window.__pr = {load, iono, pt, path, MODE, dxcc, wpx, modip, byN};
 
   const ZN = ['Польща', 'Німеччина', 'Англія', 'Італія', 'Іспанія', 'Швеція', 'Туреччина', 'Ізраїль', 'США', 'Канада', 'Бразилія', 'Аргентина', 'Японія', 'Китай', 'Індія', 'Індонезія', 'Австралія', 'Нова Зеландія', 'ПАР', 'Кенія', 'Канарські о-ви', 'Куба'];
   let q = J('prop', {to: 'Німеччина', md: 'ssb', sfi: 0}), W = J('solar', {}), wt = '', view = 'day';

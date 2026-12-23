@@ -185,6 +185,15 @@ public class MainActivity extends Activity {
     r.writeCal(c); r.reset();
     msg("Готово: калібрування відновлено й перевірено читанням. Рація перезавантажується.", true);
   }
+  volatile byte[] appFile;
+  void appOp(UvK1 r, String op, String fw, String json) throws Exception {
+    AppPool p = new AppPool(r, s -> msg(s, false)); p.scan(); String done;
+    if (op.equals("appput")) { byte[] f = appFile; if (f == null) throw new Exception("Файл застосунку не завантажено"); int n = p.install(f); p.scan(); done = "Готово: «" + AppPool.str(f, 20) + "» у місці " + (n + 1) + ". Запуск на рації: F, потім 7."; }
+    else if (op.equals("appdel")) { JSONObject o = new JSONObject(json); p.remove(o.getInt("slot"), o.getString("name")); p.scan(); done = "Готово: «" + o.getString("name") + "» видалено."; }
+    else done = "У рації застосунків: " + p.apps.size() + ".";
+    JSONArray a = new JSONArray(); for (AppPool.App x : p.apps.values()) a.put(new JSONObject().put("slot", x.slot).put("name", x.name()).put("ver", x.version()).put("st", x.st).put("err", x.st == 0 ? "" : AppPool.st(x.st)));
+    js("appList(" + JSONObject.quote(new JSONObject().put("fw", fw).put("pool", p.pool).put("slots", p.slots).put("free", p.free()).put("apps", a).toString()) + ")"); msg(done, true);
+  }
   String fullBackup(UvK1 r) throws Exception {
     byte[] m = new byte[UvK1.PROG_SIZE];
     for (int a = 0; a < m.length; a += UvK1.BLOCK) { System.arraycopy(r.readMem(a, UvK1.BLOCK), 0, m, a, UvK1.BLOCK); msg("Резервна копія… " + (a * 100 / m.length) + "%", false); }
@@ -526,7 +535,7 @@ public class MainActivity extends Activity {
         if (fw == null) throw firstErr;
         msg("Прошивка: " + fw, false);
         boolean known = fw.matches("^v?(7\\.0[0-9]|[2-5]\\.0[0-9])\\..*") || fw.toLowerCase().matches(".*(autumn|f4hwn|egzumer|fusion|karina|карин).*");
-        boolean unkWrite = !known && !op.equals("read") && !op.equals("setread") && !op.equals("rssi") && !op.equals("cal") && !op.equals("check");
+        boolean unkWrite = !known && !op.equals("read") && !op.equals("setread") && !op.equals("rssi") && !op.equals("cal") && !op.equals("check") && !op.equals("applist");
         if (unkWrite) {
           if (!askUnknown(fw)) { msg("Запис скасовано. У рації нічого не змінено.", true); return; }
           r.hello(); // поки чекали відповіді, рація могла завершити сеанс
@@ -534,6 +543,7 @@ public class MainActivity extends Activity {
         r.detect(fw);
         if (r.layout == 1) msg("Розкладка пам'яті: F4HWN, 1024 канали (застосунок працює з каналами 1…200, решту не чіпає)", false);
         js("rset1024(" + r.layout + ")");
+        if (op.startsWith("app")) { appOp(r, op, fw, json); return; }
         if (op.equals("cal") || op.equals("calrestore") || op.equals("check")) { calOp(r, op, fw, json); return; }
         if (unkWrite && op.equals("setwrite")) msg("Резервна копія: " + fullBackup(r), false);
         if (op.equals("restore")) {
@@ -898,6 +908,24 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void radioEdit(String json) { radio("edit", json, 0, false, 2); }
     @JavascriptInterface public void calRead() { radio("cal", null, 0, false, 2); }
     @JavascriptInterface public void calRestore(String name) { radio("calrestore", name, 0, false, 2); }
+    @JavascriptInterface public void appScan() { radio("applist", null, 0, false, 2); }
+    @JavascriptInterface public void appRemove(int slot, String name) { try { radio("appdel", new JSONObject().put("slot", slot).put("name", name).toString(), 0, false, 2); } catch (Exception e) { msg("Помилка: " + e.getMessage(), true); } }
+    /** Файл із каталогу (path + sha256) або свій (b64). */
+    @JavascriptInterface public void appInstall(String path, String sha, String b64) {
+      if (busy) { msg("Зачекайте: попередня операція ще триває", false); return; }
+      new Thread(() -> { try {
+        byte[] b;
+        if (b64 != null && !b64.isEmpty()) b = android.util.Base64.decode(b64, 0);
+        else {
+          if (!path.matches("apps/[A-Za-z0-9._ /()+-]+\\.app") || path.contains("..")) throw new Exception("Хибний шлях у каталозі");
+          msg("Завантажую застосунок…", false);
+          try { b = httpGet("https://raw.githubusercontent.com/armel/fusion-community/HEAD/" + path.replace(" ", "%20")); } catch (java.io.IOException e) { throw new Exception("Файл не завантажився. Перевірте інтернет."); }
+          if (!sha256(b).equalsIgnoreCase(sha)) throw new Exception("Файл не збігається з каталогом. Нічого не записано.");
+        }
+        String e = AppPool.bad(b); if (e != null) throw new Exception("Не можна записати: " + e);
+        appFile = b; runOnUiThread(() -> radio("appput", null, 0, false, 2));
+      } catch (Exception e) { msg("Помилка: " + e.getMessage(), true); } }).start();
+    }
     @JavascriptInterface public void radioCheck() { radio("check", null, 0, false, 2); }
     @JavascriptInterface public String calList() {
       JSONArray a = new JSONArray();
