@@ -121,6 +121,6 @@
   }
   const rm = X.renderMap; X.renderMap = m => { rm(m); layer = null; X.map.on('click', tap); $('#mcov').onclick = () => X.covOpen(); show(); };
   const rr = X.renderRng; X.renderRng = m => { rr(m); const g = document.getElementById('rgm'); if (g) { g.insertAdjacentHTML('afterend', '<div class="form"><button class="btn pri" id="rgz">📡 Зона покриття за цими вимірами</button></div>'); $('#rgz').onclick = () => { const k = $('#rgn').value; if (!nodes[k] || !nodes[k].lat) return alert('Цей вузол не передає свого місця, тому зону від нього не порахувати.'); X.go('map'); X.covOpen(k); }; } };
-  window.__cov = {ENV, PR, LIM, reg, sf, P0, blur, colM, word,field, fit, links, look, edge, calc, get Z() { return Z; }, get S() { return S; }, RAY, ST};
+  window.__cov = {terrain, paint, CL, ENV, PR, LIM, reg, sf, P0, blur, colM, word,field, fit, links, look, edge, calc, get Z() { return Z; }, get S() { return S; }, RAY, ST};
   if (typeof CHANGES === 'object') CHANGES['7.9'] = ['📡 Мештастік → Карта → «Зона покриття»: де вузол чути впевнено, добре й на межі. Враховано рельєф, антену, потужність і режим LoRa', 'Зона сама підлаштовується під виміряний сигнал: застосунок записує силу прямих пакетів, поки ви ходите чи їдете', 'Можна приміряти нове місце для вузла або побачити зону всієї мережі'];
 })();

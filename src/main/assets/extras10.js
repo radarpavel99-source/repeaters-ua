@@ -365,9 +365,9 @@ if (typeof CHANGES === 'object' && CHANGES['4.9']) CHANGES['4.9'].push('Спек
     const seen = {};
     fs.forEach(([s, f]) => {
       seen[s] = 1; const c = cur[s];
-      if (!c || Math.abs(c.f - f) > 1e-6) cur[s] = {f, t: now, done: false};
+      if (!c || Math.abs(c.f - f) > 1e-6) { if (window.airHop) airHop(s, c, f, now); cur[s] = {f, t: now, done: false}; }
       else if (!c.done && now - c.t > 2500) {   // частота тримається 2,5 с — сканування зупинилося на сигналі
-        c.done = true;
+        c.done = true; if (window.airHit) airHit(s, f, now);
         const last = found[0];
         if (!(last && Math.abs(last.f - f) < 1e-6 && now - last.t < 60000)) { found.unshift({f, t: now}); found = found.slice(0, 200); localStorage.scrFound = JSON.stringify(found); listF(); }
       }

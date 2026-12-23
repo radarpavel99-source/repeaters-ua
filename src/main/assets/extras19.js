@@ -137,7 +137,7 @@
     const fm = a >= 64e6;
     for (let f = a; f <= z && !stopQ && on; f += d) { tx('F' + Math.round(f) + '\n'); const t0 = Date.now(); if (!await until(s => Date.now() - t0 > 90 && Math.abs(s.f - f) < (fm ? 1e4 : 1e3), 2500)) { await fresh(); continue; } at(f, S.rssi, S.snr); }
   }
-  window.__ats = {tune, sweep, run, fkhz, bindT, sUnit, on: () => on, stopped: () => stopQ, S: () => S, mem: () => mem, sc: () => sc, busy: () => busy, note: t => { note = t; ui(); }, setBusy: t => { busy = t; ui(); }, reg: (k, n, page, bind, before) => { EXT[k] = {page, bind}; const i = T.findIndex(x => x[0] === before); T.splice(i < 0 ? T.length : i, 0, [k, n]); }, go: k => { sub = k; }, sub: () => sub};
+  window.__ats = {tune, sweep, run, fkhz, bindT, sUnit, on: () => on, stopped: () => stopQ, stop: () => { stopQ = true; }, S: () => S, mem: () => mem, sc: () => sc, busy: () => busy, note: t => { note = t; ui(); }, setBusy: t => { busy = t; ui(); }, reg: (k, n, page, bind, before) => { EXT[k] = {page, bind}; const i = T.findIndex(x => x[0] === before); T.splice(i < 0 ? T.length : i, 0, [k, n]); }, go: k => { sub = k; }, sub: () => sub};
   const g = MENU.find(x => x[0] === 'Ефір'); if (g) g[1].push(['ats', '📻', 'ATS Mini']); if (typeof DESC === 'object') DESC.ats = 'приймач SI4732: керування, пам\'ять, огляд';
   window.addEventListener('DOMContentLoaded', () => { const p = window.renderMore; window.renderMore = m => { if (msub === 'ats') { $('#title').textContent = 'ATS Mini'; renderAts(m); bindMoreTabs(m); } else p(m); }; });
   if (typeof CHANGES === 'object') CHANGES['7.0'] = ['Іконка застосунку: рація й mesh-мережа'];

@@ -515,6 +515,7 @@ window.addEventListener('DOMContentLoaded', () => {
     [0x26, 'Автоблокування клавіатури', L(ON)],
     [0x0F, 'Режим VFO дозволено', L(ON)]
   ];
+  window.__rsetF = F;
   window.radioSettings = function (b64) {
     const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
     window._rset = u; window._rset0 = u.slice(); render();

@@ -19,7 +19,7 @@
   }
   function parse(t) {
     const L = t.replace(/\r/g, '').split('\n'), out = []; if (!/^kHz/i.test(L[0] || '')) return null;
-    for (let i = 1; i < L.length; i++) { const p = L[i].split(';'), f = parseFloat(p[0]), q = (p[1] || '').match(/^(\d\d)(\d\d)-(\d\d)(\d\d)$/); if (!(f > 0) || !q || p.length < 8 || p[8] === '8') continue; out.push([f, q[1] * 60 + +q[2], q[3] * 60 + +q[4], days(p[2]), p[2], p[3], p[4], p[5], p[6], p[9] || '', p[10] || '']); }
+    for (let i = 1; i < L.length; i++) { const p = L[i].split(';'), f = parseFloat(p[0]), q = (p[1] || '').match(/^(\d\d)(\d\d)-(\d\d)(\d\d)$/); if (!(f > 0) || !q || p.length < 8 || p[8] === '8') continue; out.push([f, q[1] * 60 + +q[2], q[3] * 60 + +q[4], days(p[2]), p[2], p[3], p[4], p[5], p[6], p[9] || '', p[10] || '', (p[7] || '').trim(), p[8] || '']); }
     return out.length > 50 ? out : null;
   }
   /** Чи мовить станція о хвилині mi (UTC) у день dw (0 — понеділок). Передача через північ належить попередньому дню. */
@@ -64,6 +64,7 @@
   (m, re) => { ebLoad(); $$('swc').oninput = e => sw.c = e.target.value; $$('swn').oninput = e => sw.n = e.target.value; m.querySelectorAll('[data-ss]').forEach(s => s.onchange = () => sw.s[+s.dataset.ss] = +s.value); m.querySelectorAll('[data-sg]').forEach(b => b.onclick = () => { $$('swc').value = sw.c = b.dataset.sg; });
     $$('swo').onclick = () => openPg('log'); $$('swg').onclick = () => { const S = __ats.S(); if (!S || !__ats.on()) return alert('Приймач не підключено'); const c = sw.c.trim(); if (!c) return alert('Вкажіть станцію або позивний'); const n = new Date(), i = n.toISOString();
       logs.push({d: i.slice(0, 10), t: i.slice(11, 16), call: c.toUpperCase(), f: (S.f / 1e6).toFixed(S.mode === 'FM' ? 3 : 5), m: /SB/.test(S.mode) ? 'SSB' : S.mode, s: '', r: '', n: [`SINPO ${sw.s.join('')}`, `${S.rssi} дБмкВ`, sw.n.trim()].filter(Boolean).join(' · '), swl: 1}); saveLogs(); sw.c = sw.n = ''; re(); }; }, 'scan');
+  window.__ebCT = CT; window.__ebLG = LG;
   window.__eb = {parse, days, live, season, find, ebLoad, get: () => EB, set: r => { EB = r; }};
 
   // ---------- Пошук усюди ----------
