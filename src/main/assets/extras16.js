@@ -54,7 +54,7 @@
   const RX = /(-?\d{1,2}\.\d{3,})[,; ]+(-?\d{1,3}\.\d{3,})/;
   const sosText = () => { const c = typeof myCall === 'function' ? myCall() : ''; return `🆘 SOS ${c ? c + ' ' : ''}${me.lat.toFixed(5)}, ${me.lon.toFixed(5)}${me.approx ? ' (приблизно, без GPS)' : ''} ${new Date().toTimeString().slice(0, 5)}`; };
   function sosBtn() { const b = document.getElementById('msos'); if (b) b.textContent = sosT ? `⏹ Зупинити SOS (надіслано ${sosN})` : '🆘 SOS з координатами у закритий канал'; }
-  X.sosOff = () => { clearInterval(sosT); sosT = null; if (window.Android && Android.keepOn) Android.keepOn(false); sosBtn(); };
+  X.sosBtn = sosBtn; X.sosOff = () => { clearInterval(sosT); sosT = null; if (window.Android && Android.keepOn) Android.keepOn(false); sosBtn(); };
   X.sos = () => {
     if (sosT) { X.sosOff(); return; }
     if (!X.on()) return alert('Спершу підключіть вузол Meshtastic');

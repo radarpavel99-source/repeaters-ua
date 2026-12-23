@@ -32,7 +32,7 @@
   let on = false, buf = new Uint8Array(0), my = 0, fw = '', cfgId = 0, hb = null, logTxt = '';
   const nodes = JSON.parse(localStorage.meshNodes || '{}'), chans = {};
   let msgs = JSON.parse(localStorage.meshMsgs || '[]'), chSel = +(localStorage.meshCh || 0);
-  const save = () => { localStorage.meshNodes = JSON.stringify(nodes); localStorage.meshMsgs = JSON.stringify(msgs.slice(-300)); };
+  const save = () => { localStorage.meshNodes = JSON.stringify(nodes); localStorage.meshMsgs = JSON.stringify(msgs.slice(-1000)); };
   const hex = n => '!' + (n >>> 0).toString(16).padStart(8, '0');
   const nm = n => n === 0xffffffff ? 'усім' : (nodes[n] && (nodes[n].long || nodes[n].short)) || hex(n);
   const b64 = u => { let s = ''; for (const x of u) s += String.fromCharCode(x); return btoa(s); };
@@ -73,7 +73,7 @@
   };
   const live = new Set();
   const X = {mod: {}, cfg: {}, ch: {}, own: null, links: JSON.parse(localStorage.meshLinks || '{}'), ready: false};
-  function user(n, u) { const o = nodes[n] = nodes[n] || {}; o.id = str(g1(u, 1)); o.long = str(g1(u, 2)); o.short = str(g1(u, 3)); o.hw = g1(u, 5) || 0; }
+  function user(n, u) { const o = nodes[n] = nodes[n] || {}; o.id = str(g1(u, 1)); o.long = str(g1(u, 2)); o.short = str(g1(u, 3)); o.hw = g1(u, 5) || 0; o.pk = u[8] && g1(u, 8).length === 32 ? 1 : 0; }
   function pos(n, p) { const la = g1(p, 1), lo = g1(p, 2); if (la === undefined || lo === undefined || (!la && !lo)) return; const o = nodes[n] = nodes[n] || {}; o.lat = i32(la) / 1e7; o.lon = i32(lo) / 1e7; o.alt = i32(g1(p, 3) || 0); }
   function fromRadio(f) {
     if (f[3]) { live.clear(); X.ready = false; X.mod = {}; X.ch = {}; X.cfg = {}; my = g1(rd(g1(f, 3)), 1) >>> 0; }
@@ -100,75 +100,172 @@
   function packet(p) {
     const from = g1(p, 1) >>> 0, to = g1(p, 2) >>> 0, ch = g1(p, 3) || 0;
     if (!p[4]) return; const d = rd(g1(p, 4)), port = g1(d, 1) || 0, pl = g1(d, 2) || new Uint8Array(0);
-    const o = nodes[from] = nodes[from] || {}; o.heard = Date.now();
+    const o = nodes[from] = nodes[from] || {}; 
+    if (!g1(p, 14)) o.heard = Date.now();
     if (p[8]) o.snr = flt(g1(p, 8)); if (p[12]) o.rssi = i32(g1(p, 12));
     if (g1(p, 14)) return; // пройшло через MQTT — не приймаємо
     if (port === 1 && X.isClosed && !X.isClosed(ch) && !g1(p, 17)) return; // відкритий канал
-    if (port === 1) { if (X.onText) X.onText(from, str(pl), o); msgs.push({from, to, ch, t: Date.now(), txt: str(pl), snr: o.snr, rssi: o.rssi}); if (from !== my) { if (navigator.vibrate) navigator.vibrate(80); if (how === 'USB' && window.Android && Android.meshNote) Android.meshNote('🕸 ' + nm(from), str(pl)); } }
-    else if (port === 5) { const id = g1(d, 6), er = g1(rd(pl), 3) || 0, m = msgs.find(q => q.id === id); if (m) { if (er) m.st = 'e' + er; else if (m.st !== 'ok') m.st = from === my && m.to !== 0xffffffff ? 'rl' : 'ok'; } if (X.onAck) X.onAck(id, er, from, p); }
+    if (port === 1) {
+      const id = g1(p, 6), txt = str(pl), rt = (g1(p, 7) || 0) * 1000, rep = g1(d, 7), t = rt > 1.6e12 && rt < Date.now() + 6e4 ? rt : Date.now(); if (id && msgs.some(q => q.id === id && q.from === from)) return;
+      if (g1(d, 8) && rep) { const m = msgs.find(q => q.id === rep); if (m) { m.rx = m.rx || {}; m.rx[from] = txt; } return; }
+      if (X.onText) X.onText(from, txt, o);
+      const m = {from, to, ch, t, txt, id, snr: o.snr, rssi: o.rssi}; if (rep) m.re = rep; if (g1(p, 15)) m.hop = g1(p, 15) - (g1(p, 9) || 0); if (from !== my && !seen(keyOf(m))) m.u = 1; msgs.push(m);
+      if (from !== my) { if (navigator.vibrate) navigator.vibrate(80); if (how === 'USB' && window.Android && Android.meshNote) Android.meshNote('🕸 ' + nm(from), txt); }
+    }
+    else if (port === 5) { const id = g1(d, 6), er = g1(rd(pl), 3) || 0; if (ping && ping.id === id) pong(from === ping.n && !er ? 1 : er ? -1 : 0); const m = msgs.find(q => q.id === id); if (m) { if (er) m.st = 'e' + er; else if (m.st !== 'ok') m.st = from === my && m.to !== 0xffffffff ? 'rl' : 'ok'; } if (X.onAck) X.onAck(id, er, from, p); }
     else if (port === 71) { const q = rd(pl), a = g1(q, 1) || from; (q[4] || []).forEach(z => { const y = rd(z); if (y[1]) X.link(a, g1(y, 1), y[2] ? flt(g1(y, 2)) : null); }); }
     else if (port === 70 && d[6]) { const q = rd(pl), f32s = l => (l || []).flatMap(v => typeof v === 'number' ? [v] : Array.from({length: v.length >> 2}, (_, k) => (v[k * 4] | v[k * 4 + 1] << 8 | v[k * 4 + 2] << 16 | v[k * 4 + 3] << 24) >>> 0)); X.route = {t: Date.now(), to: from, path: [my, ...f32s(q[1]), from], back: f32s(q[3])}; if (X.onRoute) X.onRoute(); }
     else if (port === 3) pos(from, rd(pl));
     else if (port === 4) user(from, rd(pl));
     else if (port === 67) { const t = rd(pl); if (X.onTele) X.onTele(from, t); if (t[2]) { const dm = rd(g1(t, 2)); if (dm[1]) o.bat = g1(dm, 1); if (dm[2]) o.volt = flt(g1(dm, 2)); } }
   }
-  function sendText(txt, to, force) {
-    if (X.guard && !X.guard(force)) return false;
-    const data = W().v(1, 1).s(2, txt).out();
-    const id = (Math.random() * 0xffffffff) >>> 0;
-    const pk = W().f32(2, to >>> 0).v(3, chSel).b(4, data).f32(6, id).v(10, 1).out();
-    send(W().b(1, pk).out());
-    msgs.push({from: my, to, ch: chSel, t: Date.now(), txt, mine: 1, id}); save(); upd(); return true;
+  // Вузол приймає від телефона не більше одного тексту за 2 с, тому відправлення йде чергою
+  const bytes = t => new TextEncoder().encode(t).length, LIM = 200; let q = [], qT = null, last = 0;
+  function pump() {
+    clearTimeout(qT); qT = null; if (!q.length) return; const w = last + 2500 - Date.now(); if (w > 0) { qT = setTimeout(pump, w); return; }
+    const {m, react} = q.shift();
+    if (!on || X.isClosed && !X.isClosed(m.ch)) { if (m.id) m.st = on ? 'e6' : 'off'; }
+    else {
+      const d = W().v(1, 1).s(2, m.txt); if (m.re) d.f32(7, m.re); if (react) d.f32(8, 1);
+      send(W().b(1, W().f32(2, m.to >>> 0).v(3, m.ch).b(4, d.out()).f32(6, m.id).v(10, 1).out()).out()); last = Date.now(); m.at = last; delete m.st;
+    }
+    save(); upd(); if (q.length) pump();
   }
+  const newId = () => (Math.random() * 0xfffffffe >>> 0) + 1;
+  function sendText(txt, to, force, re) {
+    if (X.guard && !X.guard(force)) return false;
+    const m = {from: my, to, ch: chSel, t: Date.now(), txt, mine: 1, id: newId(), st: 'q'}; if (re) m.re = re;
+    msgs.push(m); force ? (q.unshift({m}), last = 0) : q.push({m}); pump(); save(); upd(); return true;
+  }
+  /** Ділить довгий текст на частини до 200 байтів, по словах і не розриваючи знаків. */
+  function split(t) {
+    if (bytes(t) <= LIM) return [t]; const o = []; let c = '';
+    for (const w of t.split(/(\s+)/)) { if (bytes(c + w) <= LIM - 8) { c += w; continue; } if (c.trim()) o.push(c.trim()); c = ''; for (const x of w) { if (bytes(c + x) > LIM - 8) { o.push(c); c = ''; } c += x; } } if (c.trim()) o.push(c.trim());
+    return o.map((x, i) => `${x} (${i + 1}/${o.length})`);
+  }
+  X.split = split;
 
   // ---------- сторінка ----------
-  let dmTo = 0xffffffff;
-  function upd() { if (tab === 'more' && msub === 'mesh') { if (X.tick) X.tick(sub); const st = document.getElementById('mst'); if (st) { fill(); } } }
+  const ALL = 0xffffffff, keyOf = m => m.to === ALL ? 'c' + m.ch : 'd' + (m.mine || m.from === my ? m.to : m.from), isMe = m => m.mine || m.from === my;
+  let sub = localStorage.meshSub || 'chat', conv = '', re = null, plus = false, find = '', shown = '', seenHtml = ''; const draft = {};
+  const page = () => tab === 'more' && msub === 'mesh', seen = k => page() && sub === 'chat' && conv === k && !document.hidden, dmN = k => k[0] === 'd' ? +k.slice(1) : 0;
+  const title = k => k[0] === 'c' ? chans[k.slice(1)] || 'Канал ' + k.slice(1) : nm(dmN(k)), unread = k => msgs.reduce((n, m) => n + (m.u && (!k || keyOf(m) === k) ? 1 : 0), 0);
+  const ERR = {e1: 'немає маршруту', e2: 'відхилено', e3: 'час вийшов', e4: 'радіо вузла вимкнено', e5: 'ніхто не підтвердив', e6: 'немає такого каналу', e7: 'задовге', e8: 'немає відповіді', e9: 'ліміт часу передачі', e34: 'помилка шифрування', e35: 'немає ключа отримувача', e38: 'зачасто', off: 'вузол відключено'};
+  const bad = m => m.mine && (/^(e|off)/.test(m.st || '') || !m.st && Date.now() - (m.at || m.t) > 12e4 || m.st === 'q' && !q.some(x => x.m === m));
+  const stTxt = m => !m.mine ? '' : m.st === 'ok' ? m.to === ALL ? '✓ передано в мережу' : '<b style="color:#5FD3B4">✓✓ доставлено</b>' : m.st === 'rl' ? '✓ передано, чекаю отримувача' : m.st === 'q' && !bad(m) ? '🕓 у черзі' : bad(m) ? '⚠ ' + (ERR[m.st] || (m.st && m.st !== 'q' ? 'помилка ' + m.st.slice(1) : 'не підтверджено')) : '🕓 надсилаю';
+  // Meshtastic не має статусу «онлайн»: судимо з того, коли вузол востаннє було чути
+  const pres = n => { const t = (nodes[n] || {}).heard || 0, a = Date.now() - t; return a < 9e5 ? 2 : a < 72e5 ? 1 : 0; }, PC = ['#6b7a80', '#F2C15A', '#3ddc84'], dot = n => `<i class="mpr" style="background:${PC[pres(n)]}"></i>`, presTxt = n => { const p = pres(n), t = (nodes[n] || {}).heard; return p === 2 ? '<b style="color:#3ddc84">в мережі</b>' : t ? 'чули ' + ago(t) : 'ще не чути'; };
+  const active = () => Object.keys(nodes).filter(n => +n !== my && pres(n) === 2).length;
+  let ping = null; const pong = r => { if (r === 0) return; clearTimeout(ping.t); ping = {n: ping.n, r, at: Date.now()}; upd(); };
+  const doPing = n => { if (!on) return alert('Спершу підключіть вузол'); if (ping && ping.id) return; if (X.guard && !X.guard()) return; const id = newId(); ping = {id, n, t: setTimeout(() => pong(-1), 60000)}; send(W().b(1, W().f32(2, n).v(3, chSel).b(4, W().v(1, 256).s(2, 'ping').out()).f32(6, id).v(10, 1).out()).out()); upd(); };
+  const hm = t => new Date(t).toLocaleTimeString('uk-UA', {hour: '2-digit', minute: '2-digit'}), day = t => { const d = new Date(t), n = new Date(), y = new Date(Date.now() - 864e5); return d.toDateString() === n.toDateString() ? 'Сьогодні' : d.toDateString() === y.toDateString() ? 'Учора' : d.toLocaleDateString('uk-UA', {day: 'numeric', month: 'long'}); };
+  const hue = n => `hsl(${(n >>> 0) * 47 % 360} 55% 62%)`, ava = k => { const n = dmN(k), o = nodes[n] || {}, t = k[0] === 'c' ? '👥' : esc((o.short || hex(n).slice(-4)).slice(0, 4)); return `<span class="mav" style="background:${k[0] === 'c' ? '#22313A' : hue(n)}">${t}${n ? dot(n) : ''}</span>`; };
+  const ago = t => { if (!t) return ''; const a = Math.round((Date.now() - t) / 60000); return a < 1 ? 'щойно' : a < 60 ? a + ' хв тому' : a < 1440 ? Math.round(a / 60) + ' год тому' : Math.round(a / 1440) + ' дн. тому'; };
+  document.head.insertAdjacentHTML('beforeend', `<style>
+.mpr{position:absolute;right:-1px;bottom:-1px;width:13px;height:13px;border-radius:8px;border:2px solid #0E1417}.mav{position:relative;flex:0 0 44px;width:44px;height:44px;border-radius:22px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;color:#0E1417}
+.mbd{background:#5FD3B4;color:#0E1417;border-radius:10px;padding:1px 7px;font-size:12px;font-weight:700;margin-left:5px}
+.mcv{position:absolute;inset:0;display:flex;flex-direction:column;background:#0E1417}
+.mhd{display:flex;gap:10px;align-items:center;padding:6px 10px;border-bottom:1px solid #22313A;flex:none}.mhd button{background:none;border:0;color:#E6EEF0;font-size:24px;min-width:40px;height:44px}
+.mls{flex:1;overflow-y:auto;padding:8px 12px;display:flex;flex-direction:column}
+.mdy{align-self:center;background:#162026;color:#8FA3A9;border-radius:10px;padding:3px 10px;font-size:12px;margin:10px 0 4px}
+.mbb{max-width:84%;padding:7px 11px 5px;border-radius:16px;margin-top:6px;background:#222a35;align-self:flex-start;border-bottom-left-radius:5px;overflow-wrap:anywhere;white-space:pre-wrap;font-size:16px;line-height:1.35;-webkit-user-select:none;user-select:none}
+.mbb.i{background:#1f4d40;align-self:flex-end;border-radius:16px;border-bottom-right-radius:5px}.mbb.s{margin-top:2px}.mbb.sos{background:#5a1f22}
+.mbb .m{display:block;text-align:right;font-size:11px;color:#9fb4b9;margin-top:2px;white-space:normal}.mbb .q{border-left:3px solid #5FD3B4;padding:2px 8px;margin-bottom:4px;font-size:13px;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mrx{display:inline-block;background:#0E1417;border-radius:10px;padding:1px 7px;margin:4px 4px 0 0;font-size:13px}
+.min{display:flex;gap:6px;align-items:flex-end;padding:8px;border-top:1px solid #22313A;flex:none}.min textarea{flex:1;min-width:0;resize:none;max-height:120px;border-radius:20px;border:1px solid #2A3A40;background:#162026;color:#E6EEF0;font:inherit;font-size:16px;padding:10px 14px;line-height:1.3}.min button{flex:0 0 46px;height:46px;border-radius:23px;border:0;font-size:20px;background:#22313A;color:#E6EEF0}.min button.pri{background:#5FD3B4;color:#0E1417}
+.msh{position:fixed;inset:0;background:#000a;z-index:60;display:flex;align-items:flex-end}.msh>div{background:#162026;width:100%;border-radius:18px 18px 0 0;padding:14px 16px 20px}
+</style>`);
+  function upd() { badge(); if (page()) { if (X.tick) X.tick(sub); fill(); } }
+  function badge() { const b = document.querySelector('nav [data-t="more:mesh"]'), n = unread(); if (!b) return; let e = b.querySelector('.mbd'); if (!n) { if (e) e.remove(); return; } if (!e) { e = document.createElement('span'); e.className = 'mbd'; b.appendChild(e); } if (e.textContent !== String(n)) e.textContent = n; }
+  const closedCh = () => Object.keys(chans).filter(k => !X.isClosed || X.isClosed(+k));
+  const linkify = t => esc(t).replace(/https?:\/\/[^\s<]+/g, u => `<a href="#" data-mlk="${u}" style="color:#7fd8ff">${u}</a>`).replace(/(-?\d{1,2}\.\d{4,})([,; ]+)(-?\d{1,3}\.\d{4,})/, (z, a, s, b) => `<a href="#" data-mgeo="${a},${b}" style="color:#7fd8ff">📍 ${a}, ${b}</a>`);
+  const act = () => document.querySelectorAll('[data-mbl]').forEach(b => b.onclick = () => { rlog = []; Android.meshBle(b.dataset.mbl); });
   function fill() {
-    const st = document.getElementById('mst'); if (!st) return;
+    if (sub === 'chat') return conv ? fillConv() : fillList(); if (sub !== 'con') return; const st = document.getElementById('mst'); if (!st) return;
     st.innerHTML = on ? `🟢 Підключено (${esc(how)})${my ? ' · мій вузол <b>' + esc(nm(my)) + '</b> ' + hex(my) : ' · отримую налаштування…'}${fw ? ' · прошивка ' + esc(fw) : ''}` : '⚪ Не підключено';
     $('#mgo').textContent = on ? '⏹ Відключити' : '🔌 USB';
     const fl = Object.entries(found).sort((a, b) => b[1].r - a[1].r);
-    $('#mfound').innerHTML = on ? '' : fl.map(([a, o]) => `<div class="freq"><div><b>${esc(o.n || 'Meshtastic')}</b><div class="muted" style="font-size:12px">${a} · ${o.r} дБм</div></div><button class="chip" data-mbl="${a}">Підключити</button></div>`).join('');
-    document.querySelectorAll('[data-mbl]').forEach(b => b.onclick = () => { rlog = []; Android.meshBle(b.dataset.mbl); });
-    const cs = $('#mch'); const keys = Object.keys(chans).filter(k => !X.isClosed || X.isClosed(+k)); if (keys.length && !keys.includes(String(chSel))) chSel = +keys[0];
+    $('#mfound').innerHTML = on ? '' : fl.map(([a, o]) => `<div class="freq"><div><b>${esc(o.n || 'Meshtastic')}</b><div class="muted" style="font-size:12px">${a} · ${o.r} дБм</div></div><button class="chip" data-mbl="${a}">Підключити</button></div>`).join(''); act();
     if (X.banner) $('#mpv').innerHTML = X.banner(); document.querySelectorAll('[data-pvf]').forEach(b => b.onclick = () => X.fixPriv());
-    cs.innerHTML = !keys.length ? '<option value="0">немає закритих каналів</option>' : keys.map(k => `<option value="${k}" ${+k === chSel ? 'selected' : ''}>${esc(chans[k] || 'Канал ' + k)}</option>`).join('');
-    $('#mto').textContent = dmTo === 0xffffffff ? 'Кому: усім у каналі' : 'Кому: ' + nm(dmTo) + ' (особисто) ✕';
-    const ml = $('#mmsg');
-    const vis = msgs.filter(m => dmTo === 0xffffffff ? (m.to === 0xffffffff && m.ch === chSel) : ((m.from === dmTo && m.to === my) || (m.to === dmTo && m.from === my)));
-    ml.innerHTML = vis.slice(-80).map(m => `<div style="margin:4px 0;${m.mine || m.from === my ? 'text-align:right' : ''}"><div style="display:inline-block;max-width:85%;padding:6px 10px;border-radius:12px;background:${m.mine || m.from === my ? '#1f4d40' : '#222a35'}"><div class="muted" style="font-size:11px">${esc(m.mine || m.from === my ? 'Я' : nm(m.from))} · ${new Date(m.t).toLocaleTimeString('uk-UA', {hour: '2-digit', minute: '2-digit'})}${m.mine && m.id ? (m.st === 'ok' ? ' ✓' : m.st === 'rl' ? ' · у мережі, без підтвердження' : m.st ? ' ✗ ' + ({e1: 'немає маршруту', e3: 'час вийшов', e5: 'не доставлено', e6: 'немає каналу', e9: 'ліміт часу передачі'}[m.st] || 'помилка ' + m.st.slice(1)) : ' …') : ''}${m.snr !== undefined && !m.mine ? ' · SNR ' + (+m.snr).toFixed(1) : ''}</div>${esc(m.txt)}</div></div>`).join('') || '<div class="muted">Повідомлень ще немає</div>';
-    ml.scrollTop = ml.scrollHeight;
     const nl = Object.entries(nodes).filter(([n]) => +n !== my).sort((a, b) => (b[1].heard || 0) - (a[1].heard || 0));
     $('#mnodes').innerHTML = nl.length ? nl.map(([n, o]) => {
       const d = o.lat ? dist(me, {lat: o.lat, lon: o.lon}) : null;
-      const ago = o.heard ? Math.round((Date.now() - o.heard) / 60000) : null;
-      return `<div class="freq"><div><b>${esc(o.long || hex(+n))}</b> <span class="muted">${esc(o.short || '')}</span><div class="muted" style="font-size:12px">${ago !== null ? (ago < 1 ? 'щойно' : ago < 60 ? ago + ' хв тому' : Math.round(ago / 60) + ' год тому') : ''}${o.snr !== undefined ? ' · SNR ' + (+o.snr).toFixed(1) : ''}${o.hops !== undefined ? ' · стрибків ' + o.hops : ''}${o.bat ? ' · 🔋' + (o.bat > 100 ? 'живлення' : o.bat + '%') : ''}${d !== null ? ' · ' + (d < 10 ? d.toFixed(1) : Math.round(d)) + ' км ' + dirName(az(me, {lat: o.lat, lon: o.lon})) : ''}</div></div><div style="display:flex;gap:6px"><button class="chip" data-mtr="${n}" title="Маршрут">🧭</button><button class="chip" data-mdm="${n}">✉</button></div></div>`;
+      return `<div class="freq"><div><span style="color:${PC[pres(n)]}">●</span> <b>${esc(o.long || hex(+n))}</b> <span class="muted">${esc(o.short || '')}</span><div class="muted" style="font-size:12px">${ago(o.heard)}${o.snr !== undefined ? ' · SNR ' + (+o.snr).toFixed(1) : ''}${o.hops !== undefined ? ' · стрибків ' + o.hops : ''}${o.bat ? ' · 🔋' + (o.bat > 100 ? 'живлення' : o.bat + '%') : ''}${d !== null ? ' · ' + (d < 10 ? d.toFixed(1) : Math.round(d)) + ' км ' + dirName(az(me, {lat: o.lat, lon: o.lon})) : ''}</div></div><div style="display:flex;gap:6px"><button class="chip" data-mtr="${n}" title="Маршрут">🧭</button><button class="chip" data-mdm="${n}">✉</button></div></div>`;
     }).join('') : '<div class="muted">Вузлів ще немає</div>';
-    document.querySelectorAll('[data-mdm]').forEach(b => b.onclick = () => { dmTo = +b.dataset.mdm; fill(); $('#mtx').focus(); });
-    document.querySelectorAll('[data-mtr]').forEach(b => b.onclick = () => X.trace && X.trace(+b.dataset.mtr));
+    document.querySelectorAll('[data-mdm]').forEach(b => b.onclick = () => openConv('d' + b.dataset.mdm)); document.querySelectorAll('[data-mtr]').forEach(b => b.onclick = () => X.trace && X.trace(+b.dataset.mtr));
     $('#mlog').textContent = logTxt.slice(-1500);
   }
-  let sub = localStorage.meshSub || 'chat';
-  const subs = () => `<div class="chips">${[['chat', '💬 Чат і вузли'], ['map', '🗺 Карта'], ['rng', '📶 Дальність'], ['gr', '📈 Графіки'], ['set', '⚙️ Вузол']].map(([k, n]) => `<button class="chip ${k === sub ? 'on' : ''}" data-msb="${k}">${n}</button>`).join('')}</div>`;
+  // ---------- список чатів ----------
+  function fillList() {
+    const e = document.getElementById('mcl'); if (!e) return; const keys = closedCh(); if (keys.length && !keys.includes(String(chSel))) chSel = +keys[0];
+    const L = new Map(keys.map(k => ['c' + k, null])); for (const m of msgs) { const k = keyOf(m); if (k[0] === 'c' && on && X.ready && !keys.includes(k.slice(1))) continue; L.set(k, m); }
+    const f = find.toLowerCase(), hits = f ? msgs.filter(m => m.txt.toLowerCase().includes(f)).slice(-40).reverse() : null;
+    const row = (k, m, t) => `<button class="card" data-mk="${k}"${t ? ` data-mj="${t}"` : ''} style="padding:10px 12px">${ava(k)}<span style="flex:1;min-width:0"><span style="display:flex;justify-content:space-between;gap:8px"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(title(k))}</b><span class="muted" style="flex:none">${m ? (day(m.t) === 'Сьогодні' ? hm(m.t) : day(m.t)) : ''}</span></span><span style="display:flex;justify-content:space-between;gap:8px"><span class="muted" style="font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${draft[k] && !t ? '<span style="color:#F2A65A">Чернетка:</span> ' + esc(draft[k]) : m ? (isMe(m) ? (bad(m) ? '⚠ ' : m.st === 'ok' ? m.to === ALL ? '✓ ' : '<span style="color:#5FD3B4">✓✓</span> ' : m.st === 'rl' ? '✓ ' : m.mine ? '🕓 ' : '') + 'Я: ' : k[0] === 'c' ? esc(nm(m.from)) + ': ' : '') + esc(m.txt) : 'Повідомлень ще немає'}</span>${!t && unread(k) ? `<span class="mbd">${unread(k)}</span>` : ''}</span></span></button>`;
+    const h = (on ? X.banner ? X.banner() : '' : `<div class="box" style="margin:0 0 4px"><b>⚪ Вузол не підключено</b><div class="muted" style="margin:4px 0 8px">Старі повідомлення можна читати, нові — після підключення.</div><button class="btn pri" id="mcn">Підключити</button></div>`) + (hits ? hits.map(m => row(keyOf(m), m, m.t)).join('') || '<div class="muted">Нічого не знайдено</div>' : [...L].sort((a, b) => (b[1] ? b[1].t : 0) - (a[1] ? a[1].t : 0)).map(([k, m]) => row(k, m)).join('') || (on ? '<div class="muted">Закритих каналів ще немає.</div>' : ''));
+    if (h === seenHtml && e.innerHTML) return; seenHtml = h; e.innerHTML = h; e.querySelectorAll('[data-mk]').forEach(b => b.onclick = () => openConv(b.dataset.mk, +b.dataset.mj)); e.querySelectorAll('[data-pvf]').forEach(b => b.onclick = () => X.fixPriv()); const c = $('#mcn'); if (c) c.onclick = () => X.go('con');
+  }
+  let jump = 0; function openConv(k, t) { conv = k; re = null; plus = false; jump = t || 0; if (k[0] === 'c') { chSel = +k.slice(1); localStorage.meshCh = chSel; } sub = localStorage.meshSub = 'chat'; tab = 'more'; msub = 'mesh'; render(); }
+  X.openChat = openConv;
+  // ---------- розмова ----------
+  function fillConv() {
+    const e = document.getElementById('mls'); if (!e) return; const n = dmN(conv), o = nodes[n] || {}; let ch = false; if (!document.hidden) for (const m of msgs) if (m.u && keyOf(m) === conv) { delete m.u; ch = true; } if (ch) { save(); badge(); }
+    const pg = ping && ping.n === n ? ping.id ? ' · перевіряю…' : Date.now() - ping.at < 6e4 ? ping.r === 1 ? ' · ✓ відповів' : ' · ✗ не відповів' : '' : '';
+    $('#mhs').innerHTML = (on ? '' : '⚪ мій вузол не підключено · ') + (n ? `${presTxt(n)}${pg} · ${o.pk ? '🔐 особисте' : '⚠ без особистого ключа: прочитає й група'}` : `🔒 закритий · у мережі ${active()}`);
+    const L = msgs.filter(m => keyOf(m) === conv), cut = Math.max(0, L.length - 300); let pd = '', pf = null, pt = 0;
+    const h = L.slice(jump ? 0 : cut).map(m => {
+      const i = isMe(m), d = day(m.t), nd = d !== pd, same = !nd && pf === (i ? 0 : m.from) && m.t - pt < 3e5; pd = d; pf = i ? 0 : m.from; pt = m.t; const r = m.re && msgs.find(x => x.id === m.re), rx = Object.entries(m.rx || {}).filter(x => x[1]);
+      return (nd ? `<div class="mdy">${d}</div>` : '') + `<div class="mbb${i ? ' i' : ''}${same ? ' s' : ''}${/🆘|\bSOS\b/.test(m.txt) ? ' sos' : ''}" data-mi="${msgs.indexOf(m)}" data-mt="${m.t}">${!i && !same && !n ? `<b style="display:block;font-size:13px;color:${hue(m.from)}">${esc(nm(m.from))}</b>` : ''}${m.re ? `<div class="q">${r ? esc((isMe(r) ? 'Я' : nm(r.from)) + ': ' + r.txt) : 'повідомлення не збереглося'}</div>` : ''}${linkify(m.txt)}<span class="m"${bad(m) ? ' style="color:#F2A65A"' : ''}>${hm(m.t)} ${stTxt(m)}</span>${rx.length ? `<div>${rx.map(([w, x]) => `<span class="mrx">${esc(x)}${n ? '' : ' ' + esc((+w === my ? 'я' : (nodes[w] || {}).short || hex(+w).slice(-4)))}</span>`).join('')}</div>` : ''}</div>`;
+    }).join('') || `<div class="muted" style="margin:auto;text-align:center">${n ? 'Напишіть першими' : 'Тут пишуть усі, хто має ключ цього каналу'}</div>`;
+    if (h === seenHtml && shown === conv) return; const fresh = shown !== conv, end = fresh || e.scrollHeight - e.scrollTop - e.clientHeight < 80; seenHtml = h; shown = conv; e.innerHTML = h;
+    e.querySelectorAll('[data-mlk]').forEach(a => a.onclick = v => { v.preventDefault(); v.stopPropagation(); if (window.Android && Android.openUrl && a.dataset.mlk.startsWith('https://')) Android.openUrl(a.dataset.mlk); }); e.querySelectorAll('[data-mgeo]').forEach(a => a.onclick = v => { v.preventDefault(); v.stopPropagation(); const c = a.dataset.mgeo.split(',').map(Number); if (Math.abs(c[0]) > 90 || Math.abs(c[1]) > 180) return; X.go('map'); if (X.map) { X.map.setView(c, 14); L_pin(c); } });
+    e.querySelectorAll('[data-mi]').forEach(b => b.onclick = () => sheet(msgs[+b.dataset.mi])); const nb = $('#mnw');
+    if (jump) { const x = e.querySelector(`[data-mt="${jump}"]`); if (x) { x.scrollIntoView({block: 'center'}); x.style.outline = '2px solid #5FD3B4'; } if (!fresh) jump = 0; } else if (end) { e.scrollTop = e.scrollHeight; nb.style.display = 'none'; } else if (ch) nb.style.display = '';
+  }
+  const L_pin = c => window.L.marker(c).addTo(X.map).bindPopup('Місце з повідомлення').openPopup();
+  function sheet(m) {
+    if (!m) return; const s = document.createElement('div'); s.className = 'msh'; const mine = isMe(m), can = on && m.id && X.isClosed;
+    s.innerHTML = `<div>${can ? `<div style="display:flex;justify-content:space-between;margin-bottom:10px">${['👍', '❤️', '😂', '👌', '❓', '🙏'].map(x => `<button class="chip" style="font-size:22px;height:46px;padding:0 11px" data-e="${x}">${x}</button>`).join('')}</div>` : ''}${m.id ? '<button class="btn" data-a="re" style="margin-bottom:8px">↩ Відповісти</button>' : ''}<button class="btn" data-a="cp" style="margin-bottom:8px">📋 Копіювати</button>${bad(m) ? '<button class="btn pri" data-a="rs" style="margin-bottom:8px">↻ Надіслати ще раз</button>' : ''}${!mine && keyOf(m)[0] === 'c' ? '<button class="btn" data-a="dm" style="margin-bottom:8px">✉ Написати особисто</button>' : ''}<button class="btn" data-a="rm">🗑 Видалити в себе</button><p class="muted" style="margin:10px 0 0">${new Date(m.t).toLocaleString('uk')}${mine ? ' · ' + stTxt(m) : (m.snr !== undefined ? ' · SNR ' + (+m.snr).toFixed(1) + ' дБ' : '') + (m.rssi ? ' · ' + m.rssi + ' дБм' : '') + (m.hop !== undefined ? m.hop ? ' · стрибків: ' + m.hop : ' · напряму' : '')}</p></div>`;
+    s.onclick = v => { const b = v.target.closest('button'); if (!b && v.target !== s) return; s.remove(); if (!b) return; const a = b.dataset.a;
+      if (b.dataset.e) { if (X.guard && !X.guard()) return; const x = b.dataset.e; m.rx = {...m.rx, [my]: x}; q.push({m: {to: conv[0] === 'c' ? ALL : dmN(conv), ch: chSel, txt: x, re: m.id, id: newId()}, react: 1}); save(); pump(); upd(); }
+      else if (a === 're') { re = m.id; reBar(); $('#mtx').focus(); } else if (a === 'cp') { if (window.Android && Android.copy) Android.copy(m.txt); else { const t = document.createElement('textarea'); t.value = m.txt; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); } }
+      else if (a === 'rs') { if (!on) return alert('Спершу підключіть вузол'); if (sendText(m.txt, m.to, false, m.re)) { msgs.splice(msgs.indexOf(m), 1); save(); upd(); } } else if (a === 'dm') openConv('d' + m.from); else if (a === 'rm') { msgs.splice(msgs.indexOf(m), 1); save(); upd(); } };
+    document.body.appendChild(s);
+  }
+  X.closeSheet = () => { const s = document.querySelector('.msh'); if (s) s.remove(); return !!s; };
+  function reBar() { const b = $('#mrb'), m = re && msgs.find(x => x.id === re); if (!b) return; b.innerHTML = m ? `<div style="display:flex;align-items:center;gap:8px;padding:6px 12px;border-top:1px solid #22313A"><span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" class="muted">↩ ${esc((isMe(m) ? 'Я' : nm(m.from)) + ': ' + m.txt)}</span><button class="chip" id="mrc">✕</button></div>` : ''; if (m) $('#mrc').onclick = () => { re = null; reBar(); }; }
+  const QUICK = ['Прийняв', 'Так', 'Ні', 'Як чути?', 'Чую добре', 'Уже їду', 'На місці', 'Зв\'яжусь пізніше'];
+  function renderConv(m) {
+    const n = dmN(conv); shown = ''; m.innerHTML = `<div class="mcv"><div class="mhd"><button id="mbk" aria-label="Назад">‹</button>${ava(conv)}<div style="flex:1;min-width:0"><b style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(title(conv))}</b><div class="muted" id="mhs"></div></div>${n ? '<button id="mpi" aria-label="Перевірити зв\'язок" style="font-size:18px">📶</button>' : ''}<button id="mcx" aria-label="Очистити" style="font-size:18px">🗑</button></div><div class="mls" id="mls"></div><button class="chip on" id="mnw" style="display:none;align-self:center;flex:none;margin:4px">↓ Нові повідомлення</button><div id="mrb"></div>
+      <div id="mpl" style="display:${plus ? 'block' : 'none'};border-top:1px solid #22313A;padding-top:6px"><div class="chips">${QUICK.map(x => `<button class="chip" data-mq="${esc(x)}">${esc(x)}</button>`).join('')}<button class="chip" id="mlo">📍 Моє місце</button></div>${n ? '' : '<div style="padding:0 16px 8px"><button class="btn red" id="msos">🆘 SOS з координатами у закритий канал</button></div>'}</div>
+      <div class="muted" id="mcnt" style="padding:0 16px;text-align:right"></div><div class="min"><button id="mpb" aria-label="Швидкі відповіді">＋</button><textarea id="mtx" rows="1" placeholder="Повідомлення"></textarea><button class="pri" id="msend" aria-label="Надіслати">➤</button></div></div>`;
+    const t = $('#mtx'); t.value = draft[conv] || ''; const size = () => { t.style.height = 'auto'; t.style.height = Math.min(120, t.scrollHeight + 2) + 'px'; const p = split(t.value.trim()), b = bytes(t.value.trim()); $('#mcnt').textContent = p.length > 1 ? `буде ${p.length} повідомлення поспіль` : b > 140 ? `ще ${LIM - b} байт (літера українською — 2)` : ''; };
+    t.oninput = () => { draft[conv] = t.value; size(); }; size();
+    const go = (x, r) => { if (!on) { alert('Спершу підключіть вузол. Текст збережено.'); return false; } const p = split(x); if (p.length > 5) { alert('Задовге: скоротіть текст.'); return false; } for (let i = 0; i < p.length; i++) if (!sendText(p[i], n || ALL, false, i ? 0 : r)) return false; $('#mls').scrollTop = 1e7; return true; };
+    $('#msend').onclick = () => { const x = t.value.trim(); if (x && go(x, re)) { t.value = ''; delete draft[conv]; re = null; reBar(); size(); } };
+    $('#mbk').onclick = () => { conv = ''; render(); }; $('#mpb').onclick = () => { plus = !plus; $('#mpl').style.display = plus ? 'block' : 'none'; }; m.querySelectorAll('[data-mq]').forEach(b => b.onclick = () => go(b.dataset.mq));
+    $('#mlo').onclick = () => { if (confirm(`Надіслати своє місце ${n ? 'вузлу «' + nm(n) + '»' + ((nodes[n] || {}).pk ? '' : ' (прочитає й група)') : 'всім у каналі «' + title(conv) + '»'}?\n${me.lat.toFixed(5)}, ${me.lon.toFixed(5)}${me.approx ? '\n\n⚠ Це приблизне місце, GPS вимкнено.' : ''}`)) go(`📍 ${me.lat.toFixed(5)}, ${me.lon.toFixed(5)}${me.approx ? ' (приблизно)' : ''}`); };
+    if ($('#msos')) { $('#msos').onclick = () => X.sos && X.sos(); if (X.sosBtn) X.sosBtn(); } $('#mnw').onclick = () => { $('#mls').scrollTop = 1e7; $('#mnw').style.display = 'none'; }; $('#mls').onscroll = () => { const l = $('#mls'); if (l.scrollHeight - l.scrollTop - l.clientHeight < 40) $('#mnw').style.display = 'none'; };
+    if ($('#mpi')) $('#mpi').onclick = () => doPing(n); $('#mcx').onclick = () => { if (confirm(`Видалити листування «${title(conv)}» у цьому телефоні?`)) { msgs = msgs.filter(x => keyOf(x) !== conv); save(); upd(); } }; reBar(); fill();
+  }
+  const subs = () => `<div class="chips">${[['chat', '💬 Чати'], ['con', '🔌 Зв\'язок і вузли'], ['map', '🗺 Карта'], ['rng', '📶 Дальність'], ['gr', '📈 Графіки'], ['set', '⚙️ Вузол']].map(([k, n]) => `<button class="chip ${k === sub ? 'on' : ''}" data-msb="${k}">${n}</button>`).join('')}</div>`;
   const bindSubs = m => m.querySelectorAll('[data-msb]').forEach(b => b.onclick = () => { sub = b.dataset.msb; localStorage.meshSub = sub; render(); });
   function renderMesh(m) {
+    seenHtml = '';
     if (sub === 'map' && X.renderMap) { m.innerHTML = moreTabs() + subs(); bindSubs(m); X.renderMap(m); return; }
     for (const [k, f] of [['rng', X.renderRng], ['gr', X.renderGr]]) if (sub === k && f) { m.innerHTML = moreTabs() + subs(); bindSubs(m); f(m); return; }
     if (sub === 'set' && X.renderSet) { m.innerHTML = moreTabs() + subs(); bindSubs(m); X.renderSet(m); return; }
+    if (sub !== 'con') {
+      sub = 'chat'; if (conv) return renderConv(m); m.innerHTML = moreTabs() + subs() + `<div class="form" style="padding-top:0;padding-bottom:8px"><input id="mfd" placeholder="🔍 Пошук у повідомленнях" value="${esc(find)}"></div><div class="list" id="mcl"></div>${Object.keys(nodes).length > 1 ? '<div class="form"><button class="btn" id="mnd">✉ Написати вузлу особисто</button></div>' : ''}`;
+      bindSubs(m); $('#mfd').oninput = e => { find = e.target.value.trim(); fillList(); }; if ($('#mnd')) $('#mnd').onclick = () => { X.go('con'); const e = $('#mnodes'); if (e) e.scrollIntoView(); }; return fill();
+    }
     m.innerHTML = moreTabs() + subs() + `<div class="form">
-      <div class="muted">Підключіть пристрій Meshtastic (Heltec, T-Beam, RAK, T-Echo тощо) одним із трьох способів: 🔌 USB-кабелем через OTG, 📶 Bluetooth (PIN показує екран пристрою, типово 123456) або 🌐 Wi-Fi — якщо вузол підключений до тієї ж мережі (увімкніть у ньому Network → WiFi, IP видно на його екрані). Можна листуватися в каналах і особисто, бачити вузли мережі, їхній заряд і відстань до них.</div>
       <div class="box" id="mst" style="margin:10px 0"></div>
       <div class="row" style="padding-left:0;padding-right:0"><button class="btn pri" id="mgo"></button><button class="btn" id="mbt">📶 Bluetooth</button></div>
       <div class="row" style="padding-left:0;padding-right:0"><input id="mip" placeholder="IP вузла для Wi-Fi, напр. 192.168.1.50" value="${esc(localStorage.meshIp || '')}" style="flex:1;min-width:0;width:auto"><button class="btn" id="mwf" style="flex:0 0 auto;width:auto;padding:0 18px">🌐 Wi-Fi</button></div>
       <div id="mfound"></div><div id="mpv"></div>
-      <div class="row" style="padding-left:0;padding-right:0;margin-top:8px"><select id="mch"></select><button class="chip" id="mto"></button></div>
-      <div id="mmsg" class="box" style="margin:10px 0;max-height:340px;overflow:auto"></div>
-      <div class="row" style="padding-left:0;padding-right:0"><input id="mtx" placeholder="Повідомлення…" maxlength="200" style="flex:1;min-width:0;width:auto"><button class="btn pri" id="msend" style="flex:0 0 auto;width:auto;padding:0 18px">➤</button></div>
-      <button class="btn red" id="msos" style="margin-top:10px">🆘 SOS з координатами у закритий канал</button>
+      <div class="muted">🔌 USB-кабель через OTG. 📶 Bluetooth: PIN показує екран пристрою, типово 123456. 🌐 Wi-Fi: вузол у тій самій мережі (Network → WiFi), IP видно на його екрані.</div>
       <label style="display:flex;gap:10px;align-items:center;margin:10px 0"><input type="checkbox" style="width:22px;height:22px;flex:0 0 auto" id="mbg" ${!window.Android || !Android.meshBg || Android.meshBg() ? 'checked' : ''}> Тримати зв'язок і сповіщати, коли застосунок згорнуто</label>
       <h3 style="margin:14px 0 4px">Вузли мережі</h3><div id="mnodes" class="list"></div>
-      <div class="row" style="padding-left:0;padding-right:0"><button class="btn" id="mclr">🗑 Очистити листування</button></div>
       <details style="margin-top:8px"><summary class="muted">Журнал пристрою</summary><pre id="mlog" class="mono" style="font-size:11px;white-space:pre-wrap;max-height:200px;overflow:auto"></pre></details>
       <div class="box mono" id="rlog" style="font-size:13px;white-space:pre-wrap">${esc(rlog.join('\n'))}</div></div>`;
     const ok = () => (window.Android && Android.meshStart) || (alert('Працює лише в застосунку на телефоні'), false);
@@ -176,24 +273,22 @@
     $('#mbt').onclick = () => { if (!ok()) return; if (on) Android.meshStop(); found = {}; rlog = []; Android.meshScan(); };
     $('#mwf').onclick = () => { if (!ok()) return; const ip = $('#mip').value.trim(); if (!ip) return alert('Вкажіть IP-адресу вузла'); localStorage.meshIp = ip; if (on) Android.meshStop(); rlog = []; Android.meshWifi(ip); };
     bindSubs(m); $('#mbg').onchange = e => { if (window.Android && Android.meshSetBg) Android.meshSetBg(e.target.checked); };
-    $('#mch').onchange = e => { chSel = +e.target.value; localStorage.meshCh = chSel; fill(); };
-    $('#mto').onclick = () => { dmTo = 0xffffffff; fill(); };
-    const go = () => { const t = $('#mtx').value.trim(); if (!t) return; if (!on) return alert('Спершу підключіть пристрій'); if (sendText(t, dmTo)) $('#mtx').value = ''; };
-    $('#msend').onclick = go; $('#mtx').onkeydown = e => { if (e.key === 'Enter') go(); };
-    $('#msos').onclick = () => X.sos && X.sos();
-    $('#mclr').onclick = () => { if (confirm('Видалити все листування?')) { msgs = []; save(); fill(); } };
     fill();
   }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) upd(); });
   const g = MENU.find(x => x[0] === 'Ефір'); if (g) g[1].push(['mesh', '🕸', 'Meshtastic']);
   if (typeof DESC === 'object') DESC.mesh = 'листування та вузли через пристрій Meshtastic';
   window.addEventListener('DOMContentLoaded', () => {
     const _rm = renderMore;
+    setInterval(() => { if (page() && sub === 'chat') fill(); }, 30000);
+    const gb = goBack; goBack = function () { if (X.closeSheet()) return true; if (page() && sub === 'chat' && conv && !detail) { conv = ''; render(); return true; } return gb(); };
+    setTimeout(badge, 0);
     renderMore = function (m) { if (msub === 'mesh') { $('#title').textContent = 'Meshtastic'; return renderMesh(m); } _rm(m); };
   });
   X.link = (a, b, snr) => { X.links[a + '-' + b] = {a, b, snr, t: Date.now()}; localStorage.meshLinks = JSON.stringify(X.links); };
-  Object.assign(X, {rd, W, g1, str, flt, i32, hex, nm, nodes, chans, send, sendText, upd, ch0: () => chSel, isOpenPage: () => tab === 'more' && msub === 'mesh', my: () => my, on: () => on, go: k => { sub = k; localStorage.meshSub = k; render(); }, reload: () => send(W().v(3, (Math.random() * 0xfffffff) | 1).out())});
+  Object.assign(X, {rd, W, g1, str, flt, i32, hex, nm, nodes, chans, send, sendText, upd, ch0: () => chSel, isOpenPage: () => tab === 'more' && msub === 'mesh', my: () => my, on: () => on, go: k => { sub = k; if (k === 'chat') conv = ''; localStorage.meshSub = k; render(); }, reload: () => send(W().v(3, (Math.random() * 0xfffffff) | 1).out())});
   window.meshX = X;
-  window.openMesh = () => { tab = 'more'; msub = 'mesh'; detail = null; render(); };
+  window.openMesh = () => { tab = 'more'; msub = 'mesh'; detail = null; const u = msgs.filter(m => m.u).pop(); if (u) { sub = localStorage.meshSub = 'chat'; conv = keyOf(u); if (conv[0] === 'c') chSel = +conv.slice(1); } render(); };
   window.addEventListener('DOMContentLoaded', () => setTimeout(() => { if (window.Android && Android.meshReady) Android.meshReady(); if (location.hash === '#mesh') openMesh(); }, 300));
   window.__mesh = {rd, W, nodes, msgs: () => msgs, chans};
   if (typeof CHANGES === 'object') CHANGES['6.1'] = ['Ефір → 🕸 Meshtastic: підключення пристрою по USB, Bluetooth або Wi-Fi, листування в каналах і особисто, список вузлів із зарядом і відстанню', 'Запис каналів дозволено на будь-якій прошивці (для незнайомої — попередження і резервна копія перед записом)'];
