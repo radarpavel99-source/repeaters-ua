@@ -112,7 +112,7 @@
       const id = g1(p, 6), txt = str(pl), rt = (g1(p, 7) || 0) * 1000, rep = g1(d, 7), t = rt > 1.6e12 && rt < Date.now() + 6e4 ? rt : Date.now(); if (id && msgs.some(q => q.id === id && q.from === from)) return;
       if (to !== 0xffffffff && from !== my && txt.length > 6 && !g1(d, 8) && msgs.some(q => q.from === from && q.to === to && q.txt === txt && Math.abs(t - q.t) < 6e5)) return; // повтор, бо відправник не почув підтвердження
       if (g1(d, 8) && rep) { const m = msgs.find(q => q.id === rep); if (m) { m.rx = m.rx || {}; m.rx[from] = txt; } return; }
-      if (X.onText) X.onText(from, txt, o);
+      if (X.onText) X.onText(from, txt, o, {to, ch, t});
       const m = {from, to, ch, t, txt, id, snr: sn, rssi: rs}; if (rep) m.re = rep; if (g1(p, 15)) m.hop = g1(p, 15) - (g1(p, 9) || 0); if (from !== my && !seen(keyOf(m))) m.u = 1; msgs.push(m);
       if (from !== my) { if (navigator.vibrate) navigator.vibrate(80); if (how === 'USB' && window.Android && Android.meshNote) Android.meshNote('🕸 ' + nm(from), txt); }
     }
@@ -261,12 +261,12 @@
     if ($('#msos')) { $('#msos').onclick = () => X.sos && X.sos(); if (X.sosBtn) X.sosBtn(); } $('#mnw').onclick = () => { $('#mls').scrollTop = 1e7; $('#mnw').style.display = 'none'; }; $('#mls').onscroll = () => { const l = $('#mls'); if (l.scrollHeight - l.scrollTop - l.clientHeight < 40) $('#mnw').style.display = 'none'; };
     if ($('#mpi')) $('#mpi').onclick = () => doPing(n); $('#mcx').onclick = () => { if (confirm(`Видалити листування «${title(conv)}» у цьому телефоні?`)) { msgs = msgs.filter(x => keyOf(x) !== conv); save(); upd(); } }; reBar(); fill();
   }
-  const subs = () => `<div class="chips">${[['chat', '💬 Чати'], ['con', '🔌 Зв\'язок і вузли'], ['map', '🗺 Карта'], ['rng', '📶 Дальність'], ['wt', '👁 Свої'], ['gr', '📈 Графіки'], ['set', '⚙️ Вузол'], ['fw', '⚡ Прошивка']].map(([k, n]) => `<button class="chip ${k === sub ? 'on' : ''}" data-msb="${k}">${n}</button>`).join('')}</div>`;
+  const subs = () => `<div class="chips">${[['chat', '💬 Чати'], ['con', '🔌 Зв\'язок і вузли'], ['qs', '🚀 Старт'], ['map', '🗺 Карта'], ['rng', '📶 Дальність'], ['ant', '📐 Антена'], ['wt', '👁 Свої'], ['gr', '📈 Графіки'], ['set', '⚙️ Вузол'], ['fw', '⚡ Прошивка']].map(([k, n]) => `<button class="chip ${k === sub ? 'on' : ''}" data-msb="${k}">${n}</button>`).join('')}</div>`;
   const bindSubs = m => m.querySelectorAll('[data-msb]').forEach(b => b.onclick = () => { sub = b.dataset.msb; localStorage.meshSub = sub; render(); });
   function renderMesh(m) {
     seenHtml = '';
     if (sub === 'map' && X.renderMap) { m.innerHTML = moreTabs() + subs(); bindSubs(m); X.renderMap(m); return; }
-    for (const [k, f] of [['rng', X.renderRng], ['gr', X.renderGr], ['wt', X.renderWt]]) if (sub === k && f) { m.innerHTML = moreTabs() + subs(); bindSubs(m); f(m); return; }
+    for (const [k, f] of [['qs', X.renderQs], ['ant', X.renderAnt], ['rng', X.renderRng], ['gr', X.renderGr], ['wt', X.renderWt]]) if (sub === k && f) { m.innerHTML = moreTabs() + subs(); bindSubs(m); f(m); return; }
     if (sub === 'fw' && X.renderFw) { m.innerHTML = moreTabs() + subs(); bindSubs(m); X.renderFw(m); return; }
     if (sub === 'set' && X.renderSet) { m.innerHTML = moreTabs() + subs(); bindSubs(m); X.renderSet(m); return; }
     if (sub !== 'con') {
@@ -301,7 +301,7 @@
     renderMore = function (m) { if (msub === 'mesh') { $('#title').textContent = 'Meshtastic'; return renderMesh(m); } _rm(m); };
   });
   X.link = (a, b, snr) => { X.links[a + '-' + b] = {a, b, snr, t: Date.now()}; localStorage.meshLinks = JSON.stringify(X.links); };
-  Object.assign(X, {newId, closedCh: () => closedCh(), rd, W, g1, str, flt, i32, hex, nm, nodes, chans, send, sendText, upd, ch0: () => chSel, isOpenPage: () => tab === 'more' && msub === 'mesh', my: () => my, on: () => on, how: () => how, go: k => { sub = k; if (k === 'chat') conv = ''; localStorage.meshSub = k; render(); }, reload: () => send(W().v(3, (Math.random() * 0xfffffff) | 1).out())});
+  Object.assign(X, {fw: () => fw, newId, closedCh: () => closedCh(), rd, W, g1, str, flt, i32, hex, nm, nodes, chans, send, sendText, upd, ch0: () => chSel, isOpenPage: () => tab === 'more' && msub === 'mesh', my: () => my, on: () => on, how: () => how, go: k => { sub = k; if (k === 'chat') conv = ''; localStorage.meshSub = k; render(); }, reload: () => send(W().v(3, (Math.random() * 0xfffffff) | 1).out())});
   window.meshX = X;
   window.openMesh = () => { tab = 'more'; msub = 'mesh'; detail = null; const u = msgs.filter(m => m.u).pop(); if (u) { sub = localStorage.meshSub = 'chat'; conv = keyOf(u); if (conv[0] === 'c') chSel = +conv.slice(1); } render(); };
   window.addEventListener('DOMContentLoaded', () => setTimeout(() => { if (window.Android && Android.meshReady) Android.meshReady(); if (location.hash === '#mesh') openMesh(); }, 300));

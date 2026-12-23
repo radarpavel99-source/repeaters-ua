@@ -61,7 +61,7 @@
   /** Пише пакет змін одним блоком: begin → зміни → commit. */
   function apply(list, note) {
     // приватність: жоден запис не вмикає MQTT
-    list = list.map(([n, v]) => { if (n === 33) { const c = rd(v); if (!c[2]) return [n, v]; const st = g1(c, 2), ch = {5: null, 6: null}; if (X.locLock()) { const ms = rd(st)[7]; if (ms) ch[7] = patch(g1(rd(st), 7), {1: null}); } return [n, patch(v, {2: patch(st, ch)})]; }
+    list = list.map(([n, v]) => { if (n === 33) { const c = rd(v); if (!c[2]) return [n, v]; const st = patch(g1(c, 2), {5: null, 6: null}); return [n, patch(v, {2: X.locLock() && g1(c, 3) ? X.place(st, 0) : st})]; }
       if (n === 34 && rd(v)[2] && X.locLock()) return [n, W().b(2, patch(g1(rd(v), 2), {2: null, 3: null, 4: null, 13: null})).out()]; // замок місця: GPS вузла лишається вимкненим
       if (n === 34 && rd(v)[6]) return [n, W().b(6, patch(g1(rd(v), 6), {104: 1, 105: null})).out()]; return [n, v]; });
     admin(64, 1); list.forEach(([n, v]) => admin(n, v)); admin(65, 1); drawn = false;
@@ -123,7 +123,7 @@
     $('#cs').onclick = () => { const n = $('#cn').value.trim(), k = $('#ck').value; if (c.i && !n) return alert('Вкажіть назву'); if (bytes(n) > 11) return alert('Назва задовга: до 11 латинських або 5 українських літер'); if (!c.fresh && k !== 'k' && !confirm('Ключ зміниться: старі учасники перестануть вас чути, доки не отримають новий QR.')) return;
       const psk = k === 'k' ? c.psk : crypto.getRandomValues(new Uint8Array(32)); apply([[33, mk(c.i, c.i === 0 ? 1 : 2, patch(c.raw, {2: psk, 3: n}))]]); };
   }
-  const link = l => { const w = W(); l.forEach(c => w.b(1, patch(c.raw, {5: null, 6: null}))); w.b(2, patch(cfg(6), {104: 1, 105: null})); let s = ''; for (const x of w.out()) s += String.fromCharCode(x); return 'https://meshtastic.org/e/#' + btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+  const link = (l, lora) => { const w = W(); l.forEach(c => w.b(1, patch(c.raw, {5: null, 6: null}))); w.b(2, patch(lora || cfg(6), {104: 1, 105: null})); let s = ''; for (const x of w.out()) s += String.fromCharCode(x); return 'https://meshtastic.org/e/#' + btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
   function share() {
     const l = chans().filter(c => c.psk.length > 1); if (!l.length) return alert('Немає закритих каналів. Спершу увімкніть приватність або створіть канал групи.'); $('#cbox').innerHTML = `<div class="box" style="margin:12px 0"><b>Чим поділитися</b>${l.map(c => `<label style="display:flex;gap:10px;align-items:center"><input type="checkbox" style="width:22px;height:22px;flex:0 0 auto" data-cq="${c.i}" checked> ${esc(c.name || (c.i ? 'Канал ' + c.i : 'Основний'))}</label>`).join('')}<div id="cqi" style="background:#fff;border-radius:12px;padding:10px;margin:10px 0"></div><button class="btn" id="cqs">📤 Надіслати посилання</button><button class="btn" id="cqb" style="margin-top:8px">💾 Покласти в копію застосунку</button><p class="muted">Підходить і для офіційного застосунку Meshtastic. Хто має цей QR — читає ваші канали, тож не викладайте його відкрито.</p></div>`;
     const dr = () => { const p = l.filter(c => $(`[data-cq="${c.i}"]`).checked); if (!p.length) { $('#cqi').innerHTML = ''; return ''; } const u = link(p), q = qrcode(0, 'L'); q.addData(u); q.make(); $('#cqi').innerHTML = q.createSvgTag({cellSize: 4, margin: 8, scalable: true}); return u; };
