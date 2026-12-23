@@ -136,7 +136,7 @@ guanzi008/uv-k10pro-firmware|K10 Pro (guanzi008)|Експериментальн�
   let rk = localStorage.fwRad || 'k1', rop = false;
   window.addEventListener('DOMContentLoaded', () => {
     const pf = renderFw; renderFw = function (m) {
-      pf(m); const f = $$('fwf'); if (!f) return; const d = document.createElement('div'); d.className = 'box';
+      if (window.__fwRk) { rk = window.__fwRk; rop = true; } pf(m); const f = $$('fwf'); if (!f) return; const d = document.createElement('div'); d.className = 'box';
       d.innerHTML = `<b>🔎 Каталог прошивок із GitHub</b><div class="muted" style="margin:4px 0">Виберіть <b>свою</b> модель. Прошивка від іншої моделі може вивести рацію з ладу. Спершу збережіть копію рації з калібруванням: у кожної рації воно своє.</div><div class="chips" style="padding:4px 0">${Object.entries(RAD).map(([k, v]) => `<button class="chip ${rk === k && rop ? 'on' : ''}" data-rk="${k}">${v.n}</button>`).join('')}</div>${rop ? __catBox(rk) : ''}`;
       f.parentNode.insertBefore(d, f.parentNode.querySelector('.box') ? f.parentNode.querySelectorAll('.box')[2] || f : f); d.querySelectorAll('[data-rk]').forEach(b => b.onclick = () => { const k = b.dataset.rk; if (rop && k === rk) rop = false; else { rk = localStorage.fwRad = k; rop = true; } render(); }); if (rop) search(rk);
       f.textContent = '📂 Вибрати файл прошивки (.bin або .zip)'; f.onclick = () => local('bin', (n, j) => radPick('', n, j)); const go = $$('fwgo'), g0 = go.onclick; go.onclick = () => { if (droid('fwExpect')) Android.fwExpect(window.__fwM || ''); g0(); };

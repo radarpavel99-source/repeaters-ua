@@ -171,7 +171,7 @@ if (typeof CHANGES === 'object') CHANGES['4.5'] = ['Канали: кнопки �
     render = function () {
       const res = r0.apply(this, arguments);
       const a = document.getElementById('rcsv');
-      if (a && !document.getElementById('rfile')) a.closest('.row').insertAdjacentHTML('beforebegin', '<div class="row"><button class="btn pri" id="rfile" style="width:100%">📂 Записати файл з каналами в рацію</button></div><div class="muted" style="margin:-4px 0 8px">CSV CHIRP, .cxf з CPS або .bin копія рації — одразу в рацію</div>');
+      if (a && !document.getElementById('rfile')) a.closest('.row').insertAdjacentHTML('beforebegin', '<div class="row"><button class="btn pri" id="rfile" style="width:100%">📂 Записати файл з каналами в рацію</button></div><div class="muted" style="margin:-4px 16px 8px">CSV CHIRP, .cxf з CPS або .bin копія рації — одразу в рацію</div>');
       const b = document.getElementById('rfile'); if (b) b.onclick = fileToRadio;
       return res;
     };
