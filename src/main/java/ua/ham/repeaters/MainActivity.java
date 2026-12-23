@@ -210,7 +210,7 @@ public class MainActivity extends Activity {
     if (live == this) live = null;
     if (MeshService.ui == this) MeshService.ui = null;
     if (meshOn) { meshOn = false; MeshService.end(this); }
-    termOn = false; atsOn = false; if (atsL != null) atsL.stop(); super.onDestroy();
+    termOn = false; atsOn = false; if (atsL != null) atsL.stop(); mcOn = false; if (mcL != null) mcL.stop(); super.onDestroy();
   }
   void notePerm() { if (Build.VERSION.SDK_INT >= 33 && MeshService.bg(this) && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) runOnUiThread(() -> requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2)); }
   File espDir() { File d = new File(getExternalFilesDir(null), "esp"); d.mkdirs(); return d; }
@@ -228,6 +228,15 @@ public class MainActivity extends Activity {
   }
   /** Файли прошивки рації (.bin, зокрема з архіву). */
   static String fwBinsJson(FwPack p) throws Exception { JSONArray a = new JSONArray(); for (java.util.Map.Entry<String, byte[]> e : p.files.entrySet()) if (e.getValue().length <= 300 << 10) a.put(new JSONObject().put("n", FwPack.base(e.getKey())).put("b64", android.util.Base64.encodeToString(e.getValue(), android.util.Base64.NO_WRAP))); return a.toString(); }
+  volatile boolean mcOn; McLink mcL;
+  McLink mc() {
+    if (mcL == null) mcL = new McLink(getApplicationContext(), new AtsLink.Cb() {
+      public void rx(byte[] b, int n) { js("mcRx(\"" + android.util.Base64.encodeToString(b, 0, n, android.util.Base64.NO_WRAP) + "\")"); }
+      public void state(int s, String m) { js("mcState(" + s + "," + JSONObject.quote(m) + ")"); }
+      public void found(String a, String n, int r) { js("mcFound(" + JSONObject.quote(a) + "," + JSONObject.quote(n) + "," + r + ")"); }
+    });
+    return mcL;
+  }
   volatile boolean atsOn; AtsLink atsL;
   AtsLink ats() {
     if (atsL == null) atsL = new AtsLink(getApplicationContext(), new AtsLink.Cb() {
@@ -290,11 +299,16 @@ public class MainActivity extends Activity {
       try {
         UsbDeviceConnection conn = um.openDevice(drv.getDevice());
         port.open(conn);
-        port.setParameters(op.equals("mesh") || op.equals("espflash") || op.equals("ats") ? 115200 : op.equals("term") ? start : 38400, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE);
+        port.setParameters(op.equals("mesh") || op.equals("espflash") || op.equals("ats") || op.equals("mc") ? 115200 : op.equals("term") ? start : 38400, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE);
         try { port.setDTR(true); port.setRTS(true); } catch (Exception ignored) {}
         if (op.equals("ats")) {
           atsOn = true; termQ.clear(); byte[] rb = new byte[8192]; js("atsState(1,\"USB\")");
           while (atsOn) { byte[] w; while ((w = termQ.poll()) != null) port.write(w, 2000); int n = port.read(rb, 60); if (n > 0) js("atsRx(\"" + android.util.Base64.encodeToString(rb, 0, n, android.util.Base64.NO_WRAP) + "\")"); }
+          return;
+        }
+        if (op.equals("mc")) {
+          mcOn = true; termQ.clear(); byte[] rb = new byte[4096]; js("mcState(1,\"USB\")");
+          while (mcOn) { byte[] w; while ((w = termQ.poll()) != null) port.write(w, 2000); int n = port.read(rb, 60); if (n > 0) js("mcRx(\"" + android.util.Base64.encodeToString(rb, 0, n, android.util.Base64.NO_WRAP) + "\")"); }
           return;
         }
         if (op.equals("term")) {
@@ -667,6 +681,7 @@ public class MainActivity extends Activity {
         try { port.close(); } catch (Exception ignored) {}
         busy = false;
         if (op.equals("term")) { termOn = false; js("termState(0)"); }
+        if (op.equals("mc")) { mcOn = false; js("mcState(0,\"USB від'єднано.\")"); }
         if (op.equals("ats")) { atsOn = false; js("atsState(0,\"USB від'єднано.\")"); }
         if (op.equals("mesh")) MeshService.end(this);
         if (op.equals("mesh") && meshOn) { meshOn = false; runOnUiThread(() -> web.evaluateJavascript("meshState(0,\"USB: з'єднання втрачено\")", null)); }
@@ -1105,6 +1120,11 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void atsBle(String a) { runOnUiThread(() -> { if (blePerm()) { atsOn = false; ats().ble(a); } }); }
     @JavascriptInterface public void atsSend(String b64) { byte[] d = android.util.Base64.decode(b64, 0); if (atsOn) termQ.add(d); else ats().send(d); }
     @JavascriptInterface public void atsStop() { atsOn = false; if (atsL != null) atsL.stop(); }
+    @JavascriptInterface public void mcUsb() { radio("mc", null, 0, false, 2); }
+    @JavascriptInterface public void mcScan() { runOnUiThread(() -> { if (blePerm()) mc().scan(); else js("mcState(2,\"Дозвольте доступ до Bluetooth і натисніть ще раз\")"); }); }
+    @JavascriptInterface public void mcBle(String a) { runOnUiThread(() -> { if (blePerm()) { mcOn = false; notePerm(); mc().ble(a); } }); }
+    @JavascriptInterface public void mcSend(String b64) { byte[] d = android.util.Base64.decode(b64, 0); if (mcOn) termQ.add(d); else mc().send(d); }
+    @JavascriptInterface public void mcStop() { mcOn = false; if (mcL != null) mcL.stop(); }
     @JavascriptInterface public void termStart(int baud) { radio("term", null, baud, false, 2); }
     @JavascriptInterface public void termSend(String b64) { termQ.add(android.util.Base64.decode(b64, 0)); }
     @JavascriptInterface public void termReset() { termRst = true; }

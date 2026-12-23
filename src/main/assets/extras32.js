@@ -30,7 +30,7 @@
     [G3, 'dabeani/meshcoreterm', 'MC Term', 'Чат, контакти й карта на сенсорному екрані або в браузері.', ['heltec-v3', 'heltec-v4-tft', 't-deck', 'seeed-xiao-s3', 'other']],
     [G3, 'pelgraine/Meck', 'Meck', 'MeshCore для T-Deck Pro та T-Deck Max. Інших плат немає.', ['other']]
   ].map(([g, r, n, d, b, set]) => ({g, r, n, d, b, set}));
-  const about = g => `<p class="muted">${{[G1]: 'Кирилиця тут — це шрифт на екрані плати. У телефоні українські повідомлення видно з будь-якою прошивкою.', [G2]: 'Мережі різні й одна одну не чують. Такий набір дає перейти між ними без кабелю.', [G3]: 'Це <b>інша мережа</b>: з вузлами Meshtastic вона не зв\'язується, і вкладка «Meshtastic» тут із нею не працює. Потрібен окремий застосунок MeshCore. Блокування місця й закритий чат із цього застосунку на MeshCore не діють.'}[g]}</p>`;
+  const about = g => `<p class="muted">${{[G1]: 'Кирилиця тут — це шрифт на екрані плати. У телефоні українські повідомлення видно з будь-якою прошивкою.', [G2]: 'Мережі різні й одна одну не чують. Такий набір дає перейти між ними без кабелю.', [G3]: 'Це <b>інша мережа</b>: з вузлами Meshtastic вона не зв\'язується, і вкладка «Meshtastic» тут із нею не працює. Для неї є окрема сторінка: Меню → «MeshCore». Беріть версію companion ble, щоб підключатися по Bluetooth.'}[g]}</p>`;
   document.head.insertAdjacentHTML('beforeend', '<style>[data-cf],[data-cs],[data-mf]{height:auto!important;min-height:50px;padding:9px 12px!important;line-height:1.35}</style>');
   let on = false, got = null, pr = '', wt = 0;
   const page = () => X.isOpenPage() && L.meshSub === 'fw', redo = () => { if (page()) render(); };
