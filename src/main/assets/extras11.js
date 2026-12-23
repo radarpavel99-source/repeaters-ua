@@ -74,7 +74,7 @@
   const live = new Set();
   const X = {mod: {}, cfg: {}, ch: {}, own: null, links: JSON.parse(localStorage.meshLinks || '{}'), ready: false};
   function user(n, u) { const o = nodes[n] = nodes[n] || {}; o.id = str(g1(u, 1)); o.long = str(g1(u, 2)); o.short = str(g1(u, 3)); o.hw = g1(u, 5) || 0; o.pk = u[8] && g1(u, 8).length === 32 ? 1 : 0; }
-  function pos(n, p) { const la = g1(p, 1), lo = g1(p, 2); if (la === undefined || lo === undefined || (!la && !lo)) return; const o = nodes[n] = nodes[n] || {}; o.lat = i32(la) / 1e7; o.lon = i32(lo) / 1e7; o.alt = i32(g1(p, 3) || 0); }
+  function pos(n, p) { const la = g1(p, 1), lo = g1(p, 2); if (la === undefined || lo === undefined || (!la && !lo)) return; const o = nodes[n] = nodes[n] || {}; o.lat = i32(la) / 1e7; o.lon = i32(lo) / 1e7; o.alt = i32(g1(p, 3) || 0); o.pb = g1(p, 23) || 0; }
   function fromRadio(f) {
     if (f[3]) { live.clear(); X.ready = false; X.mod = {}; X.ch = {}; X.cfg = {}; my = g1(rd(g1(f, 3)), 1) >>> 0; }
     if (f[4]) {
@@ -102,14 +102,16 @@
     if (!p[4]) return; const d = rd(g1(p, 4)), port = g1(d, 1) || 0, pl = g1(d, 2) || new Uint8Array(0);
     const o = nodes[from] = nodes[from] || {}; 
     if (!g1(p, 14)) o.heard = Date.now();
-    if (p[8]) o.snr = flt(g1(p, 8)); if (p[12]) o.rssi = i32(g1(p, 12));
+    // сигнал пакета через ретранслятор — це сигнал ретранслятора, а не автора: до вузла його не записуємо
+    const hop = p[15] ? Math.max(0, g1(p, 15) - (g1(p, 9) || 0)) : null, sn = p[8] ? flt(g1(p, 8)) : undefined, rs = p[12] ? i32(g1(p, 12)) : undefined;
+    if (!g1(p, 14) && from !== my) { if (hop !== null) o.hops = hop; if (!hop) { if (sn !== undefined) o.snr = sn; if (rs !== undefined) o.rssi = rs; } if (hop === 0 && sn !== undefined && X.onHear) X.onHear(from, sn, rs); }
     if (g1(p, 14)) return; // пройшло через MQTT — не приймаємо
     if (port === 1 && X.isClosed && !X.isClosed(ch) && !g1(p, 17)) return; // відкритий канал
     if (port === 1) {
       const id = g1(p, 6), txt = str(pl), rt = (g1(p, 7) || 0) * 1000, rep = g1(d, 7), t = rt > 1.6e12 && rt < Date.now() + 6e4 ? rt : Date.now(); if (id && msgs.some(q => q.id === id && q.from === from)) return;
       if (g1(d, 8) && rep) { const m = msgs.find(q => q.id === rep); if (m) { m.rx = m.rx || {}; m.rx[from] = txt; } return; }
       if (X.onText) X.onText(from, txt, o);
-      const m = {from, to, ch, t, txt, id, snr: o.snr, rssi: o.rssi}; if (rep) m.re = rep; if (g1(p, 15)) m.hop = g1(p, 15) - (g1(p, 9) || 0); if (from !== my && !seen(keyOf(m))) m.u = 1; msgs.push(m);
+      const m = {from, to, ch, t, txt, id, snr: sn, rssi: rs}; if (rep) m.re = rep; if (g1(p, 15)) m.hop = g1(p, 15) - (g1(p, 9) || 0); if (from !== my && !seen(keyOf(m))) m.u = 1; msgs.push(m);
       if (from !== my) { if (navigator.vibrate) navigator.vibrate(80); if (how === 'USB' && window.Android && Android.meshNote) Android.meshNote('🕸 ' + nm(from), txt); }
     }
     else if (port === 5) { const id = g1(d, 6), er = g1(rd(pl), 3) || 0; if (ping && ping.id === id) pong(from === ping.n && !er ? 1 : er ? -1 : 0); const m = msgs.find(q => q.id === id); if (m) { if (er) m.st = 'e' + er; else if (m.st !== 'ok') m.st = from === my && m.to !== 0xffffffff ? 'rl' : 'ok'; } if (X.onAck) X.onAck(id, er, from, p); }
@@ -286,7 +288,7 @@
     renderMore = function (m) { if (msub === 'mesh') { $('#title').textContent = 'Meshtastic'; return renderMesh(m); } _rm(m); };
   });
   X.link = (a, b, snr) => { X.links[a + '-' + b] = {a, b, snr, t: Date.now()}; localStorage.meshLinks = JSON.stringify(X.links); };
-  Object.assign(X, {rd, W, g1, str, flt, i32, hex, nm, nodes, chans, send, sendText, upd, ch0: () => chSel, isOpenPage: () => tab === 'more' && msub === 'mesh', my: () => my, on: () => on, go: k => { sub = k; if (k === 'chat') conv = ''; localStorage.meshSub = k; render(); }, reload: () => send(W().v(3, (Math.random() * 0xfffffff) | 1).out())});
+  Object.assign(X, {rd, W, g1, str, flt, i32, hex, nm, nodes, chans, send, sendText, upd, ch0: () => chSel, isOpenPage: () => tab === 'more' && msub === 'mesh', my: () => my, on: () => on, how: () => how, go: k => { sub = k; if (k === 'chat') conv = ''; localStorage.meshSub = k; render(); }, reload: () => send(W().v(3, (Math.random() * 0xfffffff) | 1).out())});
   window.meshX = X;
   window.openMesh = () => { tab = 'more'; msub = 'mesh'; detail = null; const u = msgs.filter(m => m.u).pop(); if (u) { sub = localStorage.meshSub = 'chat'; conv = keyOf(u); if (conv[0] === 'c') chSel = +conv.slice(1); } render(); };
   window.addEventListener('DOMContentLoaded', () => setTimeout(() => { if (window.Android && Android.meshReady) Android.meshReady(); if (location.hash === '#mesh') openMesh(); }, 300));

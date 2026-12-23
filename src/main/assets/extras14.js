@@ -22,6 +22,7 @@
       const mine = +k === my, c = mine ? '#4DA3FF' : col(o);
       const w = document.createElement('div'); w.innerHTML = `<b>${esc(o.long || hex(+k))}</b><br>${mine ? 'мій вузол' : o.heard ? ago(o.heard) : ''}${o.snr !== undefined ? '<br>SNR ' + (+o.snr).toFixed(1) : ''}${o.hops !== undefined ? '<br>стрибків: ' + o.hops : ''}${o.bat ? '<br>🔋 ' + (o.bat > 100 ? 'живлення' : o.bat + '%') : ''}${o.alt ? '<br>висота ' + o.alt + ' м' : ''}<br>${dist(me, o).toFixed(1)} км, азимут ${Math.round(az(me, o))}°`;
       if (!mine) { const b = document.createElement('button'); b.textContent = '🧭 Маршрут'; b.style.cssText = 'margin-top:6px;padding:8px 12px;border-radius:10px;border:0;background:#5FD3B4;font-weight:700'; b.onclick = () => X.trace(+k); w.appendChild(document.createElement('br')); w.appendChild(b); const q = document.createElement('button'); q.textContent = '⛰ Профіль траси'; q.style.cssText = b.style.cssText + ';margin-left:6px'; q.onclick = () => X.profile({lat: o.lat, lon: o.lon}, nm(+k)); w.appendChild(q); }
+      if (X.covOpen) { const z = document.createElement('button'); z.textContent = '📡 Зона покриття'; z.style.cssText = 'margin-top:6px;padding:8px 12px;border-radius:10px;border:0;background:#4DA3FF;font-weight:700;display:block'; z.onclick = () => { map.closePopup(); X.covOpen(String(k)); }; w.appendChild(z); }
       L.marker([o.lat, o.lon], {icon: L.divIcon({className: '', iconSize: [38, 26], html: `<div style="background:${c};color:#0E1417;border-radius:13px;height:26px;line-height:26px;text-align:center;font-weight:700;font-size:12px;box-shadow:0 1px 4px #000">${esc((o.short || hex(+k).slice(-4)).slice(0, 4))}</div>`})}).bindPopup(w).addTo(lay);
     }
     const nf = document.getElementById('mmi'); if (nf) { const a = Object.values(nodes), g = a.filter(o => o.lat).length; nf.innerHTML = (X.route ? `🧭 ${X.route.path.map(n => esc(nm(n))).join(' → ')}<br>` : '') + `На карті ${g} з ${a.length} вузлів.${g < a.length ? ' Решта не передає координат.' : ''}`; }
@@ -29,9 +30,9 @@
   X.renderMap = m => {
     m.insertAdjacentHTML('beforeend', `<div id="mmap" style="height:58vh;margin:0 16px;border-radius:14px;overflow:hidden"></div><div class="form"><div id="mmi" class="muted" style="margin:10px 0"></div>
       <div class="muted" style="font-size:13px"><span style="color:#5FD3B4">●</span> до години · <span style="color:#F2C15A">●</span> до доби · <span style="color:#7b8a92">●</span> давніше<br>Суцільна лінія — чую напряму, пунктир — сусіди інших вузлів (якщо в них увімкнено Neighbor Info), помаранчева — маршрут. Дотик до вузла — деталі.</div>
-      <div class="row" style="padding:10px 0"><button class="btn" id="mfit">⤢ Показати всі</button><button class="btn" id="mofl">🗺 Карта без інтернету</button>${X.route ? '<button class="btn" id="mrx">✕ Прибрати маршрут</button>' : ''}</div></div>`);
+      <button class="btn pri" id="mcov" style="margin-top:10px">📡 Зона покриття за сигналом</button><div class="row" style="padding:10px 0"><button class="btn" id="mfit">⤢ Показати всі</button><button class="btn" id="mofl">🗺 Карта без інтернету</button>${X.route ? '<button class="btn" id="mrx">✕ Прибрати маршрут</button>' : ''}</div></div>`);
     if (map) { try { map.remove(); } catch (e) {} } lay = null;
-    map = L.map('mmap', {zoomControl: false}).setView([me.lat, me.lon], 10);
+    map = L.map('mmap', {zoomControl: false, zoomAnimation: false, fadeAnimation: false, inertia: false}).setView([me.lat, me.lon], 10);
     X.base(map); X.map = map;
     draw(); const fit = () => { const p = Object.values(nodes).filter(o => o.lat).map(o => [o.lat, o.lon]).concat([[me.lat, me.lon]]); if (p.length > 1) map.fitBounds(p, {padding: [40, 40], maxZoom: 14}); }; fit();
     $('#mfit').onclick = fit; $('#mofl').onclick = () => X.offBox(); m.insertAdjacentHTML('beforeend', '<div class="form" id="mbox2"></div>'); if ($('#mrx')) $('#mrx').onclick = () => { X.route = null; render(); };
@@ -73,7 +74,7 @@
   const kind = p => p.length === 0 ? '⚠ без шифрування' : p.length === 1 ? (p[0] === 0 ? '⚠ без шифрування' : '🔓 загальновідомий ключ') : '🔒 свій ключ ' + p.length * 8 + ' біт';
   const chans = () => [...Array(8).keys()].map(chan).filter(c => c.role);
   let drawn = false;
-  const head = () => X.on() ? (X.ready ? `🟢 ${esc(nm(X.my()))} ${hex(X.my())}` : '🟡 Читаю налаштування з вузла…') : '⚪ Підключіть вузол на вкладці «Чат і вузли»';
+  const head = () => X.on() ? (X.ready ? `🟢 ${esc(nm(X.my()))} ${hex(X.my())}` : '🟡 Читаю налаштування з вузла…') : '⚪ Підключіть вузол на вкладці «Зв\'язок і вузли»';
   X.onCfg = () => { if (tab === 'more' && msub === 'mesh' && localStorage.meshSub === 'set' && !drawn) render(); };
 
   X.renderSet = m => {
