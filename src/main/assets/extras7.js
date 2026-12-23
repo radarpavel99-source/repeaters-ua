@@ -218,7 +218,8 @@ setInterval(() => {
 }, 1000);
 
 // ---------- Нова навігація: складки зверху ----------
-const TABS = [['home', '🏠', 'Головна'], ['freq', '📶', 'Частоти'], ['iss', '🛰', 'МКС'], ['list', '📡', 'Репітери'], ['map', '🗺', 'Карта'], ['sos', '🆘', 'SOS'], ['radio', '📻', 'Рація'], ['more', '☰', 'Ще']];
+const TABS = [['home', '🏠', 'Головна'], ['radio', '📻', 'Рація'], ['more:mesh', '🕸', 'Мештастік'], ['more:ats', '🎛', 'АТС міні'], ['list', '📡', 'Репітери'], ['more:set', '⚙️', 'Налаштування'], ['freq', '📶', 'Частоти'], ['iss', '🛰', 'МКС'], ['map', '🗺', 'Карта'], ['sos', '🆘', 'SOS'], ['more', '☰', 'Меню']];
+const TAB_KEY = () => { const k = tab + ':' + msub; return tab === 'more' && TABS.some(t => t[0] === k) ? k : tab; };
 document.head.insertAdjacentHTML('beforeend', `<style>
 header{padding:8px 14px 2px}h1{font-size:19px}
 nav#tabs{order:-1;display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;border:0;border-bottom:1px solid #2A3A40;background:#0B1013;padding:6px 8px 0;flex:none}
@@ -226,13 +227,14 @@ nav#tabs::-webkit-scrollbar{display:none}
 nav#tabs button{flex:none;display:flex;align-items:center;gap:5px;padding:8px 12px 9px;border:1px solid transparent;border-bottom:0;border-radius:10px 10px 0 0;color:#8FA3A9;font-size:14px;font-weight:600;white-space:nowrap;margin-bottom:-1px}
 nav#tabs button.on{background:#0E1417;border-color:#2A3A40;color:#5FD3B4}
 nav#tabs button[data-t=sos]{color:#F25F5C}
+nav#tabs button[data-t=more]{position:sticky;right:-8px;background:#0B1013;box-shadow:-10px 0 10px #0B1013;padding-right:16px}
 #app>main{padding-top:6px}
 </style>`);
 window.addEventListener('DOMContentLoaded', () => {
   const nav = document.querySelector('nav'); nav.id = 'tabs';
   nav.innerHTML = TABS.map(([k, i, n]) => `<button data-t="${k}"><span>${i}</span>${n}</button>`).join('');
   const hdr = document.querySelector('header'); hdr.after(nav);
-  nav.querySelectorAll('button').forEach(b => b.onclick = () => { tab = b.dataset.t; detail = null; redit = null; if (tab === 'more') { msub = 'menu'; localStorage.msub = 'menu'; } localStorage.tab = tab; render(); b.scrollIntoView({inline: 'nearest', block: 'nearest'}); });
+  nav.querySelectorAll('button').forEach(b => b.onclick = () => { const [t, sub] = b.dataset.t.split(':'); tab = t; detail = null; redit = null; if (tab === 'more') { msub = sub || 'menu'; localStorage.msub = msub; } localStorage.tab = tab; render(); });
   const _r = render;
   render = function () {
     if (!detail && ['home', 'freq', 'iss'].includes(tab)) {

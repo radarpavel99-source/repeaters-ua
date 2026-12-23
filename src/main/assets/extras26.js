@@ -180,4 +180,10 @@
   const M = n => MENU.find(x => x[0] === n)[1]; M('Рація').push(['fapp', '🧩', 'Застосунки F4HWN']); M('Ефір').push(['dx', '🌍', 'DX-кластер'], ['hmap', '📍', 'Карта почутих'], ['sat', '🛰', 'Супутники']); M('Навчання').unshift(['mt', '🎵', 'Морзе: вчити, приймати, передавати']);
   if (typeof DESC === 'object') Object.assign(DESC, {fapp: 'APRS, Морзе, ігри, термометри: у рацію кабелем', dx: 'кого чути у світі, нові для вас країни', hmap: 'FT8 і журнал на карті, відстані', sat: 'частоти з поправкою Доплера', mt: 'уроки, прийом на слух, ключ пальцем'});
   if (typeof CHANGES === 'object') CHANGES['7.5'] = ['🧩 Застосунки F4HWN: каталог з описами українською, запис у рацію й видалення', '🌍 DX-кластер: хто зараз в ефірі, з позначками «цієї країни у вас ще немає»', '📍 Карта почутих: FT8 і журнал, відстані й напрямки', '🛰 Супутники: частоти з поправкою Доплера щосекунди, канали для рації в один дотик', '🎵 Морзе: уроки, прийом на слух і передача пальцем', '🎓 Підготовка до іспиту: запитання з поясненнями за офіційною програмою'];
+  // верхні вкладки: підсвітити активну, зокрема сторінки меню, і докрутити до неї
+  window.addEventListener('DOMContentLoaded', () => {
+    let was = ''; const mark = () => { const k = TAB_KEY(); document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.t === k)); if (k === was) return; was = k; const n = document.querySelector('nav'), b = n.querySelector(`[data-t="${k}"]`); if (b && k !== 'more') n.scrollLeft = b.offsetLeft - n.offsetLeft - (n.clientWidth - b.offsetWidth) / 2; };
+    const r = render; render = function () { const v = r.apply(this, arguments); mark(); return v; }; mark();
+  });
+  if (typeof CHANGES === 'object') CHANGES['7.6'] = ['Вкладки вгорі: Рація, Мештастік, АТС міні, Репітери, Налаштування. Частоти, МКС, Карта і SOS — далі праворуч, «☰ Меню» завжди на видноті'];
 })();
