@@ -77,7 +77,7 @@
     if (zoom) X.map.fitBounds(Z.im.B, {padding: [10, 10], animate: false});
   }
   const word = m => m >= 20 ? 'впевнений зв\'язок' : m >= 10 ? 'добрий зв\'язок' : m >= 0 ? 'на межі, з пропусками' : m >= -8 ? 'навряд, хіба що з високого місця' : 'зв\'язку не буде';
-  function tap(e) { if (!Z) return; const p = {lat: e.latlng.lat, lon: e.latlng.lng}; let b = null; for (const f of Z.fs) { const q = look(f, p); if (q !== null && (!b || q > b.q)) b = {q, f}; } if (b) L.popup().setLatLng(e.latlng).setContent(`<b>${word(b.q - Z.o.lim)}</b><br>Прогноз SNR ${b.q > 12 ? 'понад 12' : b.q.toFixed(0)} дБ, запас ${Math.round(b.q - Z.o.lim)} дБ<br>${dist(b.f.c, p).toFixed(1)} км до «${esc(b.f.name)}»`).openOn(X.map); }
+  function tap(e) { if (!Z || X.placing) return; const p = {lat: e.latlng.lat, lon: e.latlng.lng}; let b = null; for (const f of Z.fs) { const q = look(f, p); if (q !== null && (!b || q > b.q)) b = {q, f}; } if (b) L.popup().setLatLng(e.latlng).setContent(`<b>${word(b.q - Z.o.lim)}</b><br>Прогноз SNR ${b.q > 12 ? 'понад 12' : b.q.toFixed(0)} дБ, запас ${Math.round(b.q - Z.o.lim)} дБ<br>${dist(b.f.c, p).toFixed(1)} км до «${esc(b.f.name)}»`).openOn(X.map); }
 
   // ---------- панель ----------
   const num = (id, d, lo, hi) => { const e = $('#' + id), v = parseFloat(String(e.value).replace(',', '.')); return isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d; };
@@ -121,6 +121,6 @@
   }
   const rm = X.renderMap; X.renderMap = m => { rm(m); layer = null; X.map.on('click', tap); $('#mcov').onclick = () => X.covOpen(); show(); };
   const rr = X.renderRng; X.renderRng = m => { rr(m); const g = document.getElementById('rgm'); if (g) { g.insertAdjacentHTML('afterend', '<div class="form"><button class="btn pri" id="rgz">📡 Зона покриття за цими вимірами</button></div>'); $('#rgz').onclick = () => { const k = $('#rgn').value; if (!nodes[k] || !nodes[k].lat) return alert('Цей вузол не передає свого місця, тому зону від нього не порахувати.'); X.go('map'); X.covOpen(k); }; } };
-  window.__cov = {field, fit, links, look, edge, calc, get Z() { return Z; }, get S() { return S; }, RAY, ST};
+  window.__cov = {ENV, PR, LIM, reg, sf, P0, blur, colM, word,field, fit, links, look, edge, calc, get Z() { return Z; }, get S() { return S; }, RAY, ST};
   if (typeof CHANGES === 'object') CHANGES['7.9'] = ['📡 Мештастік → Карта → «Зона покриття»: де вузол чути впевнено, добре й на межі. Враховано рельєф, антену, потужність і режим LoRa', 'Зона сама підлаштовується під виміряний сигнал: застосунок записує силу прямих пакетів, поки ви ходите чи їдете', 'Можна приміряти нове місце для вузла або побачити зону всієї мережі'];
 })();

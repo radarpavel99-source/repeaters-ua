@@ -26,6 +26,7 @@ public class RepeaterWidget extends AppWidgetProvider {
       v.setTextViewText(R.id.w_a, p.getString("a", "Відкрийте застосунок"));
       v.setTextViewText(R.id.w_b, p.getString("b", ""));
       v.setTextViewText(R.id.w_c, p.getString("c", ""));
+      String d = p.getString("d", ""); v.setTextViewText(R.id.w_d, d); v.setViewVisibility(R.id.w_d, d.isEmpty() ? android.view.View.GONE : android.view.View.VISIBLE);
       Intent i = new Intent(c, MainActivity.class);
       v.setOnClickPendingIntent(R.id.w_root, PendingIntent.getActivity(c, 0, i, PendingIntent.FLAG_IMMUTABLE));
       m.updateAppWidget(id, v);

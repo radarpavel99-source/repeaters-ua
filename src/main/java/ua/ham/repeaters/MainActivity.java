@@ -1152,6 +1152,12 @@ public class MainActivity extends Activity {
       getSharedPreferences("mesh", 0).edit().putBoolean("bg", v).apply();
       if (!v) MeshService.end(MainActivity.this); else if (MeshService.up || meshOn) { notePerm(); MeshService.begin(MainActivity.this); }
     }
+    @JavascriptInterface public void meshWatch(String s) { notePerm(); MeshService.watchCfg(MainActivity.this, s); }
+    /** USB: кадри розбирає сторінка, тож для стеження віддає їх сюди. */
+    @JavascriptInterface public void meshFeed(String b64) { MeshService.feed(MainActivity.this, android.util.Base64.decode(b64, 0)); }
+    @JavascriptInterface public void meshTick() { MeshService.watch.tick(System.currentTimeMillis(), MeshService.out(MainActivity.this)); MeshService.status(MainActivity.this, false); }
+    @JavascriptInterface public void meshUnread(int n) { MeshService.unread = n; MeshService.status(MainActivity.this, true); }
+    @JavascriptInterface public void meshLinkState(boolean on) { MeshService.linkState(MainActivity.this, on); }
     @JavascriptInterface public void meshNote(String t, String x) { MeshService.note(MainActivity.this, t, x); }
     @JavascriptInterface public void meshScan() { runOnUiThread(() -> { if (blePerm()) mesh().scan(); }); }
     @JavascriptInterface public void meshBle(String addr) { runOnUiThread(() -> { if (blePerm()) { meshOn = false; mesh().ble(addr); MeshService.begin(MainActivity.this); notePerm(); } }); }

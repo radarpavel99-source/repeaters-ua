@@ -117,12 +117,12 @@
     const have = droid('listBackups') ? JSON.parse(Android.listBackups()).map(b => b.name) : [], rad = (j.radio || []).filter(x => x && x.b && !have.includes(x.n)), cnt = (k, f) => { try { return f(JSON.parse(j.data[k])); } catch (e) { return 0; } };
     if (!confirm(`Копія${j.t ? ' від ' + new Date(j.t).toLocaleString('uk-UA') : ''}:\nжурнал — ${cnt('logs', x => x.length)}, свої репітери — ${cnt('mine', x => x.length)}, набори каналів — ${cnt('sets', x => Object.keys(x).length)}, пам'ять ATS Mini — ${cnt('atsMem', x => x.length)}, нові копії рації — ${rad.length}.\n\nЗамінити цим поточні дані?`)) return;
     let bad = 0; if (droid('importBackup')) for (const x of rad) if (Android.importBackup(String(x.n).replace(/^uvk1_backup_/, ''), x.b)) bad++;
-    for (const [k, v] of Object.entries(j.data)) if (!SKIP.test(k)) localStorage[k] = String(v); alert('Відновлено.' + (bad ? ` Копій рації не прийнято: ${bad}.` : '')); location.reload();
+    for (const [k, v] of Object.entries(j.data)) if (!SKIP.test(k)) localStorage[k] = String(v); alert('Відновлено.' + (bad ? ` Копій рації не прийнято: ${bad}.` : '')); if (__bk.hold) __bk.hold().then(() => location.reload()); else location.reload();
   }
   window.__bk = {pack, unpack};
   function bkUi() {
-    const e = $$('fbexp'); if (!e || e.dataset.v2) return; e.dataset.v2 = 1; const d = e.closest('.box'), x = d && d.querySelector('.muted'); if (x) x.innerHTML = 'Усе в одному файлі: позивний, свої репітери, журнал, набори, пам\'ять ATS Mini, головний екран, останні 10 копій рації. <b>У файлі є ключі каналів Meshtastic — нікому його не давайте.</b>';
-    const nm = () => 'repeaters-backup-' + new Date().toISOString().slice(0, 10) + '.json'; e.onclick = async () => dl(nm(), await pack()); $$('fbimp').onclick = () => pickFile(unpack); if ($$('fbsh')) $$('fbsh').onclick = async () => Android.shareFile(nm(), await pack());
+    const e = $$('fbexp'); if (!e || e.dataset.v2) return; e.dataset.v2 = 1; const d = e.closest('.box'), x = d && d.querySelector('.muted'); if (x) x.innerHTML = 'Усе в одному файлі: позивний, свої репітери, журнал, набори, пам\'ять ATS Mini, головний екран, чати й сліди Meshtastic, нічний запис, розклад, калібрування, останні 10 копій рації. <b>У файлі є ключі каналів Meshtastic — нікому його не давайте.</b>';
+    const nm = () => 'repeaters-backup-' + new Date().toISOString().slice(0, 10) + '.json'; e.insertAdjacentHTML('beforebegin', '<label style="display:flex;gap:10px;align-items:center;margin:0 0 10px"><input type="checkbox" id="fbp" style="width:22px;height:22px;flex:0 0 auto"> Без Meshtastic і мого місця: такий файл можна комусь дати</label>'); const pv = () => $$('fbp').checked; e.onclick = async () => dl(nm(), await __bk.pack(pv())); $$('fbimp').onclick = () => pickFile(t => __bk.unpack(t)); if ($$('fbsh')) $$('fbsh').onclick = async () => Android.shareFile(nm(), await __bk.pack(pv()));
   }
 
   // ---------- Набори: готові й одним натисканням у рацію ----------

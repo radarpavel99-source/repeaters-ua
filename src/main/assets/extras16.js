@@ -6,6 +6,8 @@
   // ---------- приватність ----------
   X.isClosed = i => { const c = X.chan(i); return !!c.role && c.psk.length > 1; }; // один байт — загальновідомий ключ
   X.mask = () => { let m = 0; for (let i = 0; i < 8; i++) if (X.isClosed(i)) m |= 1 << i; if (window.Android && Android.meshClosed) Android.meshClosed(m); };
+  /** Замок місця: увімкнено, доки користувач сам не зніме. */
+  const locked = X.locLock = () => localStorage.meshLoc !== 'open';
   /** Що на вузлі порушує приватність. null — налаштування ще не прочитано. */
   function audit() {
     if (!X.on() || !X.ready || !X.cfg[6]) return null;
@@ -16,6 +18,8 @@
     if (!X.val(6, 104)) out.push('приймає пакети, що прийшли з MQTT');
     if (X.val(6, 105)) out.push('дозволяє чужим шлюзам віддавати ваші пакети в MQTT');
     if (L.some(c => { const s = rd(c.raw); return g1(s, 5) || g1(s, 6); })) out.push('канал пов\'язано з MQTT');
+    if (locked() && locMode()) out.push('вузол передає своє місце іншим вузлам');
+    if (locked() && X.val(2, 3)) out.push('у вузлі збережено постійне місце для передачі');
     const op = L.filter(c => c.psk.length < 2); if (op.length) out.push('відкриті канали: ' + op.map(c => c.name || (c.i ? 'канал ' + c.i : 'основний')).join(', ') + ' — їх може читати будь-хто');
     return out;
   }
@@ -26,16 +30,17 @@
     if (a.length && !force) { alert('Вузол ще не приватний:\n• ' + a.join('\n• ') + '\n\nНатисніть «🔒 Увімкнути приватність».'); return false; }
     return true;
   };
-  X.banner = () => { const a = audit(); if (a === null) return ''; return a.length ? `<div class="box" style="margin:10px 0;border:1px solid #F2A65A"><b>⚠ Вузол не приватний</b><ul style="margin:6px 0;padding-left:20px">${a.map(x => `<li>${esc(x)}</li>`).join('')}</ul><button class="btn pri" data-pvf>🔒 Увімкнути приватність</button></div>` : '<div class="muted" style="margin:8px 0">🔒 Приватно: MQTT вимкнено, канали закриті</div>'; };
+  X.banner = () => { const a = audit(); if (a === null) return ''; return a.length ? `<div class="box" style="margin:10px 0;border:1px solid #F2A65A"><b>⚠ Вузол не приватний</b><ul style="margin:6px 0;padding-left:20px">${a.map(x => `<li>${esc(x)}</li>`).join('')}</ul><button class="btn pri" data-pvf>🔒 Увімкнути приватність</button></div>` : '<div class="muted" style="margin:8px 0">🔒 Приватно: MQTT вимкнено, канали закриті' + (locked() ? ', місце нікуди не передається' : '') + '</div>'; };
   const locMode = () => { const p = X.chanList().map(c => { const s = rd(c.raw), m = s[7] ? rd(g1(s, 7)) : {}; return g1(m, 1) || 0; }); const v = Math.max(0, ...p); return v === 0 ? 0 : v >= 32 ? 32 : 13; };
   const pin = () => X.cfg[7] && X.val(7, 2) === 1 && X.val(7, 3) === 123456;
-  X.privBox = () => { const wf = X.val(4, 1); return `<h3>🔒 Приватність</h3>${X.banner()}<label>Хто бачить місце вузла</label><select id="pvl" style="width:100%;height:46px;border-radius:12px;background:#162026;color:#E6EEF0;border:1px solid #2A3A40;padding:0 12px;font-size:15px">${[[0, 'ніхто — не передавати'], [13, 'моя група, приблизно (близько 3 км)'], [32, 'моя група, точно']].map(([v, n]) => `<option value="${v}" ${v === locMode() ? 'selected' : ''}>${n}</option>`).join('')}</select><button class="btn" id="pvs" style="margin-top:8px">💾 Записати</button>
+  X.privBox = () => { const wf = X.val(4, 1); return `<h3>🔒 Приватність</h3>${X.banner()}<label style="display:flex;gap:10px;align-items:center;margin:10px 0"><input type="checkbox" id="pvk" style="width:22px;height:22px;flex:0 0 auto" ${locked() ? 'checked' : ''}> <b>Місце нікуди не передавати</b></label>${locked() ? `<p class="muted">Вузол не надсилає координат навіть своїй групі, його GPS вимкнено. Застосунок не дає надіслати «Моє місце», а SOS іде без координат, якщо ви їх окремо не дозволите. Своє місце на карті бачите лише ви, у цьому телефоні.</p>` : ''}<div style="display:${locked() ? 'none' : 'block'}"><label>Хто бачить місце вузла</label><select id="pvl" style="width:100%;height:46px;border-radius:12px;background:#162026;color:#E6EEF0;border:1px solid #2A3A40;padding:0 12px;font-size:15px">${[[0, 'ніхто — не передавати'], [13, 'моя група, приблизно (близько 3 км)'], [32, 'моя група, точно']].map(([v, n]) => `<option value="${v}" ${v === locMode() ? 'selected' : ''}>${n}</option>`).join('')}</select><button class="btn" id="pvs" style="margin-top:8px">💾 Записати</button></div>
     <p class="muted">В інтернет місце не передається за жодного вибору: MQTT і публічну карту вимкнено.${wf ? ' Wi-Fi вузла ввімкнено: якщо він потрібен лише для MQTT, вимкніть його нижче.' : ''}</p>${pin() ? '<p class="muted">⚠ Bluetooth вузла має заводський PIN 123456 — сторонній поруч може підключитися. Змініть його в офіційному застосунку Meshtastic: Bluetooth → Fixed PIN.</p>' : ''}`; };
   const place = (raw, p) => { const s = rd(raw), m = s[7] ? g1(s, 7) : Z; return patch(raw, {7: patch(m, {1: p})}); };
   const mqttOff = () => [35, W().b(1, patch(X.mod[1] || Z, {1: null, 5: 1, 6: null, 9: null, 10: null, 11: null})).out()];
   /** Усі зміни приватності одним пакетом; prec — точність місця, undefined — лишити. */
   function plan(prec) {
-    const L = X.chanList(), first = L[0], keep = [], out = [mqttOff(), [34, W().b(6, X.cfg[6]).out()]];
+    const L = X.chanList(), first = L[0], keep = [], out = [mqttOff(), [34, W().b(6, X.cfg[6]).out()]]; if (locked()) prec = 0;
+    if (locked() && X.cfg[2]) out.push([42, 1], [34, W().b(2, patch(X.cfg[2], {2: null, 3: null, 4: null, 13: null})).out()]);
     L.forEach((c, k) => { let raw = c.raw; if (c.psk.length < 2) { if (k) return; raw = patch(raw, {2: crypto.getRandomValues(new Uint8Array(32)), 3: c.name || 'Group'}); } if (prec !== undefined) raw = place(raw, prec); keep.push(raw); });
     keep.forEach((raw, i) => out.push([33, X.mk(i, i ? 2 : 1, raw)])); for (let i = keep.length; i < 8; i++) if (X.chan(i).role) out.push([33, X.mk(i, 0, Z)]);
     return {out, newKey: first && first.psk.length < 2, drop: L.slice(1).filter(c => c.psk.length < 2)};
@@ -43,22 +48,24 @@
   X.privPlan = plan;
   X.fixPriv = () => {
     if (!audit()) return; const p = plan();
-    if (!confirm('Буде записано у вузол:\n• MQTT і публічну карту вимкнено\n• пакети з MQTT відкидаються' + (p.newKey ? '\n• основний канал отримає новий секретний ключ' : '') + (p.drop.length ? '\n• відкриті канали видалено: ' + p.drop.map(c => c.name || 'канал ' + c.i).join(', ') : '') + (p.newKey ? '\n\nВи перестанете чути загальну відкриту мережу. Щоб група вас чула, покажіть їй новий QR.' : '') + '\n\nПродовжити?')) return;
+    if (!confirm('Буде записано у вузол:\n• MQTT і публічну карту вимкнено\n• пакети з MQTT відкидаються' + (locked() ? '\n• вузол не передає свого місця нікому, його GPS вимкнено' : '') + (p.newKey ? '\n• основний канал отримає новий секретний ключ' : '') + (p.drop.length ? '\n• відкриті канали видалено: ' + p.drop.map(c => c.name || 'канал ' + c.i).join(', ') : '') + (p.newKey ? '\n\nВи перестанете чути загальну відкриту мережу. Щоб група вас чула, покажіть їй новий QR.' : '') + '\n\nПродовжити?')) return;
     X.apply(p.out, '🔒 Приватність записано.' + (p.newKey ? ' Тепер покажіть групі QR: вкладка «Вузол» → «QR і посилання».' : ''));
   };
   X.bindPriv = m => { m.querySelectorAll('[data-pvf]').forEach(b => b.onclick = X.fixPriv);
+    $('#pvk').onchange = e => { if (!e.target.checked && !confirm('Дозволити передавати місце?\n\nКоординати зможе бачити ваша група в закритому каналі. В інтернет вони однаково не йдуть.')) { e.target.checked = true; return; } localStorage.meshLoc = e.target.checked ? 'lock' : 'open'; render(); if (e.target.checked && X.on() && (audit() || []).length) X.fixPriv(); };
     $('#pvs').onclick = () => { const v = +$('#pvl').value, L = X.chanList(); if (audit().length) return alert('Спершу натисніть «🔒 Увімкнути приватність».'); X.apply(L.map(c => [33, X.mk(c.i, c.i ? 2 : 1, place(c.raw, v))])); }; };
 
   // ---------- SOS ----------
   let sosT = null, sosN = 0;
   const RX = /(-?\d{1,2}\.\d{3,})[,; ]+(-?\d{1,3}\.\d{3,})/;
-  const sosText = () => { const c = typeof myCall === 'function' ? myCall() : ''; return `🆘 SOS ${c ? c + ' ' : ''}${me.lat.toFixed(5)}, ${me.lon.toFixed(5)}${me.approx ? ' (приблизно, без GPS)' : ''} ${new Date().toTimeString().slice(0, 5)}`; };
-  function sosBtn() { const b = document.getElementById('msos'); if (b) b.textContent = sosT ? `⏹ Зупинити SOS (надіслано ${sosN})` : '🆘 SOS з координатами у закритий канал'; }
+  let sosLoc = false; const sosText = () => { const c = typeof myCall === 'function' ? myCall() : ''; return `🆘 SOS ${c ? c + ' ' : ''}${!sosLoc ? '(без координат)' : `${me.lat.toFixed(5)}, ${me.lon.toFixed(5)}${me.approx ? ' (приблизно, без GPS)' : ''}`} ${new Date().toTimeString().slice(0, 5)}`; };
+  function sosBtn() { const b = document.getElementById('msos'); if (b) b.textContent = sosT ? `⏹ Зупинити SOS (надіслано ${sosN})` : locked() ? '🆘 SOS у закритий канал' : '🆘 SOS з координатами у закритий канал'; }
   X.sosBtn = sosBtn; X.sosOff = () => { clearInterval(sosT); sosT = null; if (window.Android && Android.keepOn) Android.keepOn(false); sosBtn(); };
   X.sos = () => {
     if (sosT) { X.sosOff(); return; }
     if (!X.on()) return alert('Спершу підключіть вузол Meshtastic');
-    const a = audit(); if (!confirm(`Надіслати у канал «${X.chans[X.ch0()] || ''}»:\n${sosText()}\n\nПовтор кожні 2 хвилини, доки не зупините.${a && a.length ? '\n\n⚠ Вузол ще не приватний: ' + a[0] : ''}\nКоординати побачать усі учасники каналу.`)) return;
+    sosLoc = !locked() || confirm('🔒 Місце закрито. Додати координати лише до цього SOS, щоб вас знайшли?\n\nОК — додати. Скасувати — SOS піде без координат.');
+    const a = audit(); if (!confirm(`Надіслати у канал «${X.chans[X.ch0()] || ''}»:\n${sosText()}\n\nПовтор кожні 2 хвилини, доки не зупините.${a && a.length ? '\n\n⚠ Вузол ще не приватний: ' + a[0] : ''}${sosLoc ? '\nКоординати побачать усі учасники каналу.' : ''}`)) return;
     if (!X.sendText(sosText(), 0xffffffff, true)) return;
     sosN = 1; if (window.Android && Android.keepOn) Android.keepOn(true);
     sosT = setInterval(() => { if (sosN >= 30) return X.sosOff(); if (X.on() && X.isClosed(X.ch0())) { X.sendText(sosText(), 0xffffffff, true); sosN++; sosBtn(); } }, 120000); sosBtn();
