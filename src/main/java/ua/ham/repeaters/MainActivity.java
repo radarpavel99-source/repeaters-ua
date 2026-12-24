@@ -210,7 +210,7 @@ public class MainActivity extends Activity {
     if (live == this) live = null;
     if (MeshService.ui == this) MeshService.ui = null;
     if (meshOn) { meshOn = false; MeshService.end(this); }
-    termOn = false; atsOn = false; if (atsL != null) atsL.stop(); mcOn = false; if (mcL != null) mcL.stop(); sdrX.shutdown(); if (sdrL != null) sdrL.stop(); if (sdrA != null) try { sdrA.release(); } catch (Exception ignored) {} super.onDestroy();
+    termOn = false; atsOn = false; if (atsL != null) atsL.stop(); mcOn = false; if (mcL != null) mcL.stop(); sdrX.shutdown(); if (sdrL != null) sdrL.stop(); if (sdrA != null) try { sdrA.release(); } catch (Exception ignored) {} if (sdrRc != null) sdrRc.stop(); if (sdrMp != null) sdrMp.release(); super.onDestroy();
   }
   void notePerm() { if (Build.VERSION.SDK_INT >= 33 && MeshService.bg(this) && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) runOnUiThread(() -> requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2)); }
   File espDir() { File d = new File(getExternalFilesDir(null), "esp"); d.mkdirs(); return d; }
@@ -231,6 +231,9 @@ public class MainActivity extends Activity {
   final java.util.concurrent.ExecutorService sdrX = java.util.concurrent.Executors.newSingleThreadExecutor();
   SdrLink sdrL; android.media.AudioTrack sdrA;
   static String hex(byte[] b) { StringBuilder s = new StringBuilder(); for (byte x : b) s.append(Character.forDigit(x >> 4 & 15, 16)).append(Character.forDigit(x & 15, 16)); return s.toString(); }
+  volatile boolean sdrAuto, sdrPcm, sdrMute; SdrRec sdrRc; android.media.MediaPlayer sdrMp;
+  synchronized SdrRec rec() { if (sdrRc == null) sdrRc = new SdrRec(new File(getFilesDir(), "sdr")); return sdrRc; }
+  File sdrFile(String n) { return n.matches("sdr_[0-9A-Za-z_]+\\.wav") ? new File(rec().dir, n) : null; }
   void sdrUsb() {
     UsbManager um = (UsbManager) getSystemService(Context.USB_SERVICE); android.hardware.usb.UsbDevice d = null; for (android.hardware.usb.UsbDevice x : um.getDeviceList().values()) if (RtlUsb.known(x.getVendorId(), x.getProductId())) d = x;
     if (d == null) { js("sdrState(0," + JSONObject.quote(um.getDeviceList().isEmpty() ? "Приймача не видно. Вставте його через перехідник OTG. На деяких телефонах OTG вмикають у налаштуваннях." : "Підключено інший USB-пристрій, а не RTL-SDR.") + ")"); return; }
@@ -250,8 +253,11 @@ public class MainActivity extends Activity {
       public void level(double f, double q, double d, int c) { js("sdrLvl(" + n(f) + "," + n(q) + "," + n(d) + "," + c + ")"); }
       public void spec(double a, double b, float[] v) { StringBuilder s = new StringBuilder("sdrSpec(" + n(a) + "," + n(b) + ",["); for (float x : v) s.append(Math.round(x)).append(','); js(s.append("])").toString()); }
       public void peaks(double[] f, double[] q) { if (f.length == 0) return; StringBuilder s = new StringBuilder("sdrPeaks(["); for (int i = 0; i < f.length; i++) s.append('[').append(n(f[i])).append(',').append(n(q[i])).append("],"); js(s.append("])").toString()); }
-      public void hit(double f, double q, String m, boolean on) { js("sdrHit(" + n(f) + "," + n(q) + ",'" + m + "'," + on + ")"); }
+      public void hit(double f, double q, String m, boolean on) { if (sdrAuto) { if (on) rec().start(f, m); else { rec().stop(); rec().trim(); js("sdrRecs()"); } } js("sdrHit(" + n(f) + "," + n(q) + ",'" + m + "'," + on + ")"); }
+      public void msg(String k, String v) { js("sdrMsg('" + k + "','" + v + "')"); }
+      public void wf(double c, byte[] w) { js("sdrWf(" + n(c) + ",'" + SdrDec.b64(w) + "')"); }
       public void pcm(short[] a, int n) {
+        rec().put(a, n); if (sdrPcm) { byte[] b = new byte[2 * n]; for (int i = 0; i < n; i++) { b[2 * i] = (byte) a[i]; b[2 * i + 1] = (byte) (a[i] >> 8); } js("sdrPcm('" + SdrDec.b64(b) + "')"); } if (sdrMute) return;
         try {
           if (sdrA == null) { sdrA = new android.media.AudioTrack(new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build(), new android.media.AudioFormat.Builder().setSampleRate(48000).setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build(), 48000, android.media.AudioTrack.MODE_STREAM, android.media.AudioManager.AUDIO_SESSION_ID_GENERATE); sdrA.play(); }
           sdrA.write(a, 0, n, android.media.AudioTrack.WRITE_NON_BLOCKING);
@@ -1156,7 +1162,21 @@ public class MainActivity extends Activity {
     /** Приймач у самому телефоні: rtl_tcp запускає окремий застосунок-драйвер. */
     /** Приймач, вставлений у телефон. */
     @JavascriptInterface public void sdrOtg() { runOnUiThread(() -> sdrUsb()); }
-    @JavascriptInterface public void sdrStop() { sdr().stop(); }
+    @JavascriptInterface public void sdrStop() { rec().stop(); sdr().stop(); }
+    /** Водоспад: надсилати спектр 10 разів на секунду. */
+    @JavascriptInterface public void sdrWater(boolean on) { sdr().wfOn = on; }
+    @JavascriptInterface public void sdrView(double c, double f) { sdrX.execute(() -> sdr().view(c, f)); }
+    /** Звук у декодери застосунку (FT8, SSTV, Морзе…). */
+    @JavascriptInterface public void sdrToJs(boolean on, boolean mute) { sdrPcm = on; sdrMute = mute; }
+    @JavascriptInterface public void sdrRec(boolean on, double f, String mode) { if (on) rec().start(f, mode.replaceAll("[^A-Z]", "")); else { rec().stop(); js("sdrRecs()"); } }
+    @JavascriptInterface public void sdrAutoRec(boolean on) { sdrAuto = on; if (!on) { rec().stop(); js("sdrRecs()"); } }
+    @JavascriptInterface public String sdrRecList() { JSONArray a = new JSONArray(); File[] l = rec().dir.listFiles(); if (l != null) { java.util.Arrays.sort(l, (x, y) -> y.getName().compareTo(x.getName())); for (File x : l) if (rec().f == null || !x.equals(rec().cur)) a.put(new JSONArray().put(x.getName()).put(x.length())); } return a.toString(); }
+    @JavascriptInterface public void sdrRecPlay(String n) { runOnUiThread(() -> { try { if (sdrMp != null) { sdrMp.release(); sdrMp = null; } File f = sdrFile(n); if (f == null) { js("sdrPlayed()"); return; } android.media.MediaPlayer m = sdrMp = new android.media.MediaPlayer(); m.setDataSource(f.getPath()); m.setOnCompletionListener(x -> js("sdrPlayed()")); m.prepare(); m.start(); } catch (Exception e) { js("sdrPlayed()"); } }); }
+    @JavascriptInterface public void sdrRecDel(String n) { File f = sdrFile(n); if (f != null) f.delete(); }
+    @JavascriptInterface public String sdrRecSave(String n) {
+      if (Build.VERSION.SDK_INT < 29) return "Потрібен Android 10 або новіший"; File f = sdrFile(n); if (f == null || !f.exists()) return "Запису вже немає";
+      try { android.content.ContentValues v = new android.content.ContentValues(); v.put(android.provider.MediaStore.Downloads.DISPLAY_NAME, n); v.put(android.provider.MediaStore.Downloads.MIME_TYPE, "audio/wav"); Uri u = getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v); try (java.io.OutputStream o = getContentResolver().openOutputStream(u)) { Files.copy(f.toPath(), o); } return "Збережено в «Завантаження»: " + n; } catch (Exception e) { return "Помилка: " + e.getMessage(); }
+    }
     @JavascriptInterface public void sdrGain(int g) { sdrX.execute(() -> sdr().gain(g)); }
     @JavascriptInterface public void sdrHf(int v) { sdrX.execute(() -> sdr().hf = v); }
     @JavascriptInterface public void sdrPpm(int p) { sdrX.execute(() -> sdr().ppm(p)); }
