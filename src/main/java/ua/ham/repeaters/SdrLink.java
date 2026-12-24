@@ -23,7 +23,7 @@ public class SdrLink {
         s.setReceiveBufferSize(1 << 18); s.connect(new InetSocketAddress(host, port), 6000); s.setSoTimeout(6000); s.setTcpNoDelay(true);
         InputStream in = s.getInputStream(); byte[] h = new byte[12]; full(in, h, 12); if (h[0] != 'R' || h[1] != 'T' || h[2] != 'L') throw new Exception("за цією адресою не rtl_tcp");
         synchronized (this) { if (gen != my) return; sock = s; out = new DataOutputStream(s.getOutputStream()); on = was = true; }
-        cmd(2, FS); cmd(5, ppm); applyGain(); reset(); if (fq > 0) retune(); cb.state(1, tuner(h[7]));
+        ds = -1; cmd(2, FS); cmd(5, ppm); applyGain(); reset(); if (fq > 0) retune(); cb.state(1, tuner(h[7]));
         byte[] b = new byte[32768]; while (gen == my) { full(in, b, b.length); feed(b); }
       } catch (Exception e) { if (gen == my) { on = false; gen++; cb.state(0, was ? "Зв'язок із приймачем утрачено." : "Приймач не відповідає: " + (e instanceof java.net.SocketTimeoutException || e instanceof java.net.ConnectException ? "перевірте адресу, порт і чи запущено rtl_tcp" : e.getMessage())); } }
     }, "sdr").start();
@@ -34,34 +34,38 @@ public class SdrLink {
   public void stop() { boolean was; synchronized (this) { was = on; on = false; gen++; out = null; try { if (sock != null) sock.close(); } catch (Exception ignored) {} sock = null; } if (was) cb.state(0, "Відключено."); }
 
   // ---------- налаштування ----------
+  /** Нижче 24 МГц: 0 — не приймає, 3 — RTL-SDR Blog V3 (пряме оцифрування), 4 — V4 (перетворювач у драйвері), 120 чи 125 — зовнішній конвертер, МГц. */
+  volatile int hf; int ds = -1, sgn = 1;
+  /** Настроїти приймач; режим прямого оцифрування перемикаємо лише за потреби. */
+  void center(double c, double f) { int d = hf == 3 && f < 24e6 ? 2 : 0; if (d != ds) { ds = d; cmd(9, d); } cmd(1, (int) Math.round(c + (hf > 100 && f < 24e6 ? hf * 1e6 : 0))); skip = stale; }
   int ppm, gain = -1; volatile boolean dirty; double fq; String mode = "FM", dec = ""; boolean audio; double sq = 0;
   void applyGain() { cmd(8, 0); if (gain < 0) cmd(3, 0); else { cmd(3, 1); cmd(4, gain); } }
   public synchronized void gain(int g) { gain = g; applyGain(); }
   public synchronized void ppm(int p) { ppm = p; cmd(5, p); }
   /** f у герцах; dec: aprs, rs41 або порожньо; sq — поріг шумодава, дБ. */
   public synchronized void tune(double f, String m, String d, boolean au, double s) { sweep = null; boolean same = d.equals(dec) && m.equals(mode); fq = f; mode = m; dec = d; audio = au; sq = s; if (!same) dirty = true; if (f > 0) retune(); }
-  void retune() { cmd(1, (int) Math.round(fq - FS / 4.0)); skip = stale; }
+  void retune() { sgn = fq < 1e6 ? -1 : 1; center(fq - sgn * FS / 4.0, fq); }
   int skip;
 
   // ---------- сканер ----------
   /** Ділянка: {від, до, крок, ширина каналу}. */
-  public static class Rng { double lo, hi, st, bw; String mode; Rng(double a, double b, double s, String m) { lo = a; hi = b; st = s; mode = m; bw = bw(m); } }
-  static double bw(String m) { return m.equals("AM") ? 7000 : m.equals("USB") || m.equals("LSB") ? 2800 : 11000; }
+  public static class Rng { double lo, hi, st, bw; String mode; boolean mute; Rng(double a, double b, double s, String m) { lo = a; hi = b; st = s; mode = m; bw = bw(m); } }
+  static double bw(String m) { return m.equals("WFM") ? 180000 : m.equals("AM") ? 7000 : m.equals("USB") || m.equals("LSB") ? 2800 : 11000; }
   volatile Rng[] sweep; boolean listen; double thr = 10; int ri, st, quiet, held; double ci; final Set<Long> ban = Collections.synchronizedSet(new HashSet<>()); final Map<Long, Integer> rest = new HashMap<>(); final ArrayDeque<double[]> cand = new ArrayDeque<>(); volatile boolean nextReq, hold; int sweeps;
   public synchronized void scan(Rng[] r, boolean li, double t) { listen = li; thr = t; ri = 0; ci = 0; st = 0; cand.clear(); rest.clear(); nextReq = hold = false; sweeps = 0; dec = ""; audio = false; sweep = r.length == 0 ? null : r; if (sweep != null) step(); }
   public void next() { nextReq = true; hold = false; }
   static final double SPAN = 800000;
-  void step() { Rng r = sweep[ri]; double c = Math.min(r.lo + SPAN / 2 + ci * SPAN, Math.max(r.hi - SPAN / 2, r.lo + SPAN / 2)); if (r.hi - r.lo <= SPAN) c = r.hi + 60000; cc = c; cmd(1, (int) c); skip = stale; st = 0; nav = 0; Arrays.fill(acc, 0); fp = 0; }
+  void step() { Rng r = sweep[ri]; double c = Math.min(r.lo + SPAN / 2 + ci * SPAN, Math.max(r.hi - SPAN / 2, r.lo + SPAN / 2)); if (r.hi - r.lo <= SPAN) c = r.hi + 60000; cc = c; center(c, r.hi); st = 0; nav = 0; Arrays.fill(acc, 0); fp = 0; }
   double cc; // вузьку ділянку слухаємо збоку, щоб вона не потрапила на пік у центрі
   void advance() { Rng r = sweep[ri]; ci++; if (r.lo + ci * SPAN >= r.hi) { ci = 0; ri++; if (ri >= sweep.length) { ri = 0; sweeps++; rest.values().removeIf(v -> v < sweeps); } } step(); }
   void sweepDone() {
-    Rng r = sweep[ri]; double fl = floor(), nb = r.bw / BIN; boolean usb = r.mode.equals("USB"), lsb = r.mode.equals("LSB"); List<double[]> l = new ArrayList<>();
+    Rng r = sweep[ri]; boolean wide = r.bw > 1e5; double fl = floor(wide ? .1 : .4); for (int i = -3; i <= 3; i++) acc[N / 2 + i] = Math.min(acc[N / 2 + i], (acc[N / 2 - 5] + acc[N / 2 + 5]) / 2); double nb = r.bw / BIN; boolean usb = r.mode.equals("USB"), lsb = r.mode.equals("LSB"); List<double[]> l = new ArrayList<>();
     double a = Math.max(r.lo, cc - FS * .44), b = Math.min(r.hi, cc + FS * .44);
-    for (double f = r.lo + Math.ceil((a - r.lo) / r.st) * r.st; f <= b + 1; f += r.st) { double m = usb ? f + 1500 : lsb ? f - 1500 : f; if (Math.abs(m - cc) < r.bw / 2 + 2500) continue; double p = band(m - cc, r.bw); l.add(new double[]{f, 10 * Math.log10(p / (fl * nb) + 1e-9)}); }
+    for (double f = r.lo + Math.ceil((a - r.lo) / r.st) * r.st; f <= b + 1; f += r.st) { double m = usb ? f + 1500 : lsb ? f - 1500 : f; if (!wide && Math.abs(m - cc) < r.bw / 2 + 2500) continue; double p = band(m - cc, r.bw); l.add(new double[]{f, 10 * Math.log10(p / (fl * nb) + 1e-9)}); }
     List<double[]> o = new ArrayList<>(); l.sort((x, y) -> Double.compare(y[1], x[1])); for (double[] x : l) { if (x[1] < thr || o.size() > 30) break; boolean ok = !ban.contains(Math.round(x[0] / 1000)); for (double[] y : o) if (Math.abs(y[0] - x[0]) < r.bw * 1.6) ok = false; if (ok) o.add(x); }
     int w = (int) ((b - a) / BIN), g = Math.max(1, w / 160); float[] s = new float[Math.max(1, w / g)]; int i0 = (int) ((a - cc) / BIN) + N / 2; for (int i = 0; i < s.length; i++) { double m = 0; for (int j = 0; j < g; j++) m = Math.max(m, acc[Math.min(N - 1, Math.max(0, i0 + i * g + j))]); s[i] = (float) (10 * Math.log10(m / fl + 1e-9)); }
     cb.spec(a, b, s); double[] pf = new double[o.size()], ps = new double[o.size()]; for (int i = 0; i < pf.length; i++) { pf[i] = o.get(i)[0]; ps[i] = o.get(i)[1]; } cb.peaks(pf, ps);
-    cand.clear(); if (listen) for (double[] x : o) if (!rest.containsKey(Math.round(x[0] / 1000))) cand.add(x); pick();
+    cand.clear(); if (listen && !r.mute) for (double[] x : o) if (!rest.containsKey(Math.round(x[0] / 1000))) cand.add(x); pick();
   }
   void pick() { double[] c = cand.poll(); if (c == null) { advance(); return; } fq = c[0]; mode = sweep[ri].mode; build(); retune(); st = 1; quiet = held = 0; audio = false; }
   /** Викликається кожні 100 мс, коли сканер стоїть на частоті. */
@@ -80,17 +84,18 @@ public class SdrLink {
   }
   static final float[] COS = new float[N], SIN = new float[N]; static { for (int i = 0; i < N; i++) { COS[i] = (float) Math.cos(2 * Math.PI * i / N); SIN[i] = (float) Math.sin(2 * Math.PI * i / N); } }
   /** Рівень шуму в одній смужці: нижня частина розподілу, щоб сигнали його не піднімали. */
-  double floor() { double[] c = Arrays.copyOfRange(acc, N / 10, N - N / 10); Arrays.sort(c); return Math.max(1e-12, c[c.length * 2 / 5]); }
+  double floor() { return floor(.4); }
+  double floor(double k) { double[] c = Arrays.copyOfRange(acc, N / 10, N - N / 10); Arrays.sort(c); return Math.max(1e-12, c[(int) (c.length * k)] / (k < .2 ? .65 : 1)); }
   double band(double off, double bw) { double p = 0; int a = (int) Math.round((off - bw / 2) / BIN) + N / 2, b = (int) Math.round((off + bw / 2) / BIN) + N / 2; for (int i = Math.max(0, a); i <= Math.min(N - 1, b); i++) p += acc[i]; return p; }
 
   // ---------- канал: 960k → 240k → 48k ----------
   static float[] fir(int n, double fc) { float[] h = new float[n]; double s = 0; for (int i = 0; i < n; i++) { double x = i - (n - 1) / 2.0, w = .54 - .46 * Math.cos(2 * Math.PI * i / (n - 1)), v = (x == 0 ? 2 * fc : Math.sin(2 * Math.PI * fc * x) / (Math.PI * x)) * w; h[i] = (float) v; s += v; } for (int i = 0; i < n; i++) h[i] /= s; return h; }
   static class Dec { final float[] h, a, b; final int m; int p, c; float re, im; Dec(float[] h, int m) { this.h = h; this.m = m; a = new float[h.length * 2]; b = new float[h.length * 2]; }
     boolean put(float x, float y) { int n = h.length; a[p] = a[p + n] = x; b[p] = b[p + n] = y; if (++p == n) p = 0; if (++c < m) return false; c = 0; float r = 0, i = 0; for (int k = 0; k < n; k++) { r += h[k] * a[p + k]; i += h[k] * b[p + k]; } re = r; im = i; return true; } }
-  Dec d1, d2, d3; int ph; float lr, li; double afc, deemp, agc, dcA, hp; long n48; final short[] pc = new short[4800]; int pn; double lv, gate; int ln, clip, seen; Afsk afsk; Gfsk gfsk;
+  Dec d1, d2, d3; boolean wfm; int ph; float lr, li; double afc, deemp, agc, dcA, hp; long n48; final short[] pc = new short[4800]; int pn; double lv, gate, wp; int ln, clip, seen; Afsk afsk; Gfsk gfsk;
   synchronized void reset() { build(); ph = 0; fp = 0; nav = 0; Arrays.fill(acc, 0); pn = 0; ln = 0; lv = 0; }
   void build() {
-    d1 = new Dec(fir(33, 60000.0 / FS), 4); d2 = new Dec(fir(121, (dec.equals("rs41") ? 7500 : dec.equals("aprs") ? 9000 : mode.equals("FM") ? 7000 : mode.equals("AM") ? 4200 : 5000) / 240000.0), 5); d3 = mode.endsWith("SB") ? new Dec(fir(129, 1300 / 48000.0), 1) : null;
+    boolean w = wfm = mode.equals("WFM") && dec.isEmpty(); d1 = new Dec(fir(33, (w ? 105000.0 : 60000.0) / FS), 4); d2 = new Dec(fir(121, (w ? 15000 : dec.equals("rs41") ? 7500 : dec.equals("aprs") ? 9000 : mode.equals("FM") ? 7000 : mode.equals("AM") ? 4200 : 5000) / 240000.0), 5); d3 = mode.endsWith("SB") ? new Dec(fir(129, 1300 / 48000.0), 1) : null;
     afsk = dec.equals("aprs") ? new Afsk(cb) : null; gfsk = dec.equals("rs41") ? new Gfsk(cb) : null; afc = deemp = dcA = hp = gate = 0; agc = .01; dirty = false;
   }
   synchronized void feed(byte[] b) {
@@ -100,19 +105,22 @@ public class SdrLink {
       int u = b[i] & 255, w = b[i + 1] & 255; float x = (u - 127.4f) / 128, y = (w - 127.4f) / 128; if (u == 0 || u == 255 || w == 0 || w == 255) clip++; seen++;
       if (fp < N && (sw || nav < 8)) { fr[fp] = x * win[fp]; fi[fp] = y * win[fp]; if (++fp == N) { fft(); fp = 0; if (sw && nav >= 14) { sweepDone(); return; } } }
       if (sw || fq == 0) continue;
-      float r, m; switch (ph++ & 3) { case 0: r = x; m = y; break; case 1: r = y; m = -x; break; case 2: r = -x; m = -y; break; default: r = -y; m = x; } // −fs/4
-      if (d1.put(r, m) && d2.put(d1.re, d1.im) && chan(d2.re, d2.im)) return;
+      float r, m; if (sgn < 0) y = -y; switch (ph++ & 3) { case 0: r = x; m = y; break; case 1: r = y; m = -x; break; case 2: r = -x; m = -y; break; default: r = -y; m = x; } if (sgn < 0) m = -m; // −fs/4; для найнижчих частот приймач стоїть вище за сигнал
+      if (!d1.put(r, m)) continue;
+      if (wfm) { float p = d1.re, q = d1.im; double d = Math.atan2(q * lr - p * li, p * lr + q * li); lr = p; li = q; wp = p * p + q * q; if (d2.put((float) d, 0) && chan(d2.re, 0)) return; continue; }
+      if (d2.put(d1.re, d1.im) && chan(d2.re, d2.im)) return;
     }
   }
   boolean chan(float r, float i) {
-    double p = r * r + i * i; lv += p; double au = 0; boolean ssb = d3 != null;
-    if (gfsk != null || afsk != null || mode.equals("FM")) {
+    double p = wfm ? wp : r * r + i * i; lv += p; double au = 0; boolean ssb = d3 != null;
+    if (wfm) { deemp += (r - deemp) * .34; hp += (deemp - hp) * .004; au = (deemp - hp) * .4; }
+    else if (gfsk != null || afsk != null || mode.equals("FM")) {
       double d = Math.atan2(i * lr - r * li, r * lr + i * li); lr = r; li = i; afc += (d - afc) * .001; double z = d - afc;
       if (gfsk != null) gfsk.put(z); if (afsk != null) afsk.put(z); deemp += (d - deemp) * .12; hp += (deemp - hp) * .02; au = (deemp - hp) * 1.6;
     } else if (!ssb) { double e = Math.sqrt(p); dcA += (e - dcA) * .003; au = (e - dcA) / Math.max(1e-4, dcA) * .5; }
     else { boolean lsb = mode.equals("LSB"); int k = (int) (n48 % 32); double c = CS[k], s = lsb ? -CS[(k + 24) & 31] : CS[(k + 24) & 31]; d3.put((float) (r * c + i * s), (float) (i * c - r * s)); double v = d3.re * c - d3.im * s; agc = Math.max(Math.abs(v), agc * .99995); au = v / Math.max(1e-4, agc) * .6; }
     n48++; pc[pn++] = (short) (Math.max(-1, Math.min(1, au * gate)) * 28000); if (++ln < 4800) return false;
-    double fl = floor(), q = nav > 0 ? 10 * Math.log10(band((mode.equals("USB") ? 1500 : mode.equals("LSB") ? -1500 : 0) + FS / 4.0, dec.isEmpty() ? bw(mode) : 11000) / (fl * bw(dec.isEmpty() ? mode : "FM") / BIN) + 1e-9) : 0;
+    double fl = floor(wfm ? .1 : .4), q = nav > 0 ? 10 * Math.log10(band((mode.equals("USB") ? 1500 : mode.equals("LSB") ? -1500 : 0) + sgn * FS / 4.0, dec.isEmpty() ? bw(mode) : 11000) / (fl * bw(dec.isEmpty() ? mode : "FM") / BIN) + 1e-9) : 0;
     boolean op = q >= sq; if (audio && (op || gate > 0)) cb.pcm(pc, pn); gate = audio && op ? 1 : 0; pn = 0; cb.level(fq, q, 10 * Math.log10(lv / ln + 1e-12), seen == 0 ? 0 : (int) (1000L * clip / seen)); ln = 0; lv = 0; clip = seen = 0; Arrays.fill(acc, 0); nav = 0; fp = 0;
     if (sweep != null) { park(q); return st == 0 || skip > 0; } return false;
   }

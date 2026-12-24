@@ -1152,9 +1152,10 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void sdrOtg() { runOnUiThread(() -> { try { sdr().stop(); sdrPort = 14423 + new java.util.Random().nextInt(500); startActivityForResult(new Intent(Intent.ACTION_VIEW, Uri.parse("iqsrc://-a 127.0.0.1 -p " + sdrPort + " -s " + SdrLink.FS)), 9); } catch (android.content.ActivityNotFoundException e) { js("sdrState(4,'')"); } }); }
     @JavascriptInterface public void sdrStop() { sdr().stop(); }
     @JavascriptInterface public void sdrGain(int g) { sdrX.execute(() -> sdr().gain(g)); }
+    @JavascriptInterface public void sdrHf(int v) { sdrX.execute(() -> sdr().hf = v); }
     @JavascriptInterface public void sdrPpm(int p) { sdrX.execute(() -> sdr().ppm(p)); }
     @JavascriptInterface public void sdrTune(double f, String mode, String dec, boolean audio, double sq) { sdrX.execute(() -> sdr().tune(f, mode, dec, audio, sq)); }
-    @JavascriptInterface public void sdrScan(String json, boolean listen, double thr) { sdrX.execute(() -> { try { JSONArray a = new JSONArray(json); SdrLink.Rng[] r = new SdrLink.Rng[a.length()]; for (int i = 0; i < r.length; i++) { JSONArray x = a.getJSONArray(i); r[i] = new SdrLink.Rng(x.getDouble(0), x.getDouble(1), Math.max(500, x.getDouble(2)), x.getString(3)); } sdr().scan(r, listen, thr); } catch (Exception ignored) {} }); }
+    @JavascriptInterface public void sdrScan(String json, boolean listen, double thr) { sdrX.execute(() -> { try { JSONArray a = new JSONArray(json); SdrLink.Rng[] r = new SdrLink.Rng[a.length()]; for (int i = 0; i < r.length; i++) { JSONArray x = a.getJSONArray(i); r[i] = new SdrLink.Rng(x.getDouble(0), x.getDouble(1), Math.max(500, x.getDouble(2)), x.getString(3)); r[i].mute = x.optInt(4) == 1; } sdr().scan(r, listen, thr); } catch (Exception ignored) {} }); }
     @JavascriptInterface public void sdrNext() { sdr().next(); }
     @JavascriptInterface public void sdrHold(boolean h) { sdr().hold = h; }
     @JavascriptInterface public void sdrBan(String json) { try { JSONArray a = new JSONArray(json); java.util.Set<Long> s = sdr().ban; s.clear(); for (int i = 0; i < a.length(); i++) s.add(a.getLong(i)); } catch (Exception ignored) {} }
