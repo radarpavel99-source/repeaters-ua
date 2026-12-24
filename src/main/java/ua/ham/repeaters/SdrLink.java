@@ -23,13 +23,17 @@ public class SdrLink {
         s.setReceiveBufferSize(1 << 18); s.connect(new InetSocketAddress(host, port), 6000); s.setSoTimeout(6000); s.setTcpNoDelay(true);
         InputStream in = s.getInputStream(); byte[] h = new byte[12]; full(in, h, 12); if (h[0] != 'R' || h[1] != 'T' || h[2] != 'L') throw new Exception("за цією адресою не rtl_tcp");
         synchronized (this) { if (gen != my) return; sock = s; out = new DataOutputStream(s.getOutputStream()); on = was = true; }
-        ds = -1; rate = FS; cmd(2, FS); cmd(5, ppm); applyGain(); reset(); if (fq > 0) retune(); cb.state(1, tuner(h[7]));
+        ds = -1; rate = FS; cmd(2, FS); cmd(5, ppm); applyGain(); reset(); if (fq > 0) retune(); cb.state(1, h[4] == 'U' ? "RTL-SDR" + (h[5] == 3 || h[5] == 4 ? " Blog V" + h[5] : "") + " через Wi-Fi" : tuner(h[7]));
         byte[] b = new byte[32768]; while (gen == my) { full(in, b, b.length); feed(b); }
       } catch (Exception e) { if (gen == my) { on = false; gen++; cb.state(4, was ? "Зв'язок із приймачем утрачено." : "Приймач не відповідає: " + (e instanceof java.net.SocketTimeoutException || e instanceof java.net.ConnectException ? "перевірте адресу, порт і чи запущено rtl_tcp" : e.getMessage())); } }
     }, "sdr").start();
   }
   /** Приймач, під'єднаний до телефона. read заповнює блок цілком або повертає від'ємне число. */
   public interface Usb extends RtlUsb.Io { String man(); String prod(); void start(); int read(byte[] b); void close(); }
+  /** Коли приймачем користується інший пристрій через мережу, дані йдуть йому. */
+  volatile Lan.Tap tap;
+  /** Повернути приймач собі: ті самі налаштування, що були до віддавання. */
+  synchronized void back() { if (dev == null) return; ds = -1; rate = FS; cmd(2, FS); cmd(5, ppm); applyGain(); reset(); if (sweep != null) step(); else if (fq > 0) retune(); }
   RtlUsb dev; Thread usbT; final ArrayDeque<byte[]> q = new ArrayDeque<>(); int lost; volatile int same, fails; // same — блоків поспіль без жодної зміни, fails — команд поспіль без відповіді
   public void openUsb(Usb u) {
     stop(); final int my = ++gen; final Thread prev = usbT; cb.state(3, "Готую приймач…");
@@ -40,7 +44,7 @@ public class SdrLink {
         synchronized (this) { if (gen != my) return; dev = d; rate = FS; on = was = true; same = fails = 0; stale = 65536; q.clear(); ds = 0; cmd(5, ppm); applyGain(); reset(); if (fq > 0) retune(); }
         rd = new Thread(() -> { while (gen == my) { byte[] b = new byte[32768]; boolean bad = u.read(b) < 0; if (!bad) { int i = 1; while (i < b.length && b[i] == b[0]) i++; same = i == b.length ? same + 1 : 0; bad = same > 200 || fails > 5; } if (bad) { synchronized (q) { lost = my; q.notifyAll(); } return; } synchronized (q) { if (q.size() > 15) q.clear(); q.add(b); q.notifyAll(); } } }, "sdr-usb"); rd.setPriority(Thread.MAX_PRIORITY); rd.start();
         cb.state(1, d.model());
-        while (gen == my) { byte[] b; synchronized (q) { while ((b = q.poll()) == null && gen == my && lost != my) q.wait(300); } if (b != null) feed(b); else if (lost == my) break; }
+        while (gen == my) { byte[] b; synchronized (q) { while ((b = q.poll()) == null && gen == my && lost != my) q.wait(300); } Lan.Tap tp = tap; if (b != null) { if (tp != null) tp.put(b); else feed(b); } else if (lost == my) break; }
         if (gen == my) { on = false; gen++; cb.state(4, err); }
       } catch (Exception e) { if (gen == my) { on = false; gen++; cb.state(4, was ? err : "Приймач не запустився: " + e.getMessage() + "."); } }
       finally { synchronized (this) { if (dev == d) { dev = null; stale = 262144 + 115200; } if (d != null) d.close(); } if (rd != null) try { rd.join(2500); } catch (InterruptedException ignored) {} u.close(); }
@@ -54,7 +58,7 @@ public class SdrLink {
   }
   static String tuner(int t) { String[] n = {"", "E4000", "FC0012", "FC0013", "FC2580", "R820T", "R828D"}; return t > 0 && t < n.length ? n[t] : "приймач"; }
   static void full(InputStream in, byte[] b, int n) throws Exception { int o = 0; while (o < n) { int r = in.read(b, o, n - o); if (r < 0) throw new Exception("з'єднання закрито"); o += r; } }
-  synchronized void cmd(int c, int v) { try { if (dev != null) { for (int i = 0; ; i++) try { local(c, v); fails = 0; break; } catch (RuntimeException e) { if (("" + e.getMessage()).startsWith("частота")) break; fails++; if (i > 1) break; } } else if (out != null) { byte[] b = {(byte) c, (byte) (v >>> 24), (byte) (v >>> 16), (byte) (v >>> 8), (byte) v}; out.write(b); out.flush(); } } catch (Exception ignored) {} }
+  synchronized void cmd(int c, int v) { if (tap != null && !Thread.currentThread().getName().equals("lan-sdr")) return; /* приймачем керує інший пристрій; своє повернемо в back() */ try { if (dev != null) { for (int i = 0; ; i++) try { local(c, v); fails = 0; break; } catch (RuntimeException e) { if (("" + e.getMessage()).startsWith("частота")) break; fails++; if (i > 1) break; } } else if (out != null) { byte[] b = {(byte) c, (byte) (v >>> 24), (byte) (v >>> 16), (byte) (v >>> 8), (byte) v}; out.write(b); out.flush(); } } catch (Exception ignored) {} }
   public void stop() { boolean was; synchronized (this) { was = on; on = false; gen++; out = null; try { if (sock != null) sock.close(); } catch (Exception ignored) {} sock = null; dev = null; stale = 262144 + 115200; } if (was) cb.state(0, "Відключено."); }
 
   // ---------- налаштування ----------
@@ -100,7 +104,7 @@ public class SdrLink {
   void pick() { double[] c = cand.poll(); if (c == null) { advance(); return; } fq = c[0]; mode = sweep[ri].mode; build(); retune(); st = 1; quiet = held = 0; audio = false; }
   /** Викликається кожні 100 мс, коли сканер стоїть на частоті. */
   void park(double snr) {
-    if (st == 1) { if (snr < thr - 2) { pick(); return; } st = 2; audio = !digi; sq = thr - 4; nextReq = false; if (digi) cb.msg("dgh", hz(fq) + "|" + Math.round(snr) + "|1"); else cb.hit(fq, snr, mode, true); return; }
+    if (st == 1) { if (snr < thr - 2) { if (!digi || ++held > 3) pick(); return; } /* DMR передає імпульсами: один тихий вимір ще нічого не означає */ held = 0; st = 2; audio = !digi; sq = thr - 4; nextReq = false; if (digi) cb.msg("dgh", hz(fq) + "|" + Math.round(snr) + "|1"); else cb.hit(fq, snr, mode, true); return; }
     held++; quiet = snr < thr - 4 ? quiet + 1 : 0; boolean stuck = held > 300 && !hold; // пів хвилини без паузи — радше завада: лишаємо в спокої на 20 проходів
     if (digi) { boolean f = dig != null && dig.type != null, no = !f && held > 25, end = quiet > (f ? 15 : 8); if (nextReq || !hold && (no || end || held > 100)) { rest.put(Math.round(fq / 1000), sweeps + (nextReq || no ? 20 : 2)); nextReq = false; cb.msg("dgh", hz(fq) + "|" + Math.round(snr) + "|" + (f ? "0" : no ? "?" : "-")); pick(); } return; }
     if (nextReq || stuck || quiet > 20 && !hold) { if (nextReq || stuck) rest.put(Math.round(fq / 1000), sweeps + 20); nextReq = false; audio = false; cb.hit(fq, snr, mode, false); pick(); }
@@ -137,7 +141,7 @@ public class SdrLink {
     if (dirty) build(); if (adsb != null) { adsb.put(b); for (int i = 0; i < b.length; i += 16) { int u = b[i] & 255; if (u == 0 || u == 255) rawC++; } if ((rawN += b.length) > 1000000) { cb.level(fq, 0, 0, (int) (16000L * rawC / rawN)); rawN = rawC = 0; } return; } boolean sw = sweep != null && st == 0;
     for (int i = 0; i < b.length; i += 2) {
       int u = b[i] & 255, w = b[i + 1] & 255; float x = (u - 127.4f) / 128, y = (w - 127.4f) / 128; if (u == 0 || u == 255 || w == 0 || w == 255) clip++; seen++;
-      if (fp < N && (sw || nav < (wfOn ? 16 : 8))) { fr[fp] = x * win[fp]; fi[fp] = y * win[fp]; if (++fp == N) { fft(); fp = 0; if (sw && nav >= 14) { sweepDone(); return; } } }
+      if (fp < N && (sw || nav < (wfOn ? 16 : 8))) { fr[fp] = x * win[fp]; fi[fp] = y * win[fp]; if (++fp == N) { fft(); fp = 0; if (sw && nav >= (digi ? 32 : 14)) { sweepDone(); return; } } }
       if (sw || fq == 0) continue;
       float r, m; if (sgn == 0) { if (nk == 0) { nco = 2 * Math.PI * off / FS; cr = Math.cos(nco); ci2 = Math.sin(nco); double g = Math.hypot(nc, ns); nc /= g; ns /= g; } nk = nk + 1 & 1023; r = (float) (x * nc + y * ns); m = (float) (y * nc - x * ns); double t = nc * cr - ns * ci2; ns = ns * cr + nc * ci2; nc = t; } else { if (sgn < 0) y = -y; switch (ph++ & 3) { case 0: r = x; m = y; break; case 1: r = y; m = -x; break; case 2: r = -x; m = -y; break; default: r = -y; m = x; } if (sgn < 0) m = -m; } // −fs/4; для найнижчих частот приймач стоїть вище за сигнал
       if (!d1.put(r, m)) continue; if (ais != null) ais.put(d1.re, d1.im); if (ook != null) ook.put(d1.re, d1.im); if (lrp != null) lrp.put(d1.re, d1.im); if (dig != null) dig.iq(d1.re, d1.im);

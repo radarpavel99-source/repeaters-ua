@@ -210,7 +210,7 @@ public class MainActivity extends Activity {
     if (live == this) live = null;
     if (MeshService.ui == this) MeshService.ui = null;
     if (meshOn) { meshOn = false; MeshService.end(this); }
-    termOn = false; atsOn = false; if (atsL != null) atsL.stop(); mcOn = false; if (mcL != null) mcL.stop(); sdrK.stop(); sdrH.removeCallbacks(sdrTick); if (sdrAsk != null) unregisterReceiver(sdrAsk); SdrService.end(this); sdrX.shutdown(); if (sdrL != null) sdrL.stop(); if (sdrA != null) try { sdrA.release(); } catch (Exception ignored) {} if (sdrRc != null) sdrRc.stop(); if (sdrMp != null) sdrMp.release(); super.onDestroy();
+    termOn = false; atsOn = false; if (atsL != null) atsL.stop(); mcOn = false; if (mcL != null) mcL.stop(); sdrK.stop(); sdrH.removeCallbacks(sdrTick); if (sdrAsk != null) unregisterReceiver(sdrAsk); SdrService.end(this); if (lanL != null) lanL.close(); sdrX.shutdown(); if (sdrL != null) sdrL.stop(); if (sdrA != null) try { sdrA.release(); } catch (Exception ignored) {} if (sdrRc != null) sdrRc.stop(); if (sdrMp != null) sdrMp.release(); super.onDestroy();
   }
   void notePerm() { if (Build.VERSION.SDK_INT >= 33 && MeshService.bg(this) && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) runOnUiThread(() -> requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2)); }
   File espDir() { File d = new File(getExternalFilesDir(null), "esp"); d.mkdirs(); return d; }
@@ -278,6 +278,14 @@ public class MainActivity extends Activity {
   void sdrOff() { sdrK.want = false; runOnUiThread(() -> { sdrK.stop(); sdrH.removeCallbacks(sdrTick); SdrService.end(this); }); rec().stop(); new Thread(() -> { sdr().stop(); sdrSay(0, "Відключено."); }).start(); }
   static boolean sdrPlugIn(Intent i) { return i != null && UsbManager.ACTION_USB_DEVICE_ATTACHED.equals(i.getAction()); }
   volatile boolean sdrPlug;
+  Lan lanL;
+  synchronized Lan lan() {
+    if (lanL == null) lanL = new Lan(Build.MODEL == null ? "Телефон" : Build.MODEL, new Lan.Cb() {
+      public void found(String k, String h, int p, String n) { js("lanFound('" + k + "','" + h + "'," + p + "," + JSONObject.quote(n) + ")"); }
+      public void state(String k, int s, String m) { js("lanState('" + k + "'," + s + "," + JSONObject.quote(m) + ")"); }
+      public void data(String t) { js("lanData(" + JSONObject.quote(t) + ")"); }
+    }); return lanL;
+  }
   synchronized SdrLink sdr() {
     if (sdrL == null) sdrL = new SdrLink(new SdrLink.Cb() {
       String n(double v) { return String.format(java.util.Locale.US, "%.1f", v); }
@@ -1230,6 +1238,12 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void sdrHf(int v) { sdrX.execute(() -> sdr().hf = v); }
     @JavascriptInterface public void sdrPpm(int p) { sdrX.execute(() -> sdr().ppm(p)); }
     @JavascriptInterface public void sdrTune(double f, String mode, String dec, boolean audio, double sq) { sdrX.execute(() -> sdr().tune(f, mode, dec, audio, sq)); }
+    @JavascriptInterface public void lanShare(boolean on) { if (on) sdrX.execute(() -> lan().share(sdr(), 1234)); else new Thread(() -> lan().stopShare()).start(); }
+    /** t — уже зашифрована копія. */
+    @JavascriptInterface public void lanOffer(String t) { new Thread(() -> lan().offer(t)).start(); }
+    @JavascriptInterface public void lanStop() { new Thread(() -> lan().stopOffer()).start(); }
+    @JavascriptInterface public void lanFind() { lan().find(); }
+    @JavascriptInterface public void lanGet(String h, int p) { if (h.matches("[0-9.]{7,15}") && p > 0 && p < 65536) lan().get(h, p); }
     @JavascriptInterface public void sdrDig(String json, double thr) { sdrX.execute(() -> { try { JSONArray a = new JSONArray(json); SdrLink.Rng[] r = new SdrLink.Rng[a.length()]; for (int i = 0; i < r.length; i++) { JSONArray x = a.getJSONArray(i); r[i] = new SdrLink.Rng(x.getDouble(0), x.getDouble(1), Math.max(500, x.getDouble(2)), "FM"); } sdr().scanDig(r, thr); } catch (Exception ignored) {} }); }
     @JavascriptInterface public void sdrScan(String json, boolean listen, double thr) { sdrX.execute(() -> { try { JSONArray a = new JSONArray(json); SdrLink.Rng[] r = new SdrLink.Rng[a.length()]; for (int i = 0; i < r.length; i++) { JSONArray x = a.getJSONArray(i); r[i] = new SdrLink.Rng(x.getDouble(0), x.getDouble(1), Math.max(500, x.getDouble(2)), x.getString(3)); r[i].mute = x.optInt(4) == 1; } sdr().scan(r, listen, thr); } catch (Exception ignored) {} }); }
     @JavascriptInterface public void sdrNext() { sdr().next(); }

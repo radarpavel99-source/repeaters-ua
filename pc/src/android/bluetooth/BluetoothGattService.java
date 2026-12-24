@@ -1,3 +1,5 @@
 package android.bluetooth;
 
-public class BluetoothGattService { public BluetoothGattCharacteristic getCharacteristic(java.util.UUID u) { return null; } }
+import java.util.*;
+
+public class BluetoothGattService { final Map<String, BluetoothGattCharacteristic> ch = new LinkedHashMap<>(); public BluetoothGattCharacteristic getCharacteristic(UUID u) { return ch.get(u.toString()); } }

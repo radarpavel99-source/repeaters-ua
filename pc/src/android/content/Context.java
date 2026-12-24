@@ -18,7 +18,7 @@ public class Context {
   public android.content.res.AssetManager getAssets() { return new android.content.res.AssetManager(); } public ContentResolver getContentResolver() { return new ContentResolver(); }
   public SharedPreferences getSharedPreferences(String n, int m) { synchronized (P) { return P.computeIfAbsent(n, k -> new SharedPreferences(new File(Host.dir("prefs"), k + ".json"))); } }
   /** SMS з комп'ютера не надіслати, решту дозволів дає браузер. */
-  public int checkSelfPermission(String p) { return p.contains("SMS") || p.contains("BLUETOOTH") ? PackageManager.PERMISSION_DENIED : PackageManager.PERMISSION_GRANTED; }
+  public int checkSelfPermission(String p) { return p.contains("SMS") ? PackageManager.PERMISSION_DENIED : PackageManager.PERMISSION_GRANTED; }
   public Intent registerReceiver(BroadcastReceiver r, IntentFilter f) { synchronized (R) { R.add(new Object[]{r, f.a}); } return null; } public Intent registerReceiver(BroadcastReceiver r, IntentFilter f, int x) { return registerReceiver(r, f); } public void unregisterReceiver(BroadcastReceiver r) { synchronized (R) { R.removeIf(x -> x[0] == r); } }
   public void sendBroadcast(Intent i) { List<Object[]> l; synchronized (R) { l = new ArrayList<>(R); } for (Object[] x : l) if (x[1].equals(i.getAction())) Host.ui(() -> ((BroadcastReceiver) x[0]).onReceive(this, i)); }
   public void startActivity(Intent i) { Host.open(i); }

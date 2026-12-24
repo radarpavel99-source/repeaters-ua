@@ -1,4 +1,4 @@
 package android.bluetooth;
 
-/** Bluetooth на ПК поки немає: Meshtastic, MeshCore та ATS Mini під'єднуються через USB або Wi-Fi. */
-public class BluetoothManager { public BluetoothAdapter getAdapter() { return null; } }
+/** Bluetooth на ПК працює через Web Bluetooth у вікні програми (Edge або Chrome): див. pcBt у pc.js. */
+public class BluetoothManager { public BluetoothAdapter getAdapter() { return new BluetoothAdapter(); } }

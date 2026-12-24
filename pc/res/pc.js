@@ -22,7 +22,25 @@
   A.printHtml = (t, h) => { const f = document.createElement('iframe'); f.style.cssText = 'position:fixed;width:0;height:0;border:0'; f.srcdoc = h; f.onload = () => { f.contentDocument.title = t; f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 60000); }; document.body.append(f); };
   A.speak = t => { const u = new SpeechSynthesisUtterance(t); u.lang = 'uk-UA'; const v = speechSynthesis.getVoices().find(x => /^uk/.test(x.lang)); if (v) u.voice = v; speechSynthesis.cancel(); speechSynthesis.speak(u); };
   A.listen = () => { const R = window.SpeechRecognition || window.webkitSpeechRecognition; if (!R) return speechDone(''); const r = new R(); let s = ''; r.lang = 'uk-UA'; r.onresult = e => { s = e.results[0][0].transcript; }; r.onend = () => speechDone(s); try { r.start(); } catch (e) { speechDone(''); } };
-  A.battery = () => 100; A.vibrate = A.torch = () => {}; const noBt = 'На ПК поки працюють USB та Wi-Fi. Bluetooth лишився в телефоні.'; for (const m of ['atsScan', 'mcScan', 'meshScan', 'atsBle', 'mcBle', 'meshBle']) A[m] = () => alert(noBt);
+  A.battery = () => 100; A.vibrate = A.torch = () => {};
+
+  // Bluetooth: Web Bluetooth вікна, а протоколи — у програмі
+  const NUS = '6e400001-b5a3-f393-e0a9-e50e24dcca9e', BT = {mesh: '6ba1b218-15a8-461f-9fa8-5dcae273eafd', ats: NUS, mc: NUS}, DV = new Map(), GT = new Map(), b2 = v => { let s = ''; new Uint8Array(v.buffer, v.byteOffset, v.byteLength).forEach(x => s += String.fromCharCode(x)); return btoa(s); }, nap = t => new Promise(r => setTimeout(r, t)); let bq = Promise.resolve();
+  const say = (i, e, o) => { bq = bq.then(() => fetch('/pc/bt', {method: 'POST', body: JSON.stringify({i, e, ...o})})).catch(() => {}); };
+  async function pickBt(k) { if (!navigator.bluetooth) return alert('Цей браузер не вміє Bluetooth. Встановіть Microsoft Edge або Google Chrome чи під\'єднайтеся через USB.'); try { if (navigator.bluetooth.getAvailability && !await navigator.bluetooth.getAvailability()) return alert('Bluetooth на комп\'ютері вимкнено або його немає. Увімкніть його в налаштуваннях Windows.'); const d = await navigator.bluetooth.requestDevice({filters: [{services: [BT[k]]}]}); DV.set(d.id, d); call(k + 'Ble', [d.id]); } catch (e) { if (!/NotFoundError|SecurityError/.test(e.name)) alert('Bluetooth: ' + e.message); } }
+  for (const k in BT) { A[k + 'Scan'] = () => { pickBt(k); }; A[k + 'Ble'] = id => DV.has(id) ? call(k + 'Ble', [id]) : pickBt(k); }
+  /** Перше звертання може чекати, доки введуть PIN у вікні Windows, тому пробуємо кілька разів. */
+  const again = async f => { for (let n = 0; ; n++) try { return await f(); } catch (e) { if (n > 3 || !/auth|encrypt|unknown|not permitted|failed/i.test(e.message)) throw e; await nap(2500); } };
+  window.pcBt = async (i, op, a, b, v) => {
+    const g = GT.get(i) || {}; try { switch (op) {
+      case 'conn': { const d = DV.get(a); if (!d) { if (!b) say(i, 'off', {s: 133}); return; } GT.set(i, {d, c: {}, off: () => { const q = GT.get(i); if (q && q.up) { q.up = 0; say(i, 'off', {s: 8}); } }}); const q = GT.get(i); d.addEventListener('gattserverdisconnected', q.off); for (let n = 0; ; n++) try { await d.gatt.connect(); break; } catch (e) { if (!GT.has(i)) return; if (!b && n > 1) throw e; await nap(b ? 5000 : 1200); if (!GT.has(i)) return; } q.up = 1; say(i, 'on'); return; }
+      case 'svc': { const l = []; for (const s of await g.d.gatt.getPrimaryServices()) for (const c of await s.getCharacteristics()) { g.c[c.uuid] = c; const p = c.properties; l.push([s.uuid, c.uuid, (p.read ? 2 : 0) | (p.writeWithoutResponse ? 4 : 0) | (p.write ? 8 : 0) | (p.notify ? 16 : 0) | (p.indicate ? 32 : 0)]); } say(i, 'svc', {s: 0, l}); return; }
+      case 'desc': { const c = g.c[a]; await again(() => c.startNotifications()); c.addEventListener('characteristicvaluechanged', e => { if (GT.has(i)) say(i, 'chg', {c: a, v: b2(e.target.value)}); }); say(i, 'desc', {c: a, s: 0}); return; }
+      case 'read': { const x = await again(() => g.c[a].readValue()); say(i, 'read', {c: a, s: 0, v: b2(x)}); return; }
+      case 'write': { const c = g.c[a], u = Uint8Array.from(atob(v), x => x.charCodeAt(0)), nr = c.properties.writeWithoutResponse && (b === 'n' || !c.properties.write); await again(() => nr ? c.writeValueWithoutResponse(u) : c.writeValueWithResponse(u)); say(i, 'write', {c: a, s: 0}); return; }
+      case 'disc': case 'close': if (g.d) { g.d.removeEventListener('gattserverdisconnected', g.off); const up = g.up; GT.delete(i); if (![...GT.values()].some(x => x.d === g.d)) g.d.gatt.disconnect(); if (op === 'disc' && up) say(i, 'off', {s: 0}); } return;
+    } } catch (e) { console.warn('bt', op, e.message); if (op === 'conn') { GT.delete(i); say(i, 'off', {s: 133}); } else say(i, op, {c: a, s: 133, l: []}); }
+  };
   A.installUpdate = () => { upd(true); };
 
   // плитки карти й рельєф іде через кеш програми
