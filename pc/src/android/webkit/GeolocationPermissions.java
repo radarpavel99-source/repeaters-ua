@@ -1,0 +1,3 @@
+package android.webkit;
+
+public class GeolocationPermissions { public interface Callback { void invoke(String o, boolean a, boolean r); } }

@@ -1,0 +1,6 @@
+com/fazecast/jSerialComm/2.11.0/jSerialComm-2.11.0.jar c61e6b567c395d5e35d942806998e45b296658cc14d24c1abb410ed0785ba6cd
+org/json/json/20240303/json-20240303.jar 3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed
+org/usb4java/usb4java/1.3.0/usb4java-1.3.0.jar d5d9cd5c979be30a4a31a177a3b0397126429414a52cdc44abf3809f2cec85c7
+org/usb4java/libusb4java/1.3.0/libusb4java-1.3.0-win32-x86-64.jar cda941d7cf284a796ba0f7c8a6cb43fbb9241531c4f67a7639abbdd717902d67
+org/usb4java/libusb4java/1.3.0/libusb4java-1.3.0-linux-x86-64.jar e72d9c5cc0cbae2e0198db1179b967ff14773a1f21effe382ed1fdc1ef4ff524
+org/apache/commons/commons-lang3/3.14.0/commons-lang3-3.14.0.jar 7b96bf3ee68949abb5bc465559ac270e0551596fa34523fddf890ec418dde13c

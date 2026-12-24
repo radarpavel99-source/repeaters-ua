@@ -1,0 +1,72 @@
+name: Release PC
+# Версія для ПК: підписаний Repeaters-PC.jar (ним програма оновлює себе сама), інсталятор і портативний архів для Windows.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: pc
+jobs:
+  jar:
+    runs-on: ubuntu-latest
+    outputs: { tag: '${{ steps.v.outputs.tag }}', ver: '${{ steps.v.outputs.ver }}', skip: '${{ steps.v.outputs.skip }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          V=$(grep -oP "versionName '\K[^']+" build.gradle); echo "ver=$V" >> "$GITHUB_OUTPUT"; echo "tag=v$V" >> "$GITHUB_OUTPUT"
+          if [ ! -f pc/build.sh ] || gh release view "v$V" --json assets -q '.assets[].name' 2>/dev/null | grep -q '^Repeaters-PC.jar$'; then echo "skip=1" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.v.outputs.skip != '1'
+        uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - if: steps.v.outputs.skip != '1'
+        env: { KS: '${{ secrets.KEYSTORE_B64 }}' }
+        run: |
+          test -n "$KS" || { echo 'Secret KEYSTORE_B64 is missing'; exit 1; }
+          mkdir -p keystore && echo "$KS" | base64 -d > keystore/app.keystore
+          bash pc/build.sh build/pc; jarsigner -verify build/pc/Repeaters-PC.jar | grep -q 'jar verified'; mkdir out; cp build/pc/Repeaters-PC.jar pc/icon.ico out/
+      - if: steps.v.outputs.skip != '1'
+        uses: actions/upload-artifact@v4
+        with: { name: jar, path: out }
+  win:
+    needs: jar
+    if: needs.jar.outputs.skip != '1'
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: actions/download-artifact@v4
+        with: { name: jar, path: in }
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory app, out | Out-Null; Copy-Item in/Repeaters-PC.jar app/
+          $c = @('--name','Repeaters','--app-version','${{ needs.jar.outputs.ver }}','--vendor','UR5NNG','--description','Repeaters UA','--icon','in/icon.ico','--dest','out')
+          jpackage --type app-image --input app --main-jar Repeaters-PC.jar --main-class ua.ham.repeaters.pc.Boot --java-options '-Dfile.encoding=UTF-8' --add-modules 'java.base,java.desktop,java.naming,java.logging,jdk.httpserver,jdk.crypto.ec,jdk.crypto.mscapi,jdk.unsupported,jdk.charsets,jdk.zipfs' @c; if ($LASTEXITCODE) { exit 1 }
+          jpackage --type exe --app-image out/Repeaters --win-per-user-install --win-menu --win-shortcut --win-upgrade-uuid 6f0b2c1e-5a57-4a0e-9d9b-3c1f7f2f7a93 --name Repeaters --app-version '${{ needs.jar.outputs.ver }}' --vendor UR5NNG --description 'Repeaters UA' --dest exe; if ($LASTEXITCODE) { exit 1 }
+          Compress-Archive out/Repeaters Repeaters-PC-portable.zip; Copy-Item exe/*.exe Repeaters-PC-Setup.exe; Get-ChildItem *.exe, *.zip
+      - name: Install and run for real
+        shell: pwsh
+        run: |
+          $p = Start-Process ./Repeaters-PC-Setup.exe -ArgumentList '/quiet' -Wait -PassThru; "setup exit $($p.ExitCode)"
+          $e = "$env:LOCALAPPDATA\Repeaters\Repeaters.exe"; if (!(Test-Path $e)) { Get-ChildItem $env:LOCALAPPDATA; exit 1 }
+          Start-Process $e; $log = "$env:LOCALAPPDATA\Repeaters-data\log.txt"
+          for ($i = 0; $i -lt 60; $i++) { if ((Test-Path $log) -and (Select-String -Path $log -Pattern 'libusb' -Quiet)) { break }; Start-Sleep 1 }
+          Get-Content $log -Encoding utf8; if (!(Select-String -Path $log -Pattern 'libusb true' -Quiet)) { Get-Process | Sort-Object Name | Select-Object -Last 40 Name; exit 1 }
+          Start-Sleep 5; Get-Process msedge | Stop-Process -Force -ErrorAction SilentlyContinue
+          for ($i = 0; $i -lt 40; $i++) { if (!(Get-Process Repeaters -ErrorAction SilentlyContinue)) { 'closed with the window'; exit 0 }; Start-Sleep 1 }; 'still running'; exit 1
+      - uses: actions/upload-artifact@v4
+        with: { name: win, path: 'Repeaters-PC-*' }
+  publish:
+    needs: [jar, win]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: d, merge-multiple: true }
+      - env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}', TAG: '${{ needs.jar.outputs.tag }}' }
+        run: |
+          for i in $(seq 60); do gh release view "$TAG" --json assets -q '.assets[].name' 2>/dev/null | grep -q '\.apk$' && break; sleep 15; done
+          gh release upload "$TAG" d/Repeaters-PC-Setup.exe d/Repeaters-PC-portable.zip --clobber; gh release upload "$TAG" d/Repeaters-PC.jar --clobber

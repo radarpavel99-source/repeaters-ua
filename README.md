@@ -7,6 +7,9 @@ Android-застосунок для радіоаматорів: репітери
 
 Новий випуск: підняти `versionCode` і `versionName` у `build.gradle`, закомітити й надіслати тег `v<versionName>` — GitHub Actions збере APK і створить випуск.
 
+## Версія для ПК
+Той самий код і та сама сторінка. `pc/src` заміняє частини Android (USB, COM-порти, звук, сповіщення), `pc/res/pc.js` з'єднує сторінку з програмою, вікно показує Edge або Chrome. `pc/build.sh` збирає `Repeaters-PC.jar`, а `.github/workflows/pc.yml` додає до випуску jar, інсталятор і портативний архів. Програма сама завантажує новий jar, перевіряє підпис і вмикає його з наступним запуском.
+
 ## Ліцензії
 - Протокол UV-K1 перенесено з CHIRP (GPLv3).
 - `RtlUsb.java` (приймач RTL-SDR) перенесено з librtlsdr, гілка RTL-SDR Blog: GPL-2.0-or-later (`LICENSE-GPL-2.0.txt`).

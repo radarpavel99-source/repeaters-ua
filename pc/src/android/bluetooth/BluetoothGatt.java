@@ -1,0 +1,3 @@
+package android.bluetooth;
+
+public class BluetoothGatt { public static final int GATT_SUCCESS = 0, STATE_CONNECTED = 2, STATE_DISCONNECTED = 0; public void close() {} public void disconnect() {} public boolean discoverServices() { return false; } public BluetoothDevice getDevice() { return null; } public BluetoothGattService getService(java.util.UUID u) { return null; } public boolean readCharacteristic(BluetoothGattCharacteristic c) { return false; } public boolean requestMtu(int m) { return false; } public boolean setCharacteristicNotification(BluetoothGattCharacteristic c, boolean b) { return false; } public boolean writeCharacteristic(BluetoothGattCharacteristic c) { return false; } public boolean writeDescriptor(BluetoothGattDescriptor d) { return false; } }

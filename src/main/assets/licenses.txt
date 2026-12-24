@@ -106,3 +106,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Версія для ПК містить також:
+jSerialComm (Fazecast, Inc.) — Apache License 2.0 або LGPL 3.0, github.com/Fazecast/jSerialComm
+usb4java (Gerard Lebel, Klaus Reimer, usb4java team) — MIT, github.com/usb4java/usb4java
+libusb у складі libusb4java — LGPL 2.1, libusb.info
+JSON-java (JSON.org) — суспільне надбання, github.com/stleary/JSON-java
+Apache Commons Lang — Apache License 2.0
+Java (Eclipse Temurin / OpenJDK) — GPL 2.0 з винятком Classpath, adoptium.net

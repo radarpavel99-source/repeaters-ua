@@ -1,0 +1,4 @@
+package android.util;
+
+/** Те саме, що в Android: DEFAULT переносить рядки, розкодування пропускає пробіли. */
+public class Base64 { public static final int DEFAULT = 0, NO_WRAP = 2; public static String encodeToString(byte[] b, int f) { return (f & 2) != 0 ? java.util.Base64.getEncoder().encodeToString(b) : java.util.Base64.getMimeEncoder(76, new byte[]{10}).encodeToString(b) + "\n"; } public static String encodeToString(byte[] b, int o, int n, int f) { return encodeToString(java.util.Arrays.copyOfRange(b, o, o + n), f); } public static byte[] encode(byte[] b, int f) { return encodeToString(b, f).getBytes(); } public static byte[] decode(String s, int f) { return java.util.Base64.getDecoder().decode(s.replaceAll("\\s", "")); } public static byte[] decode(byte[] b, int f) { return decode(new String(b, java.nio.charset.StandardCharsets.ISO_8859_1), f); } }

@@ -1,0 +1,3 @@
+package android.hardware.camera2;
+
+public class CameraManager { public String[] getCameraIdList() { return new String[0]; } public CameraCharacteristics getCameraCharacteristics(String s) { return null; } public void setTorchMode(String s, boolean b) {} }

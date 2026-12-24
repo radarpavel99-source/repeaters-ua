@@ -338,7 +338,8 @@ function updBlock() {
    <div style="display:flex;gap:8px;margin-top:8px"><button class="btn" id="chu2">Перевірити зараз</button><button class="btn" id="urel">Сторінка релізів</button></div>
    <label style="margin-top:10px">Автоматична перевірка</label>
    <div class="chips" style="padding:0">${[['start', 'При кожному запуску'], ['day', 'Раз на день'], ['off', 'Вимкнено']].map(([k, l]) => `<button class="chip ${au === k ? 'on' : ''}" data-au="${k}">${l}</button>`).join('')}</div>
-   <div class="muted" style="margin-top:6px">Оновлення ставиться поверх, усі ваші дані зберігаються. Android попросить дозвіл «Встановлення невідомих застосунків» — це нормально.</div></div>
+   <div class="muted" style="margin-top:6px">${window.PC ? 'Програма сама завантажує нову версію, перевіряє підпис і вмикає її з наступним запуском. Ваші дані зберігаються.' : 'Оновлення ставиться поверх, усі ваші дані зберігаються. Android попросить дозвіл «Встановлення невідомих застосунків» — це нормально.'}</div></div>
+  ${window.PC ? '' : `<div class="box"><b>💻 Версія для комп'ютера</b><div class="muted" style="margin:4px 0 8px">Та сама програма для Windows 10 і 11. Оновлюється сама. Дані переносить повна копія з телефона.</div><button class="btn" id="pcl">Надіслати посилання</button></div>`}
   <div class="box"><b>База репітерів</b>
    <div class="muted" style="margin:4px 0">Оновлено: ${esc(upd)} · у базі ${all().length}</div>
    <button class="btn" id="ubase">Оновити базу зараз</button><div class="muted" id="ubs"></div></div>`;
@@ -347,6 +348,7 @@ function bindUpdBlock() {
   $('#chu2').onclick = async () => { $('#chu2').textContent = 'Перевіряю…'; await checkUpdate(true); render(); };
   $('#urel').onclick = () => { const u = 'https://github.com/' + UPDATE_REPO + '/releases'; window.Android && Android.openUrl ? Android.openUrl(u) : window.open(u); };
   const ins = $('#uinst'); if (ins) ins.onclick = () => { const i = LS('updInfo', {}); window.Android && Android.installUpdate ? (Android.installUpdate(i.url), ins.textContent = 'Завантажую…') : location.href = i.url; };
+  const pl = $('#pcl'); if (pl) pl.onclick = () => { const u = 'https://github.com/' + UPDATE_REPO + '/releases/latest/download/Repeaters-PC-Setup.exe'; window.Android && Android.share ? Android.share('Репітери для ПК', u) : prompt('Посилання:', u); };
   document.querySelectorAll('[data-au]').forEach(b => b.onclick = () => { localStorage.autoUpd = b.dataset.au; render(); });
   $('#ubase').onclick = () => { $('#ubs').textContent = 'Оновлюю…'; updateBase(true); };
 }
