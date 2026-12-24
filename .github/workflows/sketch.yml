@@ -1,0 +1,20 @@
+name: Sketch
+# Перевіряє, що скетч поворотки збирається для ESP32.
+on:
+  push:
+    paths: ['.github/workflows/sketch.yml', 'tools/rot32/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - run: |
+          arduino-cli config init --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32
+          arduino-cli compile --fqbn esp32:esp32:esp32 --warnings all tools/rot32
