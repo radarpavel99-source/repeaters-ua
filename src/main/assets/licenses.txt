@@ -48,3 +48,8 @@ esp-flasher-stub v2.2.0 (stub_s3.json): Copyright Espressif Systems, Apache-2.0 
 
 
 Дані мережі: DX-кластер HamQTH.com; частоти супутників SatNOGS DB (CC BY-SA 4.0); орбіти CelesTrak; каталог застосунків armel/fusion-community (застосунки належать своїм авторам, завантажуються за вибором користувача).
+
+Драйвер RTL-SDR (RtlUsb.java) перенесено на Java з librtlsdr, гілка RTL-SDR Blog, https://github.com/rtlsdrblog/rtl-sdr-blog
+Copyright (C) 2012-2014 Steve Markgraf, 2012 Dimitri Stolnikov, 2013 Mauro Carvalho Chehab
+GNU General Public License версії 2 або новішої. Текст ліцензії та код застосунку: https://github.com/radarpavel99-source/repeaters-ua
+

@@ -6,7 +6,7 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.util.*;
 
-/** RTL-SDR через протокол rtl_tcp: приймач у комп'ютері або в телефоні (застосунок-драйвер). Рівень, звук, APRS, метеозонди RS41, сканер. */
+/** RTL-SDR: у телефоні через USB (RtlUsb) або в комп'ютері через протокол rtl_tcp. Рівень, звук, APRS, метеозонди RS41, сканер. */
 public class SdrLink {
   public interface Cb { void state(int s, String m); void ax25(byte[] f); void rs41(byte[] f); void level(double f, double snr, double db, int clip); void spec(double lo, double hi, float[] db); void peaks(double[] f, double[] snr); void hit(double f, double snr, String mode, boolean on); void pcm(short[] a, int n); }
   static final int FS = 960000, N = 2048; static final double BIN = (double) FS / N;
@@ -28,10 +28,34 @@ public class SdrLink {
       } catch (Exception e) { if (gen == my) { on = false; gen++; cb.state(0, was ? "Зв'язок із приймачем утрачено." : "Приймач не відповідає: " + (e instanceof java.net.SocketTimeoutException || e instanceof java.net.ConnectException ? "перевірте адресу, порт і чи запущено rtl_tcp" : e.getMessage())); } }
     }, "sdr").start();
   }
+  /** Приймач, під'єднаний до телефона. read заповнює блок цілком або повертає від'ємне число. */
+  public interface Usb extends RtlUsb.Io { String man(); String prod(); void start(); int read(byte[] b); void close(); }
+  RtlUsb dev; Thread usbT; final ArrayDeque<byte[]> q = new ArrayDeque<>(); int lost;
+  public void openUsb(Usb u) {
+    stop(); final int my = ++gen; final Thread prev = usbT; cb.state(3, "Готую приймач…");
+    usbT = new Thread(() -> {
+      RtlUsb d = null; Thread rd = null; boolean was = false; String err = "Приймач від'єднався. Перевірте перехідник і живлення.";
+      try {
+        if (prev != null) prev.join(4000); if (gen != my) return; d = new RtlUsb(u, u.man(), u.prod()); d.open(); d.sampleRate(FS); d.center(100000000); d.resetBuffer(); u.start();
+        synchronized (this) { if (gen != my) return; dev = d; on = was = true; stale = 65536; q.clear(); ds = 0; cmd(5, ppm); applyGain(); reset(); if (fq > 0) retune(); }
+        rd = new Thread(() -> { while (gen == my) { byte[] b = new byte[32768]; if (u.read(b) < 0) { synchronized (q) { lost = my; q.notifyAll(); } return; } synchronized (q) { if (q.size() > 15) q.clear(); q.add(b); q.notifyAll(); } } }, "sdr-usb"); rd.setPriority(Thread.MAX_PRIORITY); rd.start();
+        cb.state(1, d.model());
+        while (gen == my) { byte[] b; synchronized (q) { while ((b = q.poll()) == null && gen == my && lost != my) q.wait(300); } if (b != null) feed(b); else if (lost == my) break; }
+        if (gen == my) { on = false; gen++; cb.state(0, err); }
+      } catch (Exception e) { if (gen == my) { on = false; gen++; cb.state(0, was ? err : "Приймач не запустився: " + e.getMessage() + "."); } }
+      finally { synchronized (this) { if (dev == d) { dev = null; stale = 262144 + 115200; } if (d != null) d.close(); } if (rd != null) try { rd.join(2500); } catch (InterruptedException ignored) {} u.close(); }
+    }, "sdr"); usbT.start();
+  }
+  /** Команди rtl_tcp для приймача в телефоні. */
+  void local(int c, int v) {
+    int was = dev.ds; switch (c) { case 1: dev.center(v & 0xffffffffL); break; case 3: if (v == 0) dev.gain(true, 0); break; case 4: dev.gain(false, v); break; case 5: dev.ppm(v); break; case 8: dev.agc(v != 0); break; case 9: dev.directSampling(v); break; }
+    if (dev.ds == 0 && was != 0) dev.gain(gain < 0, gain); // після прямого оцифрування тюнер запускається заново
+    if (c == 1 || c == 9) synchronized (q) { q.clear(); }
+  }
   static String tuner(int t) { String[] n = {"", "E4000", "FC0012", "FC0013", "FC2580", "R820T", "R828D"}; return t > 0 && t < n.length ? n[t] : "приймач"; }
   static void full(InputStream in, byte[] b, int n) throws Exception { int o = 0; while (o < n) { int r = in.read(b, o, n - o); if (r < 0) throw new Exception("з'єднання закрито"); o += r; } }
-  synchronized void cmd(int c, int v) { try { if (out != null) { byte[] b = {(byte) c, (byte) (v >>> 24), (byte) (v >>> 16), (byte) (v >>> 8), (byte) v}; out.write(b); out.flush(); } } catch (Exception ignored) {} }
-  public void stop() { boolean was; synchronized (this) { was = on; on = false; gen++; out = null; try { if (sock != null) sock.close(); } catch (Exception ignored) {} sock = null; } if (was) cb.state(0, "Відключено."); }
+  synchronized void cmd(int c, int v) { try { if (dev != null) local(c, v); else if (out != null) { byte[] b = {(byte) c, (byte) (v >>> 24), (byte) (v >>> 16), (byte) (v >>> 8), (byte) v}; out.write(b); out.flush(); } } catch (Exception ignored) {} }
+  public void stop() { boolean was; synchronized (this) { was = on; on = false; gen++; out = null; try { if (sock != null) sock.close(); } catch (Exception ignored) {} sock = null; dev = null; stale = 262144 + 115200; } if (was) cb.state(0, "Відключено."); }
 
   // ---------- налаштування ----------
   /** Нижче 24 МГц: 0 — не приймає, 3 — RTL-SDR Blog V3 (пряме оцифрування), 4 — V4 (перетворювач у драйвері), 120 чи 125 — зовнішній конвертер, МГц. */

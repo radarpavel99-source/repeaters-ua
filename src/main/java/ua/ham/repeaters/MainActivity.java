@@ -229,8 +229,18 @@ public class MainActivity extends Activity {
   /** Файли прошивки рації (.bin, зокрема з архіву). */
   static String fwBinsJson(FwPack p) throws Exception { JSONArray a = new JSONArray(); for (java.util.Map.Entry<String, byte[]> e : p.files.entrySet()) if (e.getValue().length <= 300 << 10) a.put(new JSONObject().put("n", FwPack.base(e.getKey())).put("b64", android.util.Base64.encodeToString(e.getValue(), android.util.Base64.NO_WRAP))); return a.toString(); }
   final java.util.concurrent.ExecutorService sdrX = java.util.concurrent.Executors.newSingleThreadExecutor();
-  SdrLink sdrL; android.media.AudioTrack sdrA; int sdrPort = 14423;
+  SdrLink sdrL; android.media.AudioTrack sdrA;
   static String hex(byte[] b) { StringBuilder s = new StringBuilder(); for (byte x : b) s.append(Character.forDigit(x >> 4 & 15, 16)).append(Character.forDigit(x & 15, 16)); return s.toString(); }
+  void sdrUsb() {
+    UsbManager um = (UsbManager) getSystemService(Context.USB_SERVICE); android.hardware.usb.UsbDevice d = null; for (android.hardware.usb.UsbDevice x : um.getDeviceList().values()) if (RtlUsb.known(x.getVendorId(), x.getProductId())) d = x;
+    if (d == null) { js("sdrState(0," + JSONObject.quote(um.getDeviceList().isEmpty() ? "Приймача не видно. Вставте його через перехідник OTG. На деяких телефонах OTG вмикають у налаштуваннях." : "Підключено інший USB-пристрій, а не RTL-SDR.") + ")"); return; }
+    if (!um.hasPermission(d)) {
+      BroadcastReceiver r = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { try { unregisterReceiver(this); } catch (Exception ignored) {} if (i.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) sdrUsb(); else js("sdrState(0,'Доступ до приймача не надано. Натисніть кнопку ще раз і дозвольте.')"); } };
+      IntentFilter f = new IntentFilter(ACTION_USB + ".SDR"); if (Build.VERSION.SDK_INT >= 33) registerReceiver(r, f, Context.RECEIVER_NOT_EXPORTED); else registerReceiver(r, f);
+      um.requestPermission(d, PendingIntent.getBroadcast(this, 1, new Intent(ACTION_USB + ".SDR").setPackage(getPackageName()), Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0)); js("sdrState(3,'Дозвольте доступ до приймача')"); return;
+    }
+    final android.hardware.usb.UsbDevice u = d; sdrX.execute(() -> { sdr().stop(); Thread t = sdr().usbT; if (t != null) try { t.join(5000); } catch (InterruptedException ignored) {} try { sdr().openUsb(new RtlPort(um, u)); } catch (Exception e) { js("sdrState(0," + JSONObject.quote("Приймач не відкрився: " + e.getMessage() + ". Витягніть його й вставте знову.") + ")"); } });
+  }
   synchronized SdrLink sdr() {
     if (sdrL == null) sdrL = new SdrLink(new SdrLink.Cb() {
       String n(double v) { return String.format(java.util.Locale.US, "%.1f", v); }
@@ -778,11 +788,6 @@ public class MainActivity extends Activity {
   private ValueCallback<Uri[]> fileCb;
   private android.webkit.PermissionRequest pendingAudio;
   @Override protected void onActivityResult(int req, int res, Intent data) {
-    if (req == 9) {
-      if (res == RESULT_OK) sdr().open("127.0.0.1", sdrPort);
-      else { String e = data == null ? null : data.getStringExtra("detailed_exception_message"); js("sdrState(0," + JSONObject.quote("Драйвер не відкрив приймач" + (e == null || e.isEmpty() ? ". Перевірте перехідник OTG." : ": " + e)) + ")"); }
-      return;
-    }
     if (req == 8) {
       String t = "";
       if (res == RESULT_OK && data != null) { java.util.ArrayList<String> l = data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS); if (l != null && !l.isEmpty()) t = l.get(0); }
@@ -1149,7 +1154,8 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void atsStop() { atsOn = false; if (atsL != null) atsL.stop(); }
     @JavascriptInterface public void sdrNet(String h, int port) { if (h.matches("[A-Za-z0-9.-]{1,80}") && port > 0 && port < 65536) sdr().open(h, port); }
     /** Приймач у самому телефоні: rtl_tcp запускає окремий застосунок-драйвер. */
-    @JavascriptInterface public void sdrOtg() { runOnUiThread(() -> { try { sdr().stop(); sdrPort = 14423 + new java.util.Random().nextInt(500); startActivityForResult(new Intent(Intent.ACTION_VIEW, Uri.parse("iqsrc://-a 127.0.0.1 -p " + sdrPort + " -s " + SdrLink.FS)), 9); } catch (android.content.ActivityNotFoundException e) { js("sdrState(4,'')"); } }); }
+    /** Приймач, вставлений у телефон. */
+    @JavascriptInterface public void sdrOtg() { runOnUiThread(() -> sdrUsb()); }
     @JavascriptInterface public void sdrStop() { sdr().stop(); }
     @JavascriptInterface public void sdrGain(int g) { sdrX.execute(() -> sdr().gain(g)); }
     @JavascriptInterface public void sdrHf(int v) { sdrX.execute(() -> sdr().hf = v); }
