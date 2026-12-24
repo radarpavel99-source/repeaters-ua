@@ -210,7 +210,7 @@ public class MainActivity extends Activity {
     if (live == this) live = null;
     if (MeshService.ui == this) MeshService.ui = null;
     if (meshOn) { meshOn = false; MeshService.end(this); }
-    termOn = false; atsOn = false; if (atsL != null) atsL.stop(); mcOn = false; if (mcL != null) mcL.stop(); super.onDestroy();
+    termOn = false; atsOn = false; if (atsL != null) atsL.stop(); mcOn = false; if (mcL != null) mcL.stop(); sdrX.shutdown(); if (sdrL != null) sdrL.stop(); if (sdrA != null) try { sdrA.release(); } catch (Exception ignored) {} super.onDestroy();
   }
   void notePerm() { if (Build.VERSION.SDK_INT >= 33 && MeshService.bg(this) && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) runOnUiThread(() -> requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2)); }
   File espDir() { File d = new File(getExternalFilesDir(null), "esp"); d.mkdirs(); return d; }
@@ -228,6 +228,28 @@ public class MainActivity extends Activity {
   }
   /** Файли прошивки рації (.bin, зокрема з архіву). */
   static String fwBinsJson(FwPack p) throws Exception { JSONArray a = new JSONArray(); for (java.util.Map.Entry<String, byte[]> e : p.files.entrySet()) if (e.getValue().length <= 300 << 10) a.put(new JSONObject().put("n", FwPack.base(e.getKey())).put("b64", android.util.Base64.encodeToString(e.getValue(), android.util.Base64.NO_WRAP))); return a.toString(); }
+  final java.util.concurrent.ExecutorService sdrX = java.util.concurrent.Executors.newSingleThreadExecutor();
+  SdrLink sdrL; android.media.AudioTrack sdrA; int sdrPort = 14423;
+  static String hex(byte[] b) { StringBuilder s = new StringBuilder(); for (byte x : b) s.append(Character.forDigit(x >> 4 & 15, 16)).append(Character.forDigit(x & 15, 16)); return s.toString(); }
+  synchronized SdrLink sdr() {
+    if (sdrL == null) sdrL = new SdrLink(new SdrLink.Cb() {
+      String n(double v) { return String.format(java.util.Locale.US, "%.1f", v); }
+      public void state(int s, String m) { js("sdrState(" + s + "," + JSONObject.quote(m) + ")"); if (s == 0) try { if (sdrA != null) sdrA.flush(); } catch (Exception ignored) {} }
+      public void ax25(byte[] f) { js("sdrAx('" + hex(f) + "')"); }
+      public void rs41(byte[] f) { js("sdrRs('" + hex(f) + "')"); }
+      public void level(double f, double q, double d, int c) { js("sdrLvl(" + n(f) + "," + n(q) + "," + n(d) + "," + c + ")"); }
+      public void spec(double a, double b, float[] v) { StringBuilder s = new StringBuilder("sdrSpec(" + n(a) + "," + n(b) + ",["); for (float x : v) s.append(Math.round(x)).append(','); js(s.append("])").toString()); }
+      public void peaks(double[] f, double[] q) { if (f.length == 0) return; StringBuilder s = new StringBuilder("sdrPeaks(["); for (int i = 0; i < f.length; i++) s.append('[').append(n(f[i])).append(',').append(n(q[i])).append("],"); js(s.append("])").toString()); }
+      public void hit(double f, double q, String m, boolean on) { js("sdrHit(" + n(f) + "," + n(q) + ",'" + m + "'," + on + ")"); }
+      public void pcm(short[] a, int n) {
+        try {
+          if (sdrA == null) { sdrA = new android.media.AudioTrack(new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build(), new android.media.AudioFormat.Builder().setSampleRate(48000).setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build(), 48000, android.media.AudioTrack.MODE_STREAM, android.media.AudioManager.AUDIO_SESSION_ID_GENERATE); sdrA.play(); }
+          sdrA.write(a, 0, n, android.media.AudioTrack.WRITE_NON_BLOCKING);
+        } catch (Exception ignored) {}
+      }
+    });
+    return sdrL;
+  }
   volatile boolean mcOn; McLink mcL;
   McLink mc() {
     if (mcL == null) mcL = new McLink(getApplicationContext(), new AtsLink.Cb() {
@@ -756,6 +778,11 @@ public class MainActivity extends Activity {
   private ValueCallback<Uri[]> fileCb;
   private android.webkit.PermissionRequest pendingAudio;
   @Override protected void onActivityResult(int req, int res, Intent data) {
+    if (req == 9) {
+      if (res == RESULT_OK) sdr().open("127.0.0.1", sdrPort);
+      else { String e = data == null ? null : data.getStringExtra("detailed_exception_message"); js("sdrState(0," + JSONObject.quote("Драйвер не відкрив приймач" + (e == null || e.isEmpty() ? ". Перевірте перехідник OTG." : ": " + e)) + ")"); }
+      return;
+    }
     if (req == 8) {
       String t = "";
       if (res == RESULT_OK && data != null) { java.util.ArrayList<String> l = data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS); if (l != null && !l.isEmpty()) t = l.get(0); }
@@ -1120,6 +1147,30 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void atsBle(String a) { runOnUiThread(() -> { if (blePerm()) { atsOn = false; ats().ble(a); } }); }
     @JavascriptInterface public void atsSend(String b64) { byte[] d = android.util.Base64.decode(b64, 0); if (atsOn) termQ.add(d); else ats().send(d); }
     @JavascriptInterface public void atsStop() { atsOn = false; if (atsL != null) atsL.stop(); }
+    @JavascriptInterface public void sdrNet(String h, int port) { if (h.matches("[A-Za-z0-9.-]{1,80}") && port > 0 && port < 65536) sdr().open(h, port); }
+    /** Приймач у самому телефоні: rtl_tcp запускає окремий застосунок-драйвер. */
+    @JavascriptInterface public void sdrOtg() { runOnUiThread(() -> { try { sdr().stop(); sdrPort = 14423 + new java.util.Random().nextInt(500); startActivityForResult(new Intent(Intent.ACTION_VIEW, Uri.parse("iqsrc://-a 127.0.0.1 -p " + sdrPort + " -s " + SdrLink.FS)), 9); } catch (android.content.ActivityNotFoundException e) { js("sdrState(4,'')"); } }); }
+    @JavascriptInterface public void sdrStop() { sdr().stop(); }
+    @JavascriptInterface public void sdrGain(int g) { sdrX.execute(() -> sdr().gain(g)); }
+    @JavascriptInterface public void sdrPpm(int p) { sdrX.execute(() -> sdr().ppm(p)); }
+    @JavascriptInterface public void sdrTune(double f, String mode, String dec, boolean audio, double sq) { sdrX.execute(() -> sdr().tune(f, mode, dec, audio, sq)); }
+    @JavascriptInterface public void sdrScan(String json, boolean listen, double thr) { sdrX.execute(() -> { try { JSONArray a = new JSONArray(json); SdrLink.Rng[] r = new SdrLink.Rng[a.length()]; for (int i = 0; i < r.length; i++) { JSONArray x = a.getJSONArray(i); r[i] = new SdrLink.Rng(x.getDouble(0), x.getDouble(1), Math.max(500, x.getDouble(2)), x.getString(3)); } sdr().scan(r, listen, thr); } catch (Exception ignored) {} }); }
+    @JavascriptInterface public void sdrNext() { sdr().next(); }
+    @JavascriptInterface public void sdrHold(boolean h) { sdr().hold = h; }
+    @JavascriptInterface public void sdrBan(String json) { try { JSONArray a = new JSONArray(json); java.util.Set<Long> s = sdr().ban; s.clear(); for (int i = 0; i < a.length(); i++) s.add(a.getLong(i)); } catch (Exception ignored) {} }
+    /** Список літаків із Virtual Radar Server. Лише адреси домашньої мережі. */
+    @JavascriptInterface public void vrsGet(String id, String host) {
+      new Thread(() -> {
+        String r; try {
+          if (!host.matches("(10\\.\\d{1,3}|192\\.168|172\\.(1[6-9]|2\\d|3[01])|127\\.\\d{1,3})\\.\\d{1,3}\\.\\d{1,3}(:\\d{1,5})?")) throw new Exception("потрібна адреса домашньої мережі, як-от 192.168.1.5");
+          java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL("http://" + host + "/VirtualRadar/AircraftList.json").openConnection(); c.setConnectTimeout(4000); c.setReadTimeout(6000); c.setInstanceFollowRedirects(false);
+          if (c.getResponseCode() != 200) throw new Exception(c.getResponseCode() == 401 ? "сервер просить пароль" : "сервер відповів кодом " + c.getResponseCode());
+          java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); try (java.io.InputStream in = c.getInputStream()) { byte[] b = new byte[16384]; int n; while ((n = in.read(b)) > 0 && o.size() < 4 << 20) o.write(b, 0, n); }
+          r = "fetchDone(" + JSONObject.quote(id) + "," + JSONObject.quote(o.toString("UTF-8")) + ")";
+        } catch (java.io.IOException e) { r = "fetchFail(" + JSONObject.quote(id) + ",'комп\\'ютер не відповідає')"; } catch (Exception e) { r = "fetchFail(" + JSONObject.quote(id) + "," + JSONObject.quote(String.valueOf(e.getMessage())) + ")"; }
+        js(r);
+      }).start();
+    }
     @JavascriptInterface public void mcUsb() { radio("mc", null, 0, false, 2); }
     @JavascriptInterface public void mcScan() { runOnUiThread(() -> { if (blePerm()) mc().scan(); else js("mcState(2,\"Дозвольте доступ до Bluetooth і натисніть ще раз\")"); }); }
     @JavascriptInterface public void mcBle(String a) { runOnUiThread(() -> { if (blePerm()) { mcOn = false; notePerm(); mc().ble(a); } }); }
