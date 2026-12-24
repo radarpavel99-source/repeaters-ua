@@ -233,6 +233,21 @@ public class MainActivity extends Activity {
   static String hex(byte[] b) { StringBuilder s = new StringBuilder(); for (byte x : b) s.append(Character.forDigit(x >> 4 & 15, 16)).append(Character.forDigit(x & 15, 16)); return s.toString(); }
   volatile boolean sdrAuto, sdrPcm, sdrMute; SdrRec sdrRc; android.media.MediaPlayer sdrMp;
   synchronized SdrRec rec() { if (sdrRc == null) sdrRc = new SdrRec(new File(getFilesDir(), "sdr")); return sdrRc; }
+  // ---------- знімки Meteor: пакети одного проходу лежать в одному файлі ----------
+  File satDir() { return new File(getFilesDir(), "sat"); }
+  File satFile(String n) { return n.matches("sat_[0-9_]+\\.lrpt") ? new File(satDir(), n) : null; }
+  /** Файл з'являється лише з першим прийнятим пакетом; після короткого обриву пишемо в той самий. */
+  java.io.OutputStream satOutS() {
+    return new java.io.OutputStream() {
+      java.io.OutputStream o; File f;
+      @Override public void write(int b) throws java.io.IOException { write(new byte[]{(byte) b}, 0, 1); }
+      @Override public void write(byte[] b, int s, int l) throws java.io.IOException {
+        if (o == null) { File d = satDir(); d.mkdirs(); long t = System.currentTimeMillis(); File[] a = d.listFiles(); if (a != null) for (File x : a) if (t - x.lastModified() < 480000 && x.length() < 12 << 20) f = x; if (f == null) f = new File(d, "sat_" + new java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(new java.util.Date(t)) + ".lrpt"); o = new java.io.BufferedOutputStream(new java.io.FileOutputStream(f, true), 32768); js("sdrMsg('lrf','" + f.getName() + "')"); }
+        o.write(b, s, l);
+      }
+      @Override public void close() throws java.io.IOException { if (o != null) { o.close(); o = null; js("sdrMsg('lre','" + f.getName() + "')"); } }
+    };
+  }
   File sdrFile(String n) { return n.matches("sdr_[0-9A-Za-z_]+\\.wav") ? new File(rec().dir, n) : null; }
   // ---------- з'єднання з приймачем: сам відновлює, якщо пропало ----------
   final android.os.Handler sdrH = new android.os.Handler(android.os.Looper.getMainLooper()); String sdrHost = ""; int sdrPort; BroadcastReceiver sdrAsk;
@@ -274,6 +289,7 @@ public class MainActivity extends Activity {
       public void peaks(double[] f, double[] q) { if (f.length == 0) return; StringBuilder s = new StringBuilder("sdrPeaks(["); for (int i = 0; i < f.length; i++) s.append('[').append(n(f[i])).append(',').append(n(q[i])).append("],"); js(s.append("])").toString()); }
       public void hit(double f, double q, String m, boolean on) { if (sdrAuto) { if (on) rec().start(f, m); else { rec().stop(); rec().trim(); js("sdrRecs()"); } } js("sdrHit(" + n(f) + "," + n(q) + ",'" + m + "'," + on + ")"); }
       public void msg(String k, String v) { js("sdrMsg('" + k + "','" + v + "')"); }
+      public java.io.OutputStream satOut() { return satOutS(); }
       public void wf(double c, byte[] w) { js("sdrWf(" + n(c) + ",'" + SdrDec.b64(w) + "')"); }
       public void pcm(short[] a, int n) {
         rec().put(a, n); if (sdrPcm) { byte[] b = new byte[2 * n]; for (int i = 0; i < n; i++) { b[2 * i] = (byte) a[i]; b[2 * i + 1] = (byte) (a[i] >> 8); } js("sdrPcm('" + SdrDec.b64(b) + "')"); } if (sdrMute) return;
@@ -1138,10 +1154,10 @@ public class MainActivity extends Activity {
       try {
         File dir = new File(getCacheDir(), "share"); dir.mkdirs();
         String safe = name.replaceAll("[^A-Za-z0-9._-]", "_");
-        boolean wav = safe.endsWith(".wav"), png = (wav || safe.endsWith(".png")) && text.startsWith("data:");
+        boolean wav = safe.endsWith(".wav"), jpg = safe.endsWith(".jpg"), png = (wav || jpg || safe.endsWith(".png")) && text.startsWith("data:");
         Files.write(new File(dir, safe).toPath(), png ? android.util.Base64.decode(text.substring(text.indexOf(',') + 1), 0) : text.getBytes("UTF-8"));
         runOnUiThread(() -> {
-          Intent i = new Intent(Intent.ACTION_SEND).setType(wav ? "audio/wav" : png ? "image/png" : safe.endsWith(".json") ? "application/json" : "text/plain")
+          Intent i = new Intent(Intent.ACTION_SEND).setType(wav ? "audio/wav" : jpg ? "image/jpeg" : png ? "image/png" : safe.endsWith(".json") ? "application/json" : "text/plain")
               .putExtra(Intent.EXTRA_STREAM, ShareProvider.uriFor(safe)).putExtra(Intent.EXTRA_SUBJECT, safe).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
           startActivity(Intent.createChooser(i, wav ? "Надіслати запис" : png ? "Зберегти картинку" : "Зберегти копію"));
         });
@@ -1193,6 +1209,18 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void sdrAutoRec(boolean on) { sdrAuto = on; if (!on) { rec().stop(); js("sdrRecs()"); } }
     @JavascriptInterface public String sdrRecList() { JSONArray a = new JSONArray(); File[] l = rec().dir.listFiles(); if (l != null) { java.util.Arrays.sort(l, (x, y) -> y.getName().compareTo(x.getName())); for (File x : l) if (rec().f == null || !x.equals(rec().cur)) a.put(new JSONArray().put(x.getName()).put(x.length())); } return a.toString(); }
     @JavascriptInterface public void sdrRecPlay(String n) { runOnUiThread(() -> { try { if (sdrMp != null) { sdrMp.release(); sdrMp = null; } File f = sdrFile(n); if (f == null) { js("sdrPlayed()"); return; } android.media.MediaPlayer m = sdrMp = new android.media.MediaPlayer(); m.setDataSource(f.getPath()); m.setOnCompletionListener(x -> js("sdrPlayed()")); m.prepare(); m.start(); } catch (Exception e) { js("sdrPlayed()"); } }); }
+    @JavascriptInterface public String satList() { JSONArray a = new JSONArray(); File[] l = satDir().listFiles(); if (l != null) { java.util.Arrays.sort(l, (x, y) -> y.getName().compareTo(x.getName())); for (File x : l) a.put(new JSONArray().put(x.getName()).put(x.length())); } return a.toString(); }
+    @JavascriptInterface public void satDel(String n) { File f = satFile(n); if (f != null) f.delete(); }
+    /** Рядки збереженого проходу йдуть у sdrMsg('lrr', …), наприкінці — sdrMsg('lrd', назва). */
+    @JavascriptInterface public void satLoad(String n) {
+      File f = satFile(n); if (f == null) return;
+      new Thread(() -> { try { Lrpt l = new Lrpt(new Lrpt.Out() { public void line(int a, int y, byte[] p, long t) { js("sdrMsg('lrr','" + n + "," + a + "," + t + "," + SdrDec.b64(p) + "')"); } public void stat(int s, double h, int r, double e, double q, int g, int b) {} }); l.replay(Files.readAllBytes(f.toPath())); } catch (Exception ignored) {} js("sdrMsg('lrd','" + n + "')"); }).start();
+    }
+    /** Готовий знімок — у галерею, папка «Pictures/Репітери». */
+    @JavascriptInterface public String satSave(String n, String data) {
+      if (Build.VERSION.SDK_INT < 29) return "Потрібен Android 10 або новіший. Натисніть «Поділитися»."; n = n.replaceAll("[^A-Za-z0-9._-]", "_");
+      try { android.content.ContentValues v = new android.content.ContentValues(); v.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, n); v.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg"); v.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Репітери"); Uri u = getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v); try (java.io.OutputStream o = getContentResolver().openOutputStream(u)) { o.write(android.util.Base64.decode(data.substring(data.indexOf(',') + 1), 0)); } return "Збережено в галерею, папка «Репітери»"; } catch (Exception e) { return "Помилка: " + e.getMessage(); }
+    }
     @JavascriptInterface public void sdrRecDel(String n) { File f = sdrFile(n); if (f != null) f.delete(); }
     @JavascriptInterface public String sdrRecSave(String n) {
       if (Build.VERSION.SDK_INT < 29) return "Потрібен Android 10 або новіший"; File f = sdrFile(n); if (f == null || !f.exists()) return "Запису вже немає";

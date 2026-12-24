@@ -8,7 +8,7 @@ import java.util.*;
 
 /** RTL-SDR: у телефоні через USB (RtlUsb) або в комп'ютері через протокол rtl_tcp. Рівень, звук, APRS, метеозонди RS41, сканер. */
 public class SdrLink {
-  public interface Cb { void state(int s, String m); void ax25(byte[] f); void rs41(byte[] f); void level(double f, double snr, double db, int clip); void spec(double lo, double hi, float[] db); void peaks(double[] f, double[] snr); void hit(double f, double snr, String mode, boolean on); void pcm(short[] a, int n); default void msg(String kind, String val) {} default void wf(double c, byte[] row) {} }
+  public interface Cb { default java.io.OutputStream satOut() { return null; } void state(int s, String m); void ax25(byte[] f); void rs41(byte[] f); void level(double f, double snr, double db, int clip); void spec(double lo, double hi, float[] db); void peaks(double[] f, double[] snr); void hit(double f, double snr, String mode, boolean on); void pcm(short[] a, int n); default void msg(String kind, String val) {} default void wf(double c, byte[] row) {} }
   static final int FS = 960000, N = 2048; static final double BIN = (double) FS / N;
   /** Після перебудови в черзі rtl_tcp ще лежать старі дані: один блок 256 КБ і запас. */
   int stale = 262144 + 115200;
@@ -119,10 +119,11 @@ public class SdrLink {
   static float[] fir(int n, double fc) { float[] h = new float[n]; double s = 0; for (int i = 0; i < n; i++) { double x = i - (n - 1) / 2.0, w = .54 - .46 * Math.cos(2 * Math.PI * i / (n - 1)), v = (x == 0 ? 2 * fc : Math.sin(2 * Math.PI * fc * x) / (Math.PI * x)) * w; h[i] = (float) v; s += v; } for (int i = 0; i < n; i++) h[i] /= s; return h; }
   static class Dec { final float[] h, a, b; final int m; int p, c; float re, im; Dec(float[] h, int m) { this.h = h; this.m = m; a = new float[h.length * 2]; b = new float[h.length * 2]; }
     boolean put(float x, float y) { int n = h.length; a[p] = a[p + n] = x; b[p] = b[p + n] = y; if (++p == n) p = 0; if (++c < m) return false; c = 0; float r = 0, i = 0; for (int k = 0; k < n; k++) { r += h[k] * a[p + k]; i += h[k] * b[p + k]; } re = r; im = i; return true; } }
-  double nco, cr = 1, ci2; Dec d1, d2, d3; boolean wfm; int ph; float lr, li; double afc, deemp, agc, dcA, hp; long n48; final short[] pc = new short[4800]; int pn; double lv, gate, wp; int ln, clip, seen; Afsk afsk; Gfsk gfsk; SdrDec.Adsb adsb; SdrDec.Ais ais; SdrDec.Burst ook; SdrDec.Rds rds; SdrDec.Tone tone; double nc = 1, ns; int nk, rawN, rawC;
+  double nco, cr = 1, ci2; Dec d1, d2, d3; boolean wfm; int ph; float lr, li; double afc, deemp, agc, dcA, hp; long n48; final short[] pc = new short[4800]; int pn; double lv, gate, wp; int ln, clip, seen; Afsk afsk; Gfsk gfsk; SdrDec.Adsb adsb; SdrDec.Ais ais; SdrDec.Burst ook; Lrpt.Run lrp; SdrDec.Rds rds; SdrDec.Tone tone; double nc = 1, ns; int nk, rawN, rawC;
   synchronized void reset() { build(); ph = 0; fp = 0; nav = 0; Arrays.fill(acc, 0); pn = 0; ln = 0; lv = 0; }
   void build() {
-    boolean w = wfm = mode.equals("WFM") && dec.isEmpty(); d1 = new Dec(fir(33, (w || dec.equals("ook") ? 105000.0 : 60000.0) / FS), 4); d2 = new Dec(fir(121, (w ? 15000 : dec.equals("rs41") ? 7500 : dec.equals("aprs") || dec.equals("chk") ? 9000 : mode.equals("FM") ? 7000 : mode.equals("AM") ? 4200 : 5000) / 240000.0), 5); d3 = mode.endsWith("SB") ? new Dec(fir(129, 1300 / 48000.0), 1) : null;
+    boolean w = wfm = mode.equals("WFM") && dec.isEmpty(); d1 = new Dec(fir(33, (w || dec.equals("ook") || dec.equals("lrpt") ? 105000.0 : 60000.0) / FS), 4); d2 = new Dec(fir(121, (w ? 15000 : dec.equals("rs41") ? 7500 : dec.equals("aprs") || dec.equals("chk") ? 9000 : mode.equals("FM") ? 7000 : mode.equals("AM") ? 4200 : 5000) / 240000.0), 5); d3 = mode.endsWith("SB") ? new Dec(fir(129, 1300 / 48000.0), 1) : null;
+    if (lrp != null) { lrp.close(); lrp = null; } if (dec.equals("lrpt")) { Lrpt l = new Lrpt(new Lrpt.Out() { public void line(int a, int y, byte[] p, long t) { cb.msg("lrl", a + "," + t + "," + SdrDec.b64(p)); } public void stat(int s, double h, int r, double e, double q, int g, int bd) { cb.msg("lrs", s + "," + Math.round(h) + "," + r + "," + Math.round(e * 1e4) / 1e4 + "," + Math.round(q * 1e3) / 1e3 + "," + g + "," + bd); } }); l.raw = cb.satOut(); lrp = new Lrpt.Run(l); }
     afsk = dec.equals("aprs") ? new Afsk(cb) : null; gfsk = dec.equals("rs41") ? new Gfsk(cb) : null; SdrDec.Out o = cb::msg; adsb = dec.equals("adsb") ? new SdrDec.Adsb(o) : null; ais = dec.equals("ais") ? new SdrDec.Ais(o) : null; ook = dec.equals("ook") ? new SdrDec.Burst(o, 240000) : null; rds = w ? new SdrDec.Rds(o) : null; tone = mode.equals("FM") && (dec.isEmpty() || dec.equals("chk")) ? new SdrDec.Tone(o) : null; afc = deemp = dcA = hp = gate = 0; agc = .01; dirty = false;
   }
   synchronized void feed(byte[] b) {
@@ -133,7 +134,7 @@ public class SdrLink {
       if (fp < N && (sw || nav < (wfOn ? 16 : 8))) { fr[fp] = x * win[fp]; fi[fp] = y * win[fp]; if (++fp == N) { fft(); fp = 0; if (sw && nav >= 14) { sweepDone(); return; } } }
       if (sw || fq == 0) continue;
       float r, m; if (sgn == 0) { if (nk == 0) { nco = 2 * Math.PI * off / FS; cr = Math.cos(nco); ci2 = Math.sin(nco); double g = Math.hypot(nc, ns); nc /= g; ns /= g; } nk = nk + 1 & 1023; r = (float) (x * nc + y * ns); m = (float) (y * nc - x * ns); double t = nc * cr - ns * ci2; ns = ns * cr + nc * ci2; nc = t; } else { if (sgn < 0) y = -y; switch (ph++ & 3) { case 0: r = x; m = y; break; case 1: r = y; m = -x; break; case 2: r = -x; m = -y; break; default: r = -y; m = x; } if (sgn < 0) m = -m; } // −fs/4; для найнижчих частот приймач стоїть вище за сигнал
-      if (!d1.put(r, m)) continue; if (ais != null) ais.put(d1.re, d1.im); if (ook != null) ook.put(d1.re, d1.im);
+      if (!d1.put(r, m)) continue; if (ais != null) ais.put(d1.re, d1.im); if (ook != null) ook.put(d1.re, d1.im); if (lrp != null) lrp.put(d1.re, d1.im);
       if (wfm) { float p = d1.re, q = d1.im; double d = Math.atan2(q * lr - p * li, p * lr + q * li); lr = p; li = q; wp = p * p + q * q; if (rds != null) rds.put(d); if (d2.put((float) d, 0) && chan(d2.re, 0)) return; continue; }
       if (d2.put(d1.re, d1.im) && chan(d2.re, d2.im)) return;
     }
