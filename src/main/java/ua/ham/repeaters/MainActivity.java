@@ -1249,16 +1249,22 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void sdrNext() { sdr().next(); }
     @JavascriptInterface public void sdrHold(boolean h) { sdr().hold = h; }
     @JavascriptInterface public void sdrBan(String json) { try { JSONArray a = new JSONArray(json); java.util.Set<Long> s = sdr().ban; s.clear(); for (int i = 0; i < a.length(); i++) s.add(a.getLong(i)); } catch (Exception ignored) {} }
-    /** Список літаків із Virtual Radar Server. Лише адреси домашньої мережі. */
-    @JavascriptInterface public void vrsGet(String id, String host) {
+    /** Магнітне схилення, градусів на схід. */
+    @JavascriptInterface public double decl(double lat, double lon) { return new android.hardware.GeomagneticField((float) lat, (float) lon, 150, System.currentTimeMillis()).getDeclination(); }
+    /** Команда поворотці антени в домашній мережі. */
+    @JavascriptInterface public void lanHttp(String id, String host, String path) { if (path.matches("/(s|go|turn|stop|home|set)(\\?[a-z]+=[0-9.]{1,6})?")) lanReq(id, host, path); else js("fetchFail(" + JSONObject.quote(id) + ",'хибна команда')"); }
+    /** Список літаків із Virtual Radar Server. */
+    @JavascriptInterface public void vrsGet(String id, String host) { lanReq(id, host, "/VirtualRadar/AircraftList.json"); }
+    /** Лише адреси домашньої мережі. */
+    void lanReq(String id, String host, String path) {
       new Thread(() -> {
         String r; try {
           if (!host.matches("(10\\.\\d{1,3}|192\\.168|172\\.(1[6-9]|2\\d|3[01])|127\\.\\d{1,3})\\.\\d{1,3}\\.\\d{1,3}(:\\d{1,5})?")) throw new Exception("потрібна адреса домашньої мережі, як-от 192.168.1.5");
-          java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL("http://" + host + "/VirtualRadar/AircraftList.json").openConnection(); c.setConnectTimeout(4000); c.setReadTimeout(6000); c.setInstanceFollowRedirects(false);
+          java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL("http://" + host + path).openConnection(); c.setConnectTimeout(4000); c.setReadTimeout(6000); c.setInstanceFollowRedirects(false);
           if (c.getResponseCode() != 200) throw new Exception(c.getResponseCode() == 401 ? "сервер просить пароль" : "сервер відповів кодом " + c.getResponseCode());
           java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); try (java.io.InputStream in = c.getInputStream()) { byte[] b = new byte[16384]; int n; while ((n = in.read(b)) > 0 && o.size() < 4 << 20) o.write(b, 0, n); }
           r = "fetchDone(" + JSONObject.quote(id) + "," + JSONObject.quote(o.toString("UTF-8")) + ")";
-        } catch (java.io.IOException e) { r = "fetchFail(" + JSONObject.quote(id) + ",'комп\\'ютер не відповідає')"; } catch (Exception e) { r = "fetchFail(" + JSONObject.quote(id) + "," + JSONObject.quote(String.valueOf(e.getMessage())) + ")"; }
+        } catch (java.io.IOException e) { r = "fetchFail(" + JSONObject.quote(id) + ",'пристрій не відповідає')"; } catch (Exception e) { r = "fetchFail(" + JSONObject.quote(id) + "," + JSONObject.quote(String.valueOf(e.getMessage())) + ")"; }
         js(r);
       }).start();
     }
