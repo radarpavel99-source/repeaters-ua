@@ -1230,6 +1230,7 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void sdrHf(int v) { sdrX.execute(() -> sdr().hf = v); }
     @JavascriptInterface public void sdrPpm(int p) { sdrX.execute(() -> sdr().ppm(p)); }
     @JavascriptInterface public void sdrTune(double f, String mode, String dec, boolean audio, double sq) { sdrX.execute(() -> sdr().tune(f, mode, dec, audio, sq)); }
+    @JavascriptInterface public void sdrDig(String json, double thr) { sdrX.execute(() -> { try { JSONArray a = new JSONArray(json); SdrLink.Rng[] r = new SdrLink.Rng[a.length()]; for (int i = 0; i < r.length; i++) { JSONArray x = a.getJSONArray(i); r[i] = new SdrLink.Rng(x.getDouble(0), x.getDouble(1), Math.max(500, x.getDouble(2)), "FM"); } sdr().scanDig(r, thr); } catch (Exception ignored) {} }); }
     @JavascriptInterface public void sdrScan(String json, boolean listen, double thr) { sdrX.execute(() -> { try { JSONArray a = new JSONArray(json); SdrLink.Rng[] r = new SdrLink.Rng[a.length()]; for (int i = 0; i < r.length; i++) { JSONArray x = a.getJSONArray(i); r[i] = new SdrLink.Rng(x.getDouble(0), x.getDouble(1), Math.max(500, x.getDouble(2)), x.getString(3)); r[i].mute = x.optInt(4) == 1; } sdr().scan(r, listen, thr); } catch (Exception ignored) {} }); }
     @JavascriptInterface public void sdrNext() { sdr().next(); }
     @JavascriptInterface public void sdrHold(boolean h) { sdr().hold = h; }
