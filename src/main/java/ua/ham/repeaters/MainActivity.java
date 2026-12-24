@@ -91,7 +91,7 @@ public class MainActivity extends Activity {
       }
     });
     setContentView(web);
-    live = this; if (getIntent() != null && getIntent().getStringExtra("air") != null) AirAlarm.pending = getIntent().getStringExtra("air");
+    sdrPlug = b == null && sdrPlugIn(getIntent()); live = this; if (getIntent() != null && getIntent().getStringExtra("air") != null) AirAlarm.pending = getIntent().getStringExtra("air");
     String t0 = getIntent() != null ? getIntent().getStringExtra("tab") : null;
     web.loadUrl("file:///android_asset/index.html" + (t0 != null ? "#" + t0 : ""));
     tts = new android.speech.tts.TextToSpeech(this, st -> { if (st == android.speech.tts.TextToSpeech.SUCCESS) tts.setLanguage(new java.util.Locale("uk", "UA")); });
@@ -205,12 +205,12 @@ public class MainActivity extends Activity {
   void meshOff() { meshOn = false; }
   @Override protected void onResume() { super.onResume(); MeshService.visible = true; }
   @Override protected void onPause() { MeshService.visible = false; super.onPause(); }
-  @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if (i.getStringExtra("air") != null) { AirAlarm.pending = ""; js("airFire(" + JSONObject.quote(i.getStringExtra("air")) + ")"); } if ("mesh".equals(i.getStringExtra("tab"))) js("openMesh()"); }
+  @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if (sdrPlugIn(i)) { if (sdrK.want) sdrK.plugged(); else js("sdrPlug()"); } if (i.getStringExtra("air") != null) { AirAlarm.pending = ""; js("airFire(" + JSONObject.quote(i.getStringExtra("air")) + ")"); } if ("mesh".equals(i.getStringExtra("tab"))) js("openMesh()"); }
   @Override protected void onDestroy() {
     if (live == this) live = null;
     if (MeshService.ui == this) MeshService.ui = null;
     if (meshOn) { meshOn = false; MeshService.end(this); }
-    termOn = false; atsOn = false; if (atsL != null) atsL.stop(); mcOn = false; if (mcL != null) mcL.stop(); sdrX.shutdown(); if (sdrL != null) sdrL.stop(); if (sdrA != null) try { sdrA.release(); } catch (Exception ignored) {} if (sdrRc != null) sdrRc.stop(); if (sdrMp != null) sdrMp.release(); super.onDestroy();
+    termOn = false; atsOn = false; if (atsL != null) atsL.stop(); mcOn = false; if (mcL != null) mcL.stop(); sdrK.stop(); sdrH.removeCallbacks(sdrTick); if (sdrAsk != null) unregisterReceiver(sdrAsk); SdrService.end(this); sdrX.shutdown(); if (sdrL != null) sdrL.stop(); if (sdrA != null) try { sdrA.release(); } catch (Exception ignored) {} if (sdrRc != null) sdrRc.stop(); if (sdrMp != null) sdrMp.release(); super.onDestroy();
   }
   void notePerm() { if (Build.VERSION.SDK_INT >= 33 && MeshService.bg(this) && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) runOnUiThread(() -> requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2)); }
   File espDir() { File d = new File(getExternalFilesDir(null), "esp"); d.mkdirs(); return d; }
@@ -234,20 +234,39 @@ public class MainActivity extends Activity {
   volatile boolean sdrAuto, sdrPcm, sdrMute; SdrRec sdrRc; android.media.MediaPlayer sdrMp;
   synchronized SdrRec rec() { if (sdrRc == null) sdrRc = new SdrRec(new File(getFilesDir(), "sdr")); return sdrRc; }
   File sdrFile(String n) { return n.matches("sdr_[0-9A-Za-z_]+\\.wav") ? new File(rec().dir, n) : null; }
-  void sdrUsb() {
-    UsbManager um = (UsbManager) getSystemService(Context.USB_SERVICE); android.hardware.usb.UsbDevice d = null; for (android.hardware.usb.UsbDevice x : um.getDeviceList().values()) if (RtlUsb.known(x.getVendorId(), x.getProductId())) d = x;
-    if (d == null) { js("sdrState(0," + JSONObject.quote(um.getDeviceList().isEmpty() ? "Приймача не видно. Вставте його через перехідник OTG. На деяких телефонах OTG вмикають у налаштуваннях." : "Підключено інший USB-пристрій, а не RTL-SDR.") + ")"); return; }
-    if (!um.hasPermission(d)) {
-      BroadcastReceiver r = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { try { unregisterReceiver(this); } catch (Exception ignored) {} if (i.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) sdrUsb(); else js("sdrState(0,'Доступ до приймача не надано. Натисніть кнопку ще раз і дозвольте.')"); } };
-      IntentFilter f = new IntentFilter(ACTION_USB + ".SDR"); if (Build.VERSION.SDK_INT >= 33) registerReceiver(r, f, Context.RECEIVER_NOT_EXPORTED); else registerReceiver(r, f);
-      um.requestPermission(d, PendingIntent.getBroadcast(this, 1, new Intent(ACTION_USB + ".SDR").setPackage(getPackageName()), Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0)); js("sdrState(3,'Дозвольте доступ до приймача')"); return;
+  // ---------- з'єднання з приймачем: сам відновлює, якщо пропало ----------
+  final android.os.Handler sdrH = new android.os.Handler(android.os.Looper.getMainLooper()); String sdrHost = ""; int sdrPort; BroadcastReceiver sdrAsk;
+  android.hardware.usb.UsbDevice sdrDev() { UsbManager um = (UsbManager) getSystemService(Context.USB_SERVICE); android.hardware.usb.UsbDevice d = null; try { for (android.hardware.usb.UsbDevice x : um.getDeviceList().values()) if (RtlUsb.known(x.getVendorId(), x.getProductId())) d = x; } catch (Exception ignored) {} return d; }
+  void sdrSay(int s, String m) { js("sdrState(" + s + "," + JSONObject.quote(m) + ")"); }
+  final Runnable sdrTick = () -> this.sdrK.tick();
+  final SdrKeep sdrK = new SdrKeep(new SdrKeep.Env() {
+    public int find() { android.hardware.usb.UsbDevice d = sdrDev(); return d == null ? 0 : ((UsbManager) getSystemService(Context.USB_SERVICE)).hasPermission(d) ? 2 : 1; }
+    public String name() { android.hardware.usb.UsbDevice d = sdrDev(); return d == null ? "" : d.getDeviceName(); }
+    public long now() { return android.os.SystemClock.elapsedRealtime(); }
+    public void later(int ms) { sdrH.removeCallbacks(sdrTick); sdrH.postDelayed(sdrTick, ms); }
+    public void say(int s, String m) {
+      if (s == 0) { sdrH.removeCallbacks(sdrTick); SdrService.end(MainActivity.this); if (m.isEmpty()) m = ((UsbManager) getSystemService(Context.USB_SERVICE)).getDeviceList().isEmpty() ? "Приймача не видно. Вставте його через перехідник OTG. На деяких телефонах OTG вмикають у налаштуваннях." : "Підключено інший USB-пристрій, а не RTL-SDR."; } sdrSay(s, m);
     }
-    final android.hardware.usb.UsbDevice u = d; sdrX.execute(() -> { sdr().stop(); Thread t = sdr().usbT; if (t != null) try { t.join(5000); } catch (InterruptedException ignored) {} try { sdr().openUsb(new RtlPort(um, u)); } catch (Exception e) { js("sdrState(0," + JSONObject.quote("Приймач не відкрився: " + e.getMessage() + ". Витягніть його й вставте знову.") + ")"); } });
-  }
+    public void ask() {
+      UsbManager um = (UsbManager) getSystemService(Context.USB_SERVICE); android.hardware.usb.UsbDevice d = sdrDev(); if (d == null) return;
+      if (sdrAsk == null) { sdrAsk = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { sdrK.granted(i.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)); } }; IntentFilter f = new IntentFilter(ACTION_USB + ".SDR"); if (Build.VERSION.SDK_INT >= 33) registerReceiver(sdrAsk, f, Context.RECEIVER_NOT_EXPORTED); else registerReceiver(sdrAsk, f); }
+      um.requestPermission(d, PendingIntent.getBroadcast(MainActivity.this, 1, new Intent(ACTION_USB + ".SDR").setPackage(getPackageName()), Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0));
+    }
+    public void connect(boolean hard) {
+      if (sdrK.net) { sdr().open(sdrHost, sdrPort); return; }
+      final UsbManager um = (UsbManager) getSystemService(Context.USB_SERVICE); final android.hardware.usb.UsbDevice u = sdrDev();
+      sdrX.execute(() -> { sdr().stop(); Thread t = sdr().usbT; if (t != null) try { t.join(6000); } catch (InterruptedException ignored) {} if (!sdrK.want) return; try { if (u == null) throw new Exception("пристрій зник"); sdr().openUsb(new RtlPort(um, u, hard)); } catch (Exception e) { sdrLost("Приймач не відкрився: " + e.getMessage() + ". Витягніть його й вставте знову."); } });
+    }
+  });
+  void sdrLost(String m) { runOnUiThread(() -> sdrK.lost(m)); }
+  void sdrBegin(boolean net) { runOnUiThread(() -> { sdrH.removeCallbacks(sdrTick); sdrK.start(net); }); }
+  void sdrOff() { sdrK.want = false; runOnUiThread(() -> { sdrK.stop(); sdrH.removeCallbacks(sdrTick); SdrService.end(this); }); rec().stop(); new Thread(() -> { sdr().stop(); sdrSay(0, "Відключено."); }).start(); }
+  static boolean sdrPlugIn(Intent i) { return i != null && UsbManager.ACTION_USB_DEVICE_ATTACHED.equals(i.getAction()); }
+  volatile boolean sdrPlug;
   synchronized SdrLink sdr() {
     if (sdrL == null) sdrL = new SdrLink(new SdrLink.Cb() {
       String n(double v) { return String.format(java.util.Locale.US, "%.1f", v); }
-      public void state(int s, String m) { js("sdrState(" + s + "," + JSONObject.quote(m) + ")"); if (s == 0) try { if (sdrA != null) sdrA.flush(); } catch (Exception ignored) {} }
+      public void state(int s, String m) { if (s == 4) { sdrLost(m); return; } if (s == 0 || s == 3 && sdrK.had) return; if (s == 1) { runOnUiThread(() -> sdrK.up()); SdrService.begin(MainActivity.this); } sdrSay(s, m); if (s == 1) try { if (sdrA != null) sdrA.flush(); } catch (Exception ignored) {} }
       public void ax25(byte[] f) { js("sdrAx('" + hex(f) + "')"); }
       public void rs41(byte[] f) { js("sdrRs('" + hex(f) + "')"); }
       public void level(double f, double q, double d, int c) { js("sdrLvl(" + n(f) + "," + n(q) + "," + n(d) + "," + c + ")"); }
@@ -260,7 +279,7 @@ public class MainActivity extends Activity {
         rec().put(a, n); if (sdrPcm) { byte[] b = new byte[2 * n]; for (int i = 0; i < n; i++) { b[2 * i] = (byte) a[i]; b[2 * i + 1] = (byte) (a[i] >> 8); } js("sdrPcm('" + SdrDec.b64(b) + "')"); } if (sdrMute) return;
         try {
           if (sdrA == null) { sdrA = new android.media.AudioTrack(new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build(), new android.media.AudioFormat.Builder().setSampleRate(48000).setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build(), 48000, android.media.AudioTrack.MODE_STREAM, android.media.AudioManager.AUDIO_SESSION_ID_GENERATE); sdrA.play(); }
-          sdrA.write(a, 0, n, android.media.AudioTrack.WRITE_NON_BLOCKING);
+          if (sdrA.write(a, 0, n, android.media.AudioTrack.WRITE_NON_BLOCKING) < 0) { sdrA.release(); sdrA = null; }
         } catch (Exception ignored) {}
       }
     });
@@ -1158,11 +1177,13 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void atsBle(String a) { runOnUiThread(() -> { if (blePerm()) { atsOn = false; ats().ble(a); } }); }
     @JavascriptInterface public void atsSend(String b64) { byte[] d = android.util.Base64.decode(b64, 0); if (atsOn) termQ.add(d); else ats().send(d); }
     @JavascriptInterface public void atsStop() { atsOn = false; if (atsL != null) atsL.stop(); }
-    @JavascriptInterface public void sdrNet(String h, int port) { if (h.matches("[A-Za-z0-9.-]{1,80}") && port > 0 && port < 65536) sdr().open(h, port); }
+    @JavascriptInterface public void sdrNet(String h, int port) { if (h.matches("[A-Za-z0-9.-]{1,80}") && port > 0 && port < 65536) { sdrHost = h; sdrPort = port; sdrBegin(true); } }
     /** Приймач у самому телефоні: rtl_tcp запускає окремий застосунок-драйвер. */
     /** Приймач, вставлений у телефон. */
-    @JavascriptInterface public void sdrOtg() { runOnUiThread(() -> sdrUsb()); }
-    @JavascriptInterface public void sdrStop() { rec().stop(); sdr().stop(); }
+    @JavascriptInterface public void sdrOtg() { sdrBegin(false); }
+    /** Застосунок відкрито вставленим приймачем. */
+    @JavascriptInterface public boolean sdrPlugged() { boolean p = sdrPlug; sdrPlug = false; return p; }
+    @JavascriptInterface public void sdrStop() { sdrOff(); }
     /** Водоспад: надсилати спектр 10 разів на секунду. */
     @JavascriptInterface public void sdrWater(boolean on) { sdr().wfOn = on; }
     @JavascriptInterface public void sdrView(double c, double f) { sdrX.execute(() -> sdr().view(c, f)); }

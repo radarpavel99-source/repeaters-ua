@@ -25,24 +25,24 @@ public class SdrLink {
         synchronized (this) { if (gen != my) return; sock = s; out = new DataOutputStream(s.getOutputStream()); on = was = true; }
         ds = -1; rate = FS; cmd(2, FS); cmd(5, ppm); applyGain(); reset(); if (fq > 0) retune(); cb.state(1, tuner(h[7]));
         byte[] b = new byte[32768]; while (gen == my) { full(in, b, b.length); feed(b); }
-      } catch (Exception e) { if (gen == my) { on = false; gen++; cb.state(0, was ? "Зв'язок із приймачем утрачено." : "Приймач не відповідає: " + (e instanceof java.net.SocketTimeoutException || e instanceof java.net.ConnectException ? "перевірте адресу, порт і чи запущено rtl_tcp" : e.getMessage())); } }
+      } catch (Exception e) { if (gen == my) { on = false; gen++; cb.state(4, was ? "Зв'язок із приймачем утрачено." : "Приймач не відповідає: " + (e instanceof java.net.SocketTimeoutException || e instanceof java.net.ConnectException ? "перевірте адресу, порт і чи запущено rtl_tcp" : e.getMessage())); } }
     }, "sdr").start();
   }
   /** Приймач, під'єднаний до телефона. read заповнює блок цілком або повертає від'ємне число. */
   public interface Usb extends RtlUsb.Io { String man(); String prod(); void start(); int read(byte[] b); void close(); }
-  RtlUsb dev; Thread usbT; final ArrayDeque<byte[]> q = new ArrayDeque<>(); int lost;
+  RtlUsb dev; Thread usbT; final ArrayDeque<byte[]> q = new ArrayDeque<>(); int lost; volatile int same, fails; // same — блоків поспіль без жодної зміни, fails — команд поспіль без відповіді
   public void openUsb(Usb u) {
     stop(); final int my = ++gen; final Thread prev = usbT; cb.state(3, "Готую приймач…");
     usbT = new Thread(() -> {
       RtlUsb d = null; Thread rd = null; boolean was = false; String err = "Приймач від'єднався. Перевірте перехідник і живлення.";
       try {
         if (prev != null) prev.join(4000); if (gen != my) return; d = new RtlUsb(u, u.man(), u.prod()); d.open(); d.sampleRate(FS); d.center(100000000); d.resetBuffer(); u.start();
-        synchronized (this) { if (gen != my) return; dev = d; rate = FS; on = was = true; stale = 65536; q.clear(); ds = 0; cmd(5, ppm); applyGain(); reset(); if (fq > 0) retune(); }
-        rd = new Thread(() -> { while (gen == my) { byte[] b = new byte[32768]; if (u.read(b) < 0) { synchronized (q) { lost = my; q.notifyAll(); } return; } synchronized (q) { if (q.size() > 15) q.clear(); q.add(b); q.notifyAll(); } } }, "sdr-usb"); rd.setPriority(Thread.MAX_PRIORITY); rd.start();
+        synchronized (this) { if (gen != my) return; dev = d; rate = FS; on = was = true; same = fails = 0; stale = 65536; q.clear(); ds = 0; cmd(5, ppm); applyGain(); reset(); if (fq > 0) retune(); }
+        rd = new Thread(() -> { while (gen == my) { byte[] b = new byte[32768]; boolean bad = u.read(b) < 0; if (!bad) { int i = 1; while (i < b.length && b[i] == b[0]) i++; same = i == b.length ? same + 1 : 0; bad = same > 200 || fails > 5; } if (bad) { synchronized (q) { lost = my; q.notifyAll(); } return; } synchronized (q) { if (q.size() > 15) q.clear(); q.add(b); q.notifyAll(); } } }, "sdr-usb"); rd.setPriority(Thread.MAX_PRIORITY); rd.start();
         cb.state(1, d.model());
         while (gen == my) { byte[] b; synchronized (q) { while ((b = q.poll()) == null && gen == my && lost != my) q.wait(300); } if (b != null) feed(b); else if (lost == my) break; }
-        if (gen == my) { on = false; gen++; cb.state(0, err); }
-      } catch (Exception e) { if (gen == my) { on = false; gen++; cb.state(0, was ? err : "Приймач не запустився: " + e.getMessage() + "."); } }
+        if (gen == my) { on = false; gen++; cb.state(4, err); }
+      } catch (Exception e) { if (gen == my) { on = false; gen++; cb.state(4, was ? err : "Приймач не запустився: " + e.getMessage() + "."); } }
       finally { synchronized (this) { if (dev == d) { dev = null; stale = 262144 + 115200; } if (d != null) d.close(); } if (rd != null) try { rd.join(2500); } catch (InterruptedException ignored) {} u.close(); }
     }, "sdr"); usbT.start();
   }
@@ -54,7 +54,7 @@ public class SdrLink {
   }
   static String tuner(int t) { String[] n = {"", "E4000", "FC0012", "FC0013", "FC2580", "R820T", "R828D"}; return t > 0 && t < n.length ? n[t] : "приймач"; }
   static void full(InputStream in, byte[] b, int n) throws Exception { int o = 0; while (o < n) { int r = in.read(b, o, n - o); if (r < 0) throw new Exception("з'єднання закрито"); o += r; } }
-  synchronized void cmd(int c, int v) { try { if (dev != null) local(c, v); else if (out != null) { byte[] b = {(byte) c, (byte) (v >>> 24), (byte) (v >>> 16), (byte) (v >>> 8), (byte) v}; out.write(b); out.flush(); } } catch (Exception ignored) {} }
+  synchronized void cmd(int c, int v) { try { if (dev != null) { for (int i = 0; ; i++) try { local(c, v); fails = 0; break; } catch (RuntimeException e) { if (("" + e.getMessage()).startsWith("частота")) break; fails++; if (i > 1) break; } } else if (out != null) { byte[] b = {(byte) c, (byte) (v >>> 24), (byte) (v >>> 16), (byte) (v >>> 8), (byte) v}; out.write(b); out.flush(); } } catch (Exception ignored) {} }
   public void stop() { boolean was; synchronized (this) { was = on; on = false; gen++; out = null; try { if (sock != null) sock.close(); } catch (Exception ignored) {} sock = null; dev = null; stale = 262144 + 115200; } if (was) cb.state(0, "Відключено."); }
 
   // ---------- налаштування ----------

@@ -8,9 +8,11 @@ import java.nio.ByteBuffer;
 class RtlPort implements SdrLink.Usb {
   static final int N = 16, LEN = 16384;
   final UsbDeviceConnection c; final UsbInterface itf; UsbEndpoint ep; final UsbRequest[] rq = new UsbRequest[N]; final String man, prod; volatile boolean dead; ByteBuffer cur; UsbRequest curR;
-  RtlPort(UsbManager um, UsbDevice d) throws Exception {
+  /** hard: після збою повертаємо пристрій у початковий стан. */
+  RtlPort(UsbManager um, UsbDevice d, boolean hard) throws Exception {
     itf = d.getInterface(0); for (int i = 0; i < itf.getEndpointCount(); i++) { UsbEndpoint e = itf.getEndpoint(i); if (e.getType() == UsbConstants.USB_ENDPOINT_XFER_BULK && e.getDirection() == UsbConstants.USB_DIR_IN) ep = e; }
-    if (ep == null) throw new Exception("немає каналу даних"); c = um.openDevice(d); if (c == null) throw new Exception("телефон не дав доступу"); if (!c.claimInterface(itf, true)) { c.close(); throw new Exception("його зайняла інша програма"); }
+    if (ep == null) throw new Exception("немає каналу даних"); c = um.openDevice(d); if (c == null) throw new Exception("телефон не дав доступу"); if (hard) try { c.claimInterface(itf, true); c.releaseInterface(itf); c.setConfiguration(d.getConfiguration(0)); Thread.sleep(300); } catch (Exception ignored) {}
+    boolean ok = c.claimInterface(itf, true); for (int i = 0; !ok && i < 5; i++) { Thread.sleep(300); ok = c.claimInterface(itf, true); } if (!ok) { c.close(); throw new Exception("його зайняла інша програма"); }
     man = str(d.getManufacturerName(), 14); prod = str(d.getProductName(), 15);
   }
   /** Назву не всі телефони читають самі, а за нею впізнаємо V4. */
@@ -19,7 +21,8 @@ class RtlPort implements SdrLink.Usb {
     return n < 4 ? "" : new String(b, 2, Math.min(n, b[0] & 255) - 2, java.nio.charset.StandardCharsets.UTF_16LE).trim();
   }
   public String man() { return man; } public String prod() { return prod; }
-  public int ctl(int type, int value, int index, byte[] d, int len) { return dead ? -1 : c.controlTransfer(type, 0, value & 0xffff, index, d, len, 300); }
+  public int ctl(int type, int value, int index, byte[] d, int len) { if (dead) return -1; long t = System.nanoTime(); int r = c.controlTransfer(type, 0, value & 0xffff, index, d, len, 300); if (r >= 0) slow = 0; else if (System.nanoTime() - t > 250000000L && ++slow >= 4) dead = true; return r; }
+  int slow; // команд поспіль без відповіді: приймач завис
   boolean put(UsbRequest r) { ByteBuffer b = (ByteBuffer) r.getClientData(); b.clear(); return Build.VERSION.SDK_INT >= 26 ? r.queue(b) : r.queue(b, LEN); }
   public void start() { for (int i = 0; i < N; i++) { UsbRequest r = new UsbRequest(); if (!r.initialize(c, ep)) { dead = true; return; } r.setClientData(ByteBuffer.allocateDirect(LEN)); rq[i] = r; if (!put(r)) dead = true; } }
   /** Частину, що не вмістилася, віддаємо наступного разу: I та Q не можна зсунути. */
