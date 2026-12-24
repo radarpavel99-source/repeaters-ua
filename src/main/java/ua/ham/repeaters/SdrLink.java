@@ -133,7 +133,7 @@ public class SdrLink {
     afsk = dec.equals("aprs") ? new Afsk(cb) : null; gfsk = dec.equals("rs41") ? new Gfsk(cb) : null; SdrDec.Out o = cb::msg; adsb = dec.equals("adsb") ? new SdrDec.Adsb(o) : null; ais = dec.equals("ais") ? new SdrDec.Ais(o) : null; ook = dec.equals("ook") ? new SdrDec.Burst(o, 240000) : null; rds = w ? new SdrDec.Rds(o) : null; tone = mode.equals("FM") && (dec.isEmpty() || dec.equals("chk")) ? new SdrDec.Tone(o) : null; afc = deemp = dcA = hp = gate = 0; agc = .01; dirty = false;
   }
   synchronized void feed(byte[] b) {
-    if (skip > 0) { skip -= b.length; if (skip > 0) return; Arrays.fill(acc, 0); nav = fp = 0; ln = 0; lv = 0; clip = 0; seen = 0; }
+    if (skip > 0) { skip -= b.length; if (skip > 0) return; Arrays.fill(acc, 0); nav = fp = 0; pn = ln = 0; lv = 0; clip = 0; seen = 0; }
     if (dirty) build(); if (adsb != null) { adsb.put(b); for (int i = 0; i < b.length; i += 16) { int u = b[i] & 255; if (u == 0 || u == 255) rawC++; } if ((rawN += b.length) > 1000000) { cb.level(fq, 0, 0, (int) (16000L * rawC / rawN)); rawN = rawC = 0; } return; } boolean sw = sweep != null && st == 0;
     for (int i = 0; i < b.length; i += 2) {
       int u = b[i] & 255, w = b[i + 1] & 255; float x = (u - 127.4f) / 128, y = (w - 127.4f) / 128; if (u == 0 || u == 255 || w == 0 || w == 255) clip++; seen++;
@@ -153,7 +153,7 @@ public class SdrLink {
       if (dig != null) dig.put(d); if (tone != null) tone.put(d); if (gfsk != null) gfsk.put(z); if (afsk != null) afsk.put(z); deemp += (d - deemp) * .12; hp += (deemp - hp) * .02; au = (deemp - hp) * 1.6;
     } else if (!ssb) { double e = Math.sqrt(p); dcA += (e - dcA) * .003; au = (e - dcA) / Math.max(1e-4, dcA) * .5; }
     else { boolean lsb = mode.equals("LSB"); int k = (int) (n48 % 32); double c = CS[k], s = lsb ? -CS[(k + 24) & 31] : CS[(k + 24) & 31]; d3.put((float) (r * c + i * s), (float) (i * c - r * s)); double v = d3.re * c - d3.im * s; agc = Math.max(Math.abs(v), agc * .99995); au = v / Math.max(1e-4, agc) * .6; }
-    n48++; pc[pn++] = (short) (Math.max(-1, Math.min(1, au * gate)) * 28000); if (++ln < 4800) return false;
+    n48++; if (pn == pc.length) pn = 0; pc[pn++] = (short) (Math.max(-1, Math.min(1, au * gate)) * 28000); if (++ln < 4800) return false;
     double fl = floor(wfm ? .1 : .4), q = nav > 0 ? 10 * Math.log10(band((mode.equals("USB") ? 1500 : mode.equals("LSB") ? -1500 : 0) + off, dec.isEmpty() ? bw(mode) : 11000) / (fl * bw(dec.isEmpty() ? mode : "FM") / BIN) + 1e-9) : 0;
     boolean op = q >= sq; if (audio && (op || gate > 0)) cb.pcm(pc, pn); gate = audio && op ? 1 : 0; pn = 0; cb.level(fq, q, 10 * Math.log10(lv / ln + 1e-12), seen == 0 ? 0 : (int) (1000L * clip / seen)); ln = 0; lv = 0; clip = seen = 0; if (wfOn && sweep == null && nav > 0) { byte[] w = new byte[N]; for (int j = 0; j < N; j++) w[j] = (byte) Math.max(0, Math.min(255, (10 * Math.log10(acc[j] / nav + 1e-9) + 30) * 2.8)); cb.wf(ctr, w); } Arrays.fill(acc, 0); nav = 0; fp = 0;
     if (sweep != null) { park(q); return st == 0 || skip > 0; } return false;

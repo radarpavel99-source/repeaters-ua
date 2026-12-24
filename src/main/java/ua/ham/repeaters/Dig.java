@@ -34,8 +34,12 @@ class Dig {
     int[] bits(int k, int c) { int[] o = new int[2 * c]; for (int i = 0; i < c; i++) { double v = at(k + i); o[2 * i] = v < 0 ? 1 : 0; o[2 * i + 1] = Math.abs(v) > 2 ? 1 : 0; } return o; } }
   static final class Job { final long due; final Runnable r; Job(long d, Runnable r) { due = d; this.r = r; } }
   final PriorityQueue<Job> jobs = new PriorityQueue<>((a, b) -> Long.compare(a.due, b.due)); void later(Cx c, int k, Runnable r) { jobs.add(new Job(c.s + (long) k * c.sps + 1, r)); }
+  // ---------- пейджери POCSAG: лише сам факт і швидкість, без повідомлень ----------
+  static final int[] PR = {512, 1200, 2400}; static final double[] PQ = new double[32]; static double PM; static { for (int i = 0; i < 32; i++) { PQ[i] = (0x7CD215D8 >>> 31 - i & 1) == 1 ? 1 : -1; PM += PQ[i] / 32; } for (int i = 0; i < 32; i++) PQ[i] -= PM; } final long[] pAt = {-1, -1, -1};
+  /** Синхрослово має повторитися рівно через ціле число пачок по 544 біти. */
+  void pager() { for (int k = 0; k < 3; k++) { double st = 48000.0 / PR[k], c = 0, s = 0, e = 0; for (int i = 0; i < 32; i++) { double x = fd.r[(int) (n - Math.round((31 - i) * st) & R - 1)]; c += PQ[i] * x; s += x; e += x * x; } double v = e - s * s / 32; if (v < 1e-9 || Math.abs(c) < .88 * Math.sqrt(32 * (1 - PM * PM) * v) || pAt[k] >= 0 && n - pAt[k] < 200) continue; double g = (n - pAt[k]) / (st * 544), m = Math.rint(g); if (pAt[k] >= 0 && m > 0 && m < 9 && Math.abs(g - m) * 544 < .7) say("POCSAG", "|w=" + PR[k]); pAt[k] = n; } }
   void put(double d) {
-    float x = (float) d; f10.put(x, n); f20.put(x, n); fd.put(x, n); if (n > 600) for (int i = 0; i < pats.size(); i++) pats.get(i).test(); while (!jobs.isEmpty() && jobs.peek().due <= n) jobs.poll().r.run(); n++;
+    float x = (float) d; f10.put(x, n); f20.put(x, n); fd.put(x, n); if (n > 600) for (int i = 0; i < pats.size(); i++) pats.get(i).test(); if (n > 3100 && (n & 3) == 0) pager(); while (!jobs.isEmpty() && jobs.peek().due <= n) jobs.poll().r.run(); n++;
   }
   static int val(int[] b, int o, int c) { int v = 0; for (int i = 0; i < c; i++) v = v << 1 | b[o + i]; return v; }
   static String call(byte[] b, int o, int c) { StringBuilder s = new StringBuilder(); for (int i = 0; i < c; i++) { int x = b[o + i] & 127; s.append(x >= 'a' && x <= 'z' ? (char) (x - 32) : x >= 'A' && x <= 'Z' || x >= '0' && x <= '9' || x == '/' || x == '-' || x == '*' || x == '#' ? (char) x : ' '); } return s.toString().trim().replaceAll(" +", " "); }
