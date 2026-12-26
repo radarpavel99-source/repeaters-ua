@@ -40,17 +40,35 @@
   function send(toRadio) {
     if (window.Android && Android.meshSend) Android.meshSend(b64(toRadio));
   }
-  let how = '', found = {};
+  let how = '', found = {}; const X0 = {};
+  // ---------- сам під'єднується до знайомої плати ----------
+  let lk = 0, lkm = '', trying = '', byHand = false, autoT = 0, rdy = 0;
+  const can = k => { try { return !!window.Android && typeof Android[k] === 'function'; } catch (e) { return false; } };
+  const known = () => { try { return can('meshKnown') ? JSON.parse(Android.meshKnown()).filter(k => !/^meshcore/i.test(k[1]) && !(localStorage.meshNot || '').includes(k[0])) : []; } catch (e) { return []; } };
+  const mine = () => { const k = known(); return k.find(x => x[0] === localStorage.meshLast) || (k.length === 1 ? k[0] : null); };
+  const mcOn = () => !!(window.__mc && __mc.state().on);
+  const dial = a => { trying = a; rlog = []; byHand = false; lk = 1; lkm = 'Під\'єднуюсь до плати…'; Android.meshBle(a); };
+  /** Стан беремо зі служби, якщо сторінка його проґавила; інакше під'єднуємось до своєї плати. */
+  function wake() {
+    if (on || !window.Android) return; if (can('meshUp')) { const h = Android.meshUp(); if (h) return window.meshState(1, h); }
+    if (lk || byHand || mcOn() || Date.now() - autoT < 120000 || document.hidden) return; const k = mine(); if (!k) return; autoT = Date.now(); dial(k[0]);
+  }
+  X0.wake = wake;
+  /** Чому чат не працює і що натиснути. */
+  const off = () => { const k = mine(); return mcOn() ? ['🔀 Зараз підключено плату MeshCore', 'Її чат — на вкладці «MeshCore» вгорі. Meshtastic і MeshCore одне одного не чують.', ''] : lk ? ['🟡 Під\'єднуюсь…', lkm, ''] : ['⚪ Застосунок не підключено до плати', k ? 'Телефон плату пам\'ятає, лишилося під\'єднатися.' + (/не вда|забула|відмов/i.test(lkm) ? '<br>' + esc(lkm) : '') : 'Спарювання в налаштуваннях телефона не досить: підключіть плату тут.', k ? '🔌 Під\'єднатися до ' + k[1] : 'Підключити']; };
   window.meshFound = function (a, n, r) { found[a] = {n, r}; upd(); };
   window.meshPkt = function (s) { const a = atob(s), u = new Uint8Array(a.length); for (let k = 0; k < a.length; k++) u[k] = a.charCodeAt(k); try { fromRadio(rd(u)); } catch (e) {} upd(); };
   window.meshState = function (s, m) {
     if (m) { rlog.push(m); const L = document.getElementById('rlog'); if (L) L.textContent = rlog.join('\n'); }
-    if (s === 3) on = false;
+    lk = s === 3 ? 1 : s === 2 ? lk : 0; if (m) lkm = m; if (s === 3) on = false;
+    if (s === 0 && trying && /^Це не пристрій Meshtastic/.test(m || '')) localStorage.meshNot = (localStorage.meshNot || '') + trying + ' ';
+    if (s === 1) { byHand = false; if (/^Bluetooth/.test(m || '') && trying) localStorage.meshLast = trying; }
     if (s === 2 || s === 3) return upd();
     const was = on; on = s === 1; if (on) how = m || ''; if ((how === 'USB' || !on) && window.Android && Android.meshLinkState) Android.meshLinkState(on);
     if (on && !was) {
       cfgId = (Math.random() * 0xfffffff) | 1;
       setTimeout(() => send(W().v(3, cfgId).out()), 300);
+      clearInterval(rdy); let n = 0; rdy = setInterval(() => { if (!on || X.ready || ++n > 4) return clearInterval(rdy); cfgId = (Math.random() * 0xfffffff) | 1; send(W().v(3, cfgId).out()); }, 15000);
       clearInterval(hb); hb = setInterval(() => send(W().b(7, new Uint8Array(0)).out()), 240000);
     } else if (!on) clearInterval(hb);
     upd();
@@ -191,13 +209,13 @@
   function badge() { const b = document.querySelector('nav [data-t="more:mesh"]'), n = unread(); if (n !== badge.n && window.Android && Android.meshUnread) Android.meshUnread(badge.n = n); if (!b) return; let e = b.querySelector('.mbd'); if (!n) { if (e) e.remove(); return; } if (!e) { e = document.createElement('span'); e.className = 'mbd'; b.appendChild(e); } if (e.textContent !== String(n)) e.textContent = n; }
   const closedCh = () => Object.keys(chans).filter(k => !X.isClosed || X.isClosed(+k));
   const linkify = t => esc(t).replace(/https?:\/\/[^\s<]+/g, u => `<a href="#" data-mlk="${u}" style="color:#7fd8ff">${u}</a>`).replace(/(-?\d{1,2}\.\d{4,})([,; ]+)(-?\d{1,3}\.\d{4,})/, (z, a, s, b) => `<a href="#" data-mgeo="${a},${b}" style="color:#7fd8ff">📍 ${a}, ${b}</a>`);
-  const act = () => document.querySelectorAll('[data-mbl]').forEach(b => b.onclick = () => { rlog = []; Android.meshBle(b.dataset.mbl); });
+  const act = () => document.querySelectorAll('[data-mbl]').forEach(b => b.onclick = () => { dial(b.dataset.mbl); upd(); });
   function fill() {
     if (sub === 'chat') return conv ? fillConv() : fillList(); if (sub !== 'con') return; const st = document.getElementById('mst'); if (!st) return;
-    st.innerHTML = on ? `🟢 Підключено (${esc(how)})${my ? ' · мій вузол <b>' + esc(nm(my)) + '</b> ' + hex(my) : ' · отримую налаштування…'}${fw ? ' · прошивка ' + esc(fw) : ''}` : '⚪ Не підключено';
-    $('#mgo').textContent = on ? '⏹ Відключити' : '🔌 USB';
-    const fl = Object.entries(found).sort((a, b) => b[1].r - a[1].r);
-    $('#mfound').innerHTML = on ? '' : fl.map(([a, o]) => `<div class="freq"><div><b>${esc(o.n || 'Meshtastic')}</b><div class="muted" style="font-size:12px">${a} · ${o.r} дБм</div></div><button class="chip" data-mbl="${a}">Підключити</button></div>`).join(''); act();
+    st.innerHTML = on ? `🟢 Підключено (${esc(how)})${my ? ' · мій вузол <b>' + esc(nm(my)) + '</b> ' + hex(my) : ' · отримую налаштування…'}${fw ? ' · прошивка ' + esc(fw) : ''}` : off().slice(0, 2).map((x, i) => i ? `<div class="muted" style="margin-top:4px">${x}</div>` : x).join('');
+    $('#mgo').textContent = on ? '⏹ Відключити' : lk ? '⏹ Скасувати' : '🔌 USB';
+    const kn = known().filter(k => !found[k[0]]).map(k => [k[0], {n: k[1], r: null}]), fl = kn.concat(Object.entries(found)).sort((a, b) => b[1].r - a[1].r);
+    $('#mfound').innerHTML = on ? '' : fl.map(([a, o]) => `<div class="freq"><div><b>${esc(o.n || 'Meshtastic')}</b><div class="muted" style="font-size:12px">${o.r === null ? 'спарована з телефоном' : a + ' · ' + o.r + ' дБм'}</div></div><button class="chip" data-mbl="${a}">Підключити</button></div>`).join(''); act();
     if (X.banner) $('#mpv').innerHTML = X.banner(); document.querySelectorAll('[data-pvf]').forEach(b => b.onclick = () => X.fixPriv());
     const nl = Object.entries(nodes).filter(([n]) => +n !== my).sort((a, b) => (b[1].heard || 0) - (a[1].heard || 0));
     $('#mnodes').innerHTML = nl.length ? nl.map(([n, o]) => {
@@ -213,8 +231,8 @@
     const L = new Map(keys.map(k => ['c' + k, null])); for (const m of msgs) { const k = keyOf(m); if (k[0] === 'c' && on && X.ready && !keys.includes(k.slice(1))) continue; L.set(k, m); }
     const f = find.toLowerCase(), hits = f ? msgs.filter(m => m.txt.toLowerCase().includes(f)).slice(-40).reverse() : null;
     const row = (k, m, t) => `<button class="card" data-mk="${k}"${t ? ` data-mj="${t}"` : ''} style="padding:10px 12px">${ava(k)}<span style="flex:1;min-width:0"><span style="display:flex;justify-content:space-between;gap:8px"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(title(k))}</b><span class="muted" style="flex:none">${m ? (day(m.t) === 'Сьогодні' ? hm(m.t) : day(m.t)) : ''}</span></span><span style="display:flex;justify-content:space-between;gap:8px"><span class="muted" style="font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${draft[k] && !t ? '<span style="color:#F2A65A">Чернетка:</span> ' + esc(draft[k]) : m ? (isMe(m) ? (bad(m) ? '⚠ ' : m.st === 'ok' ? m.to === ALL && !m.got ? '✓ ' : '<span style="color:#5FD3B4">✓✓</span> ' : m.st === 'rl' ? '✓ ' : m.mine ? '🕓 ' : '') + 'Я: ' : k[0] === 'c' ? esc(nm(m.from)) + ': ' : '') + esc(m.txt) : 'Повідомлень ще немає'}</span>${!t && unread(k) ? `<span class="mbd">${unread(k)}</span>` : ''}</span></span></button>`;
-    const h = (on ? X.banner ? X.banner() : '' : `<div class="box" style="margin:0 0 4px"><b>⚪ Вузол не підключено</b><div class="muted" style="margin:4px 0 8px">Старі повідомлення можна читати, нові — після підключення.</div><button class="btn pri" id="mcn">Підключити</button></div>`) + (hits ? hits.map(m => row(keyOf(m), m, m.t)).join('') || '<div class="muted">Нічого не знайдено</div>' : [...L].sort((a, b) => (b[1] ? b[1].t : 0) - (a[1] ? a[1].t : 0)).map(([k, m]) => row(k, m)).join('') || (on ? '<div class="muted">Закритих каналів ще немає.</div>' : ''));
-    if (h === seenHtml && e.innerHTML) return; seenHtml = h; e.innerHTML = h; e.querySelectorAll('[data-mk]').forEach(b => b.onclick = () => openConv(b.dataset.mk, +b.dataset.mj)); e.querySelectorAll('[data-pvf]').forEach(b => b.onclick = () => X.fixPriv()); const c = $('#mcn'); if (c) c.onclick = () => X.go('con');
+    const h = (on ? X.banner ? X.banner() : '' : `<div class="box" style="margin:0 0 4px"><b>${off()[0]}</b><div class="muted" style="margin:4px 0 8px">${off()[1]}</div>${off()[2] ? `<button class="btn pri" id="mcn">${esc(off()[2])}</button>` : ''}</div>`) + (hits ? hits.map(m => row(keyOf(m), m, m.t)).join('') || '<div class="muted">Нічого не знайдено</div>' : [...L].sort((a, b) => (b[1] ? b[1].t : 0) - (a[1] ? a[1].t : 0)).map(([k, m]) => row(k, m)).join('') || (on ? '<div class="muted">Закритих каналів ще немає.</div>' : ''));
+    if (h === seenHtml && e.innerHTML) return; seenHtml = h; e.innerHTML = h; e.querySelectorAll('[data-mk]').forEach(b => b.onclick = () => openConv(b.dataset.mk, +b.dataset.mj)); e.querySelectorAll('[data-pvf]').forEach(b => b.onclick = () => X.fixPriv()); const c = $('#mcn'); if (c) c.onclick = () => { const k = mine(); if (k) { dial(k[0]); upd(); } else X.go('con'); };
   }
   let jump = 0; function openConv(k, t) { conv = k; re = null; plus = false; jump = t || 0; if (k[0] === 'c') { chSel = +k.slice(1); localStorage.meshCh = chSel; } sub = localStorage.meshSub = 'chat'; tab = 'more'; msub = 'mesh'; render(); }
   X.openChat = openConv;
@@ -222,7 +240,7 @@
   function fillConv() {
     const e = document.getElementById('mls'); if (!e) return; const n = dmN(conv), o = nodes[n] || {}; let ch = false; if (!document.hidden) for (const m of msgs) if (m.u && keyOf(m) === conv) { delete m.u; ch = true; } if (ch) { save(); badge(); }
     const pg = ping && ping.n === n ? ping.id ? ' · перевіряю…' : Date.now() - ping.at < 6e4 ? ping.r === 1 ? ' · ✓ відповів' : ' · ✗ не відповів' : '' : '';
-    $('#mhs').innerHTML = (on ? '' : '⚪ мій вузол не підключено · ') + (n ? `${presTxt(n)}${pg} · ${o.pk ? '🔐 особисте' : '⚠ без особистого ключа: прочитає й група'}` : `🔒 закритий · у мережі ${active()}`);
+    $('#mhs').innerHTML = (on ? '' : (lk ? '🟡 під\'єднуюсь · ' : '⚪ мій вузол не підключено · ')) + (n ? `${presTxt(n)}${pg} · ${o.pk ? '🔐 особисте' : '⚠ без особистого ключа: прочитає й група'}` : `🔒 закритий · у мережі ${active()}`);
     const L = msgs.filter(m => keyOf(m) === conv), cut = Math.max(0, L.length - 300); let pd = '', pf = null, pt = 0;
     const h = L.slice(jump ? 0 : cut).map(m => {
       const i = isMe(m), d = day(m.t), nd = d !== pd, same = !nd && pf === (i ? 0 : m.from) && m.t - pt < 3e5; pd = d; pf = i ? 0 : m.from; pt = m.t; const r = m.re && msgs.find(x => x.id === m.re), rx = Object.entries(m.rx || {}).filter(x => x[1]);
@@ -253,7 +271,7 @@
       <div class="muted" id="mcnt" style="padding:0 16px;text-align:right"></div><div class="min"><button id="mpb" aria-label="Швидкі відповіді">＋</button><textarea id="mtx" rows="1" placeholder="Повідомлення"></textarea><button class="pri" id="msend" aria-label="Надіслати">➤</button></div></div>`;
     const t = $('#mtx'); t.value = draft[conv] || ''; const size = () => { t.style.height = 'auto'; t.style.height = Math.min(120, t.scrollHeight + 2) + 'px'; const p = split(t.value.trim()), b = bytes(t.value.trim()); $('#mcnt').textContent = p.length > 1 ? `буде ${p.length} повідомлення поспіль` : b > 140 ? `ще ${LIM - b} байт (літера українською — 2)` : ''; };
     t.oninput = () => { draft[conv] = t.value; size(); }; size();
-    const go = (x, r) => { if (!on) { alert('Спершу підключіть вузол. Текст збережено.'); return false; } const p = split(x); if (p.length > 5) { alert('Задовге: скоротіть текст.'); return false; } for (let i = 0; i < p.length; i++) if (!sendText(p[i], n || ALL, false, i ? 0 : r)) return false; $('#mls').scrollTop = 1e7; return true; };
+    const go = (x, r) => { if (!on) { wake(); if (!on) { alert(off()[0] + '\n\n' + off()[1].replace(/<br>/g, '\n') + '\n\nТекст збережено.'); return false; } } const p = split(x); if (p.length > 5) { alert('Задовге: скоротіть текст.'); return false; } for (let i = 0; i < p.length; i++) if (!sendText(p[i], n || ALL, false, i ? 0 : r)) return false; $('#mls').scrollTop = 1e7; return true; };
     $('#msend').onclick = () => { const x = t.value.trim(); if (x && go(x, re)) { t.value = ''; delete draft[conv]; re = null; reBar(); size(); } };
     $('#mbk').onclick = () => { conv = ''; render(); }; $('#mpb').onclick = () => { plus = !plus; $('#mpl').style.display = plus ? 'block' : 'none'; }; m.querySelectorAll('[data-mq]').forEach(b => b.onclick = () => go(b.dataset.mq));
     $('#mlo').onclick = () => { if (X.locLock && X.locLock()) return alert('🔒 Місце закрито: застосунок нікуди його не передає.\n\nВідкрити можна на вкладці «Вузол» → «Приватність».'); if (confirm(`Надіслати своє місце ${n ? 'вузлу «' + nm(n) + '»' + ((nodes[n] || {}).pk ? '' : ' (прочитає й група)') : 'всім у каналі «' + title(conv) + '»'}?\n${me.lat.toFixed(5)}, ${me.lon.toFixed(5)}${me.approx ? '\n\n⚠ Це приблизне місце, GPS вимкнено.' : ''}`)) go(`📍 ${me.lat.toFixed(5)}, ${me.lon.toFixed(5)}${me.approx ? ' (приблизно)' : ''}`); };
@@ -264,6 +282,7 @@
   const subs = () => `<div class="chips">${[['chat', '💬 Чати'], ['con', '🔌 Зв\'язок і вузли'], ['qs', '🚀 Старт'], ['map', '🗺 Карта'], ['rng', '📶 Дальність'], ['ant', '📐 Антена'], ['wt', '👁 Свої'], ['gr', '📈 Графіки'], ['set', '⚙️ Вузол'], ['fw', '⚡ Прошивка']].map(([k, n]) => `<button class="chip ${k === sub ? 'on' : ''}" data-msb="${k}">${n}</button>`).join('')}</div>`;
   const bindSubs = m => m.querySelectorAll('[data-msb]').forEach(b => b.onclick = () => { sub = b.dataset.msb; localStorage.meshSub = sub; render(); });
   function renderMesh(m) {
+    wake();
     seenHtml = '';
     if (sub === 'map' && X.renderMap) { m.innerHTML = moreTabs() + subs(); bindSubs(m); X.renderMap(m); return; }
     for (const [k, f] of [['qs', X.renderQs], ['ant', X.renderAnt], ['rng', X.renderRng], ['gr', X.renderGr], ['wt', X.renderWt]]) if (sub === k && f) { m.innerHTML = moreTabs() + subs(); bindSubs(m); f(m); return; }
@@ -284,13 +303,13 @@
       <details style="margin-top:8px"><summary class="muted">Журнал пристрою</summary><pre id="mlog" class="mono" style="font-size:11px;white-space:pre-wrap;max-height:200px;overflow:auto"></pre></details>
       <div class="box mono" id="rlog" style="font-size:13px;white-space:pre-wrap">${esc(rlog.join('\n'))}</div></div>`;
     const ok = () => (window.Android && Android.meshStart) || (alert('Працює лише в застосунку на телефоні'), false);
-    $('#mgo').onclick = () => { if (!ok()) return; if (on) Android.meshStop(); else { rlog = []; Android.meshStart(); } };
-    $('#mbt').onclick = () => { if (!ok()) return; if (on) Android.meshStop(); found = {}; rlog = []; Android.meshScan(); };
-    $('#mwf').onclick = () => { if (!ok()) return; const ip = $('#mip').value.trim(); if (!ip) return alert('Вкажіть IP-адресу вузла'); localStorage.meshIp = ip; if (on) Android.meshStop(); rlog = []; Android.meshWifi(ip); };
+    $('#mgo').onclick = () => { if (!ok()) return; if (on || lk) { byHand = true; lk = 0; Android.meshStop(); upd(); } else { rlog = []; Android.meshStart(); } };
+    $('#mbt').onclick = () => { if (!ok()) return; if (on || lk) Android.meshStop(); byHand = true; lk = 0; found = {}; rlog = []; Android.meshScan(); };
+    $('#mwf').onclick = () => { if (!ok()) return; const ip = $('#mip').value.trim(); if (!ip) return alert('Вкажіть IP-адресу вузла'); localStorage.meshIp = ip; if (on || lk) Android.meshStop(); byHand = true; trying = ''; rlog = []; Android.meshWifi(ip); };
     bindSubs(m); $('#mbg').onchange = e => { if (window.Android && Android.meshSetBg) Android.meshSetBg(e.target.checked); };
     fill();
   }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) upd(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (page()) wake(); upd(); } });
   const g = MENU.find(x => x[0] === 'Ефір'); if (g) g[1].push(['mesh', '🕸', 'Meshtastic']);
   if (typeof DESC === 'object') DESC.mesh = 'листування та вузли через пристрій Meshtastic';
   window.addEventListener('DOMContentLoaded', () => {

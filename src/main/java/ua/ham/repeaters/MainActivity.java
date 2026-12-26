@@ -1333,6 +1333,8 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void meshLinkState(boolean on) { MeshService.linkState(MainActivity.this, on); }
     @JavascriptInterface public void meshNote(String t, String x) { MeshService.note(MainActivity.this, t, x); }
     @JavascriptInterface public void meshScan() { runOnUiThread(() -> { if (blePerm()) { mesh().scan(); notePerm(); } }); }
+    @JavascriptInterface public String meshKnown() { return mesh().known(); }
+    @JavascriptInterface public String meshUp() { return MeshService.up ? MeshService.how : ""; }
     @JavascriptInterface public void meshBle(String addr) { runOnUiThread(() -> { if (blePerm()) { meshOn = false; mesh().ble(addr); MeshService.begin(MainActivity.this); } }); }
     @JavascriptInterface public void screenStart() { radio("screen", null, 0, false, 2); }
     @JavascriptInterface public void screenStop() { scrOn = false; }
