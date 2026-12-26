@@ -218,8 +218,8 @@ setInterval(() => {
 }, 1000);
 
 // ---------- Нова навігація: складки зверху ----------
-const TABS = [['home', '🏠', 'Головна'], ['radio', '📻', 'Рація'], ['more:mesh', '🕸', 'Мештастік'], ['more:ats', '🎛', 'АТС міні'], ['more:sdr', '📡', 'SDR'], ['list', '🗼', 'Репітери'], ['more:set', '⚙️', 'Налаштування'], ['freq', '📶', 'Частоти'], ['iss', '🛰', 'МКС'], ['map', '🗺', 'Карта'], ['sos', '🆘', 'SOS'], ['more', '☰', 'Меню']];
-const TAB_KEY = () => { const k = tab + ':' + msub; return tab === 'more' && TABS.some(t => t[0] === k) ? k : tab; };
+const TABS = [['home', '🏠', 'Головна'], ['radio', '📻', 'Рація'], ['more:mesh', '🕸', 'LoRa'], ['more:ats', '🎛', 'АТС міні'], ['more:sdr', '📡', 'SDR'], ['list', '🗼', 'Репітери'], ['more:set', '⚙️', 'Налаштування'], ['freq', '📶', 'Частоти'], ['iss', '🛰', 'МКС'], ['map', '🗺', 'Карта'], ['sos', '🆘', 'SOS'], ['more', '☰', 'Меню']];
+const TAB_KEY = () => { const k = tab + ':' + (msub === 'mc' || msub === 'lo' ? 'mesh' : msub); return tab === 'more' && TABS.some(t => t[0] === k) ? k : tab; };
 document.head.insertAdjacentHTML('beforeend', `<style>
 header{padding:8px 14px 2px}h1{font-size:19px}
 nav#tabs{order:-1;display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;border:0;border-bottom:1px solid #2A3A40;background:#0B1013;padding:6px 8px 0;flex:none}

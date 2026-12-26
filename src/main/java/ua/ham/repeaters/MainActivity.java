@@ -414,6 +414,7 @@ public class MainActivity extends Activity {
             else if (x.has("url")) { msg("Завантажую " + x.getString("name") + "…", false); data[i] = httpGet(x.getString("url")); }
             else data[i] = android.util.Base64.decode(x.getString("b64"), 0);
             if (x.has("md5") && !EspFlasher.md5(data[i]).equals(x.getString("md5"))) throw new Exception("Файл " + x.getString("name") + " завантажився пошкодженим. Спробуйте ще раз.");
+            if (!x.optString("sha").isEmpty() && !sha256(data[i]).equals(x.getString("sha"))) throw new Exception("Файл " + x.getString("name") + " завантажився пошкодженим. Спробуйте ще раз.");
             if (espStop) throw new Exception("Зупинено");
           }
           boolean jtag = drv.getDevice().getVendorId() == 0x303A;

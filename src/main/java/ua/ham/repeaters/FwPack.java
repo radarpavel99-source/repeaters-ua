@@ -68,8 +68,8 @@ public class FwPack {
     Map<String, List<String>> g = new LinkedHashMap<>(); for (String n : files.keySet()) g.computeIfAbsent(dir(n), k -> new ArrayList<>()).add(n);
     List<Opt> out = new ArrayList<>(); List<Integer> seen = new ArrayList<>();
     for (List<String> l : g.values()) {
-      List<String> apps = new ArrayList<>(); String boot = null, tab = null, ota = null; boolean many = false;
-      for (String n : l) { byte[] b = files.get(n); switch (kind(b)) { case "app": apps.add(n); break; case "boot": many |= boot != null; boot = n; break; case "table": many |= tab != null; tab = n; break; case "otadata": ota = n; break;
+      List<String> apps = new ArrayList<>(); String boot = null, tab = null, ota = null, fs = null; boolean many = false;
+      for (String n : l) { byte[] b = files.get(n); if (l.size() > 2 && base(n).toLowerCase().matches("(spiffs|littlefs)\\.bin")) { fs = n; continue; } switch (kind(b)) { case "app": apps.add(n); break; case "boot": many |= boot != null; boot = n; break; case "table": many |= tab != null; tab = n; break; case "otadata": ota = n; break;
         case "merged": try { if (seen.contains(Arrays.hashCode(b))) break; seen.add(Arrays.hashCode(b)); Opt o = new Opt(); o.kind = "merged"; o.from = n; List<Row> t = table(b, 0x8000); Row s = slot(t); int b0 = (b[0] & 255) == 0xFF && b.length > 0x1000 ? 0x1000 : 0; if ((b[b0] & 255) != 0xE9 || s == null || s.off + 64 > b.length) throw new IOException("немає завантажувача або програми"); if ((b[s.off] & 255) != 0xE9) { s = find(t, 0, 0); if (s == null || (b[s.off] & 255) != 0xE9) throw new IOException("у файлі немає програми"); } info(o, b, s.off, n); o.wipe = data(t, b.length); o.needMb = mb(Math.max(end(t), b.length)); o.parts.add(new Part("Прошивка", 0, b)); out.add(o); } catch (Exception e) { bad.add(base(n) + ": " + why(e)); } break;
         default: bad.add(base(n) + ": невідомий вміст, не записуватиметься"); } }
       if (many) { boot = tab = null; bad.add("Кілька наборів файлів разом: виберіть архів саме для вашого пристрою"); }
@@ -79,6 +79,7 @@ public class FwPack {
           byte[] tb = files.get(tab); List<Row> t = table(tb, 0); Row s = slot(t), od = find(t, 1, 0); if (s == null) throw new IOException("у таблиці розділів немає місця для програми"); if (b.length > s.size) throw new IOException("програма не вміщується у свій розділ");
           int bc = (files.get(boot)[12] & 255); if (bc != o.chip) throw new IOException("завантажувач для іншого чипа");
           o.kind = "full"; o.needMb = mb(end(t)); o.parts.add(new Part("Завантажувач", o.chip == 0 ? 0x1000 : 0, files.get(boot))); o.parts.add(new Part("Розділи", 0x8000, tb)); if (od != null) o.parts.add(new Part("Вибір розділу", od.off, ota != null ? files.get(ota) : otadata())); o.parts.add(new Part("Прошивка", s.off, b));
+          if (fs != null) { Row d = find(t, 1, 0x82); if (d == null) d = find(t, 1, 0x83); if (d == null || files.get(fs).length > d.size) throw new IOException("файли сторінки налаштувань не підходять до таблиці розділів"); o.parts.add(new Part("Сторінка налаштувань", d.off, files.get(fs))); }
         } else { o.kind = "app"; o.parts.add(new Part("Прошивка", -1, b)); }
         out.add(o);
       } catch (Exception e) { bad.add(base(n) + ": " + why(e)); }
