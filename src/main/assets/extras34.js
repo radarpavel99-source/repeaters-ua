@@ -42,7 +42,7 @@
   async function hello() {
     const d = await cmd([22, 3]); if (!on) return; if (!d || d.k !== 13) { note = '⚠ Плата не відповідає. Потрібна прошивка MeshCore companion: ble для Bluetooth, usb для кабелю. Версії repeater і room-server телефон не обслуговують.'; Android.mcStop(); return redo(); }
     const f = d.f; dev = {v: f[1], maxCh: f[3] || 8, pin: f.length > 7 ? ui(f, 4) : 0, model: f.length > 59 ? cstr(f.subarray(20, 60)) : '', ver: f.length > 79 ? cstr(f.subarray(60, 80)) : ''};
-    if (!await start()) { note = '⚠ Плата не віддала своїх даних. Підключіться ще раз.'; Android.mcStop(); return redo(); } redo(); await cmd([6, ...u32(Math.floor(now() / 1000))]);
+    if (!await start()) { note = '⚠ Плата не віддала своїх даних. Підключіться ще раз.'; Android.mcStop(); return redo(); } await autoHide(); if (!on) return; redo(); await cmd([6, ...u32(Math.floor(now() / 1000))]);
     await contacts(); await channels(); if (!on) return; ready = true; const b = await cmd([20]); if (b && b.k === 12) bat = b.f[1] | b.f[2] << 8; redo(); sync();
   }
   async function contacts() { const r = await cmd([4], true); if (!okc(r) || !r.L) return; const o = C; C = {}; r.L.forEach(f => { const c = contact(f); C[c.id] = {...c, seen: (o[c.id] || {}).seen}; }); }
@@ -64,9 +64,13 @@
 
   // ---------- приватність ----------
   function audit() { if (!ready) return null; const o = []; if (me.loc) o.push('плата додає своє місце до оголошень'); if (me.lat || me.lon) o.push('на платі збережено координати'); if (me.tele) o.push('плата віддає телеметрію, зокрема місце, на запит'); const op = ch.filter(c => !c.ok); if (op.length) o.push('відкриті канали: ' + op.map(c => c.name || '№ ' + c.i).join(', ') + ' — їх читає будь-хто'); return o; }
+  /** Місце й телеметрія: назовні нічого. Каналів не чіпає. */
+  async function hide() { let good = true; if (me.lat || me.lon) good = okc(await cmd([14, ...u32(0), ...u32(0)])); return okc(await cmd([38, me.man, 0, 0, me.acks])) && good; }
+  /** Сам при кожному підключенні, без запитань. */
+  async function autoHide() { if (!(me.loc || me.lat || me.lon || me.tele)) return; const good = await hide(); if (!on) return; await start(); if (on && window.meshX && meshX.tell) meshX.tell(good && !(me.loc || me.lat || me.lon || me.tele) ? '🔒 Готово: плата не передає місця й телеметрії.' : '⚠ Плата не прийняла заборону місця. Натисніть «🔒 Увімкнути приватність».'); }
   async function fixPriv(ask = true) {
     const a = audit(); if (!a || !a.length) return true; if (ask && !confirm('Буде записано на плату:\n• місце не передається, збережені координати стерто\n• телеметрію закрито\n• відкриті канали видалено\n\nПродовжити?')) return false; let bad = false;
-    if (me.lat || me.lon) bad = !okc(await cmd([14, ...u32(0), ...u32(0)])) || bad; bad = !okc(await cmd([38, me.man, 0, 0, me.acks])) || bad; for (const c of ch.filter(x => !x.ok)) bad = !okc(await cmd([32, c.i, ...new Uint8Array(48)])) || bad;
+    bad = !await hide(); for (const c of ch.filter(x => !x.ok)) bad = !okc(await cmd([32, c.i, ...new Uint8Array(48)])) || bad;
     await start(); await channels(); redo(); if (bad || (audit() || [1]).length) { alert('Записалося не все. Спробуйте ще раз.'); return false; } return true;
   }
   const guard = () => { const a = audit(); if (a === null) return alert('Зачекайте: ще читаю налаштування плати.'), false; if (a.length) return alert('Плата ще не приватна:\n• ' + a.join('\n• ') + '\n\nНатисніть «🔒 Увімкнути приватність».'), false; return true; };

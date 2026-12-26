@@ -65,7 +65,7 @@
       if (n === 34 && rd(v)[2] && X.locLock()) return [n, W().b(2, patch(g1(rd(v), 2), {2: null, 3: null, 4: null, 13: null})).out()]; // замок місця: GPS вузла лишається вимкненим
       if (n === 34 && rd(v)[6]) return [n, W().b(6, patch(g1(rd(v), 6), {104: 1, 105: null})).out()]; return [n, v]; });
     admin(64, 1); list.forEach(([n, v]) => admin(n, v)); admin(65, 1); drawn = false;
-    alert((note || 'Надіслано на вузол.') + ' Вузол може перезапуститися — зв\'язок відновиться за кілька секунд.');
+    if (note !== false) alert((note || 'Надіслано на вузол.') + ' Вузол може перезапуститися — зв\'язок відновиться за кілька секунд.');
     setTimeout(() => { if (X.on()) X.reload(); }, 6000);
   }
   const cfg = k => X.cfg[k] || new Uint8Array(0), val = (k, n, d = 0) => { const v = g1(rd(cfg(k)), n); return v === undefined ? d : v; };

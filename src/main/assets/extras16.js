@@ -53,8 +53,29 @@
     X.apply(p.out, '🔒 Приватність записано.' + (p.newKey ? ' Тепер покажіть групі QR: вкладка «Вузол» → «QR і посилання».' : ''));
   };
   X.bindPriv = m => { m.querySelectorAll('[data-pvf]').forEach(b => b.onclick = X.fixPriv);
-    $('#pvk').onchange = e => { if (!e.target.checked && !confirm('Дозволити передавати місце?\n\nКоординати зможе бачити ваша група в закритому каналі. В інтернет вони однаково не йдуть.')) { e.target.checked = true; return; } localStorage.meshLoc = e.target.checked ? 'lock' : 'open'; render(); if (e.target.checked && X.on() && (audit() || []).length) X.fixPriv(); };
-    $('#pvs').onclick = () => { const v = +$('#pvl').value, L = X.chanList(); if (audit().length) return alert('Спершу натисніть «🔒 Увімкнути приватність».'); X.apply(L.map(c => [33, X.mk(c.i, c.i ? 2 : 1, place(c.raw, v))])); }; };
+    $('#pvk').onchange = e => { if (!e.target.checked && !confirm('Дозволити передавати місце?\n\nКоординати зможе бачити ваша група в закритому каналі. В інтернет вони однаково не йдуть.\n\nДозвіл діє до наступного підключення: тоді застосунок знову закриє місце сам.')) { e.target.checked = true; return; } localStorage.meshLocT = Date.now(); localStorage.meshLoc = e.target.checked ? 'lock' : 'open'; render(); if (e.target.checked && X.on() && (audit() || []).length) X.fixPriv(); };
+    $('#pvs').onclick = () => { const v = +$('#pvl').value, L = X.chanList(); if (audit().length) return alert('Спершу натисніть «🔒 Увімкнути приватність».'); localStorage.meshLocT = Date.now(); X.apply(L.map(c => [33, X.mk(c.i, c.i ? 2 : 1, place(c.raw, v))])); }; };
+
+  // ---------- сам закриває місце й MQTT при кожному підключенні ----------
+  const seen = {}, WAIT = 3e5;
+  /** Лише те, що видає місце або веде в MQTT. Канали, ключі, назви й частоту не чіпає. */
+  function autoPlan() {
+    const q = X.mod[1] ? rd(X.mod[1]) : {}, out = [], pos = [2, 3, 4].some(n => X.val(2, n)) || X.val(2, 13) === 1;
+    if ([1, 9, 10].some(n => g1(q, n))) out.push(mqttOff()); if (!X.val(6, 104) || X.val(6, 105)) out.push([34, W().b(6, X.cfg[6]).out()]);
+    if (locked() && X.cfg[2] && pos) { if (X.val(2, 3)) out.push([42, 1]); out.push([34, W().b(2, patch(X.cfg[2], {2: null, 3: null, 4: null, 13: null})).out()]); }
+    for (const c of X.chanList()) { const s = rd(c.raw), m = s[7] ? rd(g1(s, 7)) : c.i ? {} : {1: [32]}; if (g1(s, 5) || g1(s, 6) || locked() && g1(m, 1)) out.push([33, X.mk(c.i, c.i ? 2 : 1, locked() ? place(c.raw, 0) : c.raw)]); }
+    return out;
+  }
+  const oc = X.onCfg; X.onCfg = () => {
+    if (oc) oc(); if (!X.on() || !X.ready || !X.cfg[6]) return; const id = X.my(), s = seen[id] = seen[id] || {n: 0, t: 0};
+    // щойно виданий дозвіл переживає перезапуск вузла після запису, але не наступне підключення
+    if (!locked() && now() - (+localStorage.meshLocT || 0) > WAIT) { localStorage.meshLoc = 'lock'; render(); }
+    if (now() - s.t > WAIT) s.n = 0; const p = autoPlan();
+    if (!p.length) { if (s.n && s.say !== 1) { s.say = 1; X.tell('🔒 Готово: вузол не передає місця, MQTT вимкнено.'); } return; }
+    if (s.n >= 3) { if (s.say !== 2) { s.say = 2; X.tell('⚠ Вузол не прийняв заборону місця чи MQTT. Натисніть «🔒 Увімкнути приватність» на вкладці «Вузол».'); } return; }
+    if (now() - s.t < 5000) { clearTimeout(s.w); s.w = setTimeout(() => X.my() === id && X.onCfg(), 5100); return; } s.n++; s.t = now(); s.say = 0; X.tell('🔒 Закриваю місце й MQTT на вузлі. Він може перезапуститися.'); X.apply(p, false);
+  };
+  X.tell = t => { let e = document.getElementById('xtell'); if (!e) { e = document.createElement('div'); e.id = 'xtell'; e.setAttribute('role', 'status'); e.style.cssText = 'position:fixed;left:14px;right:14px;bottom:24px;z-index:9999;background:#22313A;color:#E6EEF0;border:1px solid #5FD3B4;border-radius:14px;padding:12px 14px;font-size:15px;box-shadow:0 4px 16px #000'; e.onclick = () => e.remove(); document.body.append(e); } e.textContent = t; clearTimeout(X.tellT); X.tellT = setTimeout(() => e.remove(), 9000); };
 
   // ---------- SOS ----------
   let sosT = null, sosN = 0;
