@@ -91,8 +91,10 @@ public class MeshLink {
   android.os.Handler h() { if (h == null) h = new android.os.Handler(ctx.getMainLooper()); return h; }
   BluetoothDevice dev(String a) { return ((BluetoothManager) ctx.getSystemService(Context.BLUETOOTH_SERVICE)).getAdapter().getRemoteDevice(a); }
   public void ble(String addr) {
-    if (on && !had && base == null && gatt != null && addr.equals(last) && System.currentTimeMillis() - t0 < 60000) return; // другий дотик під час введення PIN усе скасував би
-    stop(); had = false; tries = 0; t0 = System.currentTimeMillis(); open(addr, false);
+    if (on && !had && base == null && addr.equals(last) && System.currentTimeMillis() - t0 < 60000) return; // другий дотик під час введення PIN усе скасував би
+    stop(); had = false; tries = 0; t0 = System.currentTimeMillis(); stopScan(); last = addr; on = true; final int my = ++gen; BluetoothDevice d = dev(addr);
+    if (!BtPair.bonded(d)) cb.state(3, BtPair.ASK);
+    BtPair.first(d, h(), () -> gen == my, ok -> { if (!ok) cb.state(3, "Bluetooth: вікно PIN не спрацювало, пробую з'єднатися без нього…"); open(addr, false); }, () -> { on = false; gen++; cb.state(0, BtPair.BAD); });
   }
   /** Телефон пам'ятає плату, а вона його — ні: забути й спарувати заново. */
   public void forget() { String a = last; if (a == null) return; stop(); final int my = gen; BtPair.forget(dev(a), h(), () -> { if (gen == my) ble(a); }, () -> cb.state(0, "Не вдалося. Видаліть плату в налаштуваннях Bluetooth телефона й спробуйте знову.")); }
@@ -101,7 +103,7 @@ public class MeshLink {
     BluetoothDevice dev = dev(addr); final boolean pre = BtPair.bonded(dev);
     if (!auto) cb.state(3, tries > 0 ? "Bluetooth: пробую ще раз…" : "Bluetooth: з'єднуюсь з " + addr + "… Якщо спитає PIN, він на екрані плати.");
     gatt = dev.connectGatt(ctx, auto, new BluetoothGattCallback() {
-      BluetoothGattDescriptor cccd; boolean lost;
+      BluetoothGattDescriptor cccd; boolean lost, probe;
       void end(String m) { on = false; pairing = false; gen++; BluetoothGatt g = gatt; gatt = null; cTo = cFrom = null; q.clear(); had = false; if (g != null) { try { g.disconnect(); g.close(); } catch (Exception ignored) {} } cb.state(0, m); }
       void retry(int ms) { pairing = false; tries++; BluetoothGatt g = gatt; gatt = null; cTo = cFrom = null; if (g != null) { try { g.close(); } catch (Exception ignored) {} } h().postDelayed(() -> { if (gen == my) open(addr, false); }, ms); }
       void pair(BluetoothGatt g) {
@@ -111,10 +113,12 @@ public class MeshLink {
           pairing = false; h().postDelayed(() -> { if (gen == my && !lost && gatt == g) arm(g); }, 600);
         });
       }
+      /** Плата дозволяє підписку й без ключа, тож «з'єднано» кажемо лише після першого вдалого читання. */
+      void check(BluetoothGatt g) { probe = true; busyOp = cFrom != null && g.readCharacteristic(cFrom); if (!busyOp) { probe = false; tries = 0; ready(); } }
       void arm(BluetoothGatt g) { cccd.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE); busyOp = true; g.writeDescriptor(cccd); }
       void gone(int st) {
         lost = true; cTo = cFrom = null; if (pairing) return; // вікно PIN ще відкрите: дочекаємось відповіді
-        if (had) { BluetoothGatt g = gatt; gatt = null; try { if (g != null) g.close(); } catch (Exception ignored) {} on = false; if (pre && BtPair.key(st)) { end(BtPair.STALE); return; } cb.state(3, "Bluetooth: зв'язок зник, під'єднаюсь, щойно вузол з'явиться…"); h().postDelayed(() -> { if (gen == my) open(last, true); }, 1500); return; }
+        if (had) { BluetoothGatt g = gatt; gatt = null; try { if (g != null) g.close(); } catch (Exception ignored) {} on = false; if (pre && BtPair.key(st)) { end(BtPair.STALE); return; } cb.state(3, "Bluetooth: зв'язок зник (код " + st + "), під'єднаюсь, щойно вузол з'явиться…"); h().postDelayed(() -> { if (gen == my) open(last, true); }, 1500); return; }
         if (BtPair.bonding(dev)) { pair(gatt); return; }
         if (pre && BtPair.key(st)) { end(BtPair.STALE); return; }
         if (tries < 3 && (st == 133 || st == 8 || st == 147 || !pre && BtPair.bonded(dev))) { retry(1500); return; }
@@ -132,17 +136,22 @@ public class MeshLink {
         cTo = s.getCharacteristic(TO); cFrom = s.getCharacteristic(FROM);
         BluetoothGattCharacteristic n = s.getCharacteristic(NUM);
         if (n != null) { g.setCharacteristicNotification(n, true); BluetoothGattDescriptor d = n.getDescriptor(CCCD); if (d != null) { cccd = d; arm(g); return; } }
-        ready();
+        check(g);
       }
       @Override public void onDescriptorWrite(BluetoothGatt g, BluetoothGattDescriptor d, int st) {
         if (gen != my) return; busyOp = false;
         // «ще не спаровано» — не відмова: телефон саме показує вікно PIN, з'єднання не чіпаємо
         if (st != 0) { h().post(() -> { if (gen != my || lost) return; if (pre && BtPair.key(st)) end(BtPair.STALE); else if (!BtPair.bonded(dev)) pair(g); else if (tries++ < 3) h().postDelayed(() -> { if (gen == my && !lost) arm(g); }, 800); else end("Bluetooth: плата відмовила (код " + st + ")."); }); return; }
-        tries = 0; ready();
+        check(g);
       }
       @Override public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic c, int st) { busyOp = false; reading = true; pump(); }
       @Override public void onCharacteristicRead(BluetoothGatt g, BluetoothGattCharacteristic c, int st) {
-        busyOp = false; byte[] v = c.getValue();
+        if (gen != my) return; busyOp = false; byte[] v = c.getValue();
+        if (probe) {
+          probe = false;
+          if (st != 0) { h().post(() -> { if (gen != my || lost) return; if (pre && BtPair.key(st)) end(BtPair.STALE); else if (!BtPair.bonded(dev)) pair(g); else if (tries++ < 3) h().postDelayed(() -> { if (gen == my && !lost) check(g); }, 800); else end("Bluetooth: плата не віддає даних (код " + st + ")."); }); return; }
+          tries = 0; if (v != null && v.length > 0) cb.pkt(v); ready(); return;
+        }
         if (st == 0 && v != null && v.length > 0) { cb.pkt(v); reading = true; } else reading = false;
         pump();
       }

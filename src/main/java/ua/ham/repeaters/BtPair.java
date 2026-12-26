@@ -9,7 +9,7 @@ import java.util.function.BooleanSupplier;
 @SuppressLint("MissingPermission")
 final class BtPair {
   interface End { void on(boolean ok); }
-  static final int STEP = 400, MAX = 90000, START = 6000;
+  static final int STEP = 400, MAX = 90000, START = 6000; static int QUICK = 7000;
   static final String ASK = "🔑 Введіть у вікні телефона 6 цифр з екрана плати. Якщо екрана немає, спробуйте 123456. Вікна не видно? Відкрийте шторку сповіщень.";
   static final String BAD = "Спарювання не вдалося: PIN не підійшов або вікно закрито. Цифри на екрані плати щоразу нові, дивіться на них саме під час запиту. Спробуйте ще раз.";
   static final String STALE = "Плата забула спарювання з цим телефоном: так буває після перепрошивання чи скидання.";
@@ -29,6 +29,16 @@ final class BtPair {
         if (t >= MAX) end.on(false); else h.postDelayed(this, STEP);
       }
     }, STEP);
+  }
+  interface First { void on(boolean bonded); }
+  /**
+   * Спершу спарювання, потім з'єднання. Якщо торкнутися захищеного поля без ключа, Android сам пробує спрощене
+   * спарювання без PIN, плата його відхиляє, і людина бачить «невірний PIN», нічого не ввівши.
+   * Швидка відмова (цифр ще ніхто не міг увести) — можливо, плата без PIN: тоді then(false) пробує з'єднатися так.
+   */
+  static void first(BluetoothDevice d, Handler h, BooleanSupplier alive, First then, Runnable bad) {
+    if (bonded(d)) { then.on(true); return; } final long t0 = System.nanoTime();
+    await(d, h, alive, ok -> { if (ok) h.postDelayed(() -> { if (alive.getAsBoolean()) then.on(true); }, 800); else if ((System.nanoTime() - t0) / 1000000 < QUICK) h.postDelayed(() -> { if (alive.getAsBoolean()) then.on(false); }, 1500); else bad.run(); });
   }
   /** Прибирає зі списку телефона лише цю плату, потім викликає then. */
   static void forget(BluetoothDevice d, Handler h, Runnable then, Runnable fail) {

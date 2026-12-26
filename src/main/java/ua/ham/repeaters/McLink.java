@@ -29,8 +29,11 @@ public class McLink {
   }
   void stopScan() { try { if (sc != null && scb != null) sc.stopScan(scb); } catch (Exception ignored) {} scb = null; }
 
-  String last; long t0;
-  public void ble(String addr) { if (!on && gatt != null && addr.equals(last) && System.currentTimeMillis() - t0 < 60000) return; stop(); tries = 0; t0 = System.currentTimeMillis(); open(addr); }
+  String last; long t0; boolean first;
+  public void ble(String addr) { if (!on && (gatt != null || first) && addr.equals(last) && System.currentTimeMillis() - t0 < 60000) return; stop(); tries = 0; t0 = System.currentTimeMillis(); stopScan(); last = addr; first = true; final int my = ++gen; BluetoothDevice d = ad().getRemoteDevice(addr);
+    if (!BtPair.bonded(d)) cb.state(3, BtPair.ASK);
+    BtPair.first(d, h, () -> gen == my, ok -> { first = false; open(addr); }, () -> { first = false; gen++; cb.state(0, BtPair.BAD); });
+  }
   public void forget() { String a = last; if (a == null) return; stop(); final int my = gen; BtPair.forget(ad().getRemoteDevice(a), h, () -> { if (gen == my) ble(a); }, () -> cb.state(0, "Не вдалося. Видаліть плату в налаштуваннях Bluetooth телефона й спробуйте знову.")); }
   void open(String addr) {
     stopScan(); final int my = ++gen; synchronized (this) { busy = false; } cb.state(3, tries == 0 ? "Bluetooth: з'єднуюсь… Якщо спитає PIN, він на екрані плати." : "Bluetooth: пробую ще раз…");
@@ -76,7 +79,7 @@ public class McLink {
   }
   public void send(byte[] b) { if (!on) return; q.add(b); pump(); }
   public void stop() {
-    boolean was = gatt != null; on = false; gen++; q.clear(); synchronized (this) { busy = false; } BluetoothGatt g = gatt; gatt = null; out = null;
+    boolean was = gatt != null || first; first = false; on = false; gen++; q.clear(); synchronized (this) { busy = false; } BluetoothGatt g = gatt; gatt = null; out = null;
     if (g != null) { try { g.disconnect(); g.close(); } catch (Exception ignored) {} } if (was) cb.state(0, "Відключено.");
   }
 }
