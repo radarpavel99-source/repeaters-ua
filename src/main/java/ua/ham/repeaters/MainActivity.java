@@ -1270,8 +1270,9 @@ public class MainActivity extends Activity {
       }).start();
     }
     @JavascriptInterface public void mcUsb() { radio("mc", null, 0, false, 2); }
-    @JavascriptInterface public void mcScan() { runOnUiThread(() -> { if (blePerm()) mc().scan(); else js("mcState(2,\"Дозвольте доступ до Bluetooth і натисніть ще раз\")"); }); }
-    @JavascriptInterface public void mcBle(String a) { runOnUiThread(() -> { if (blePerm()) { mcOn = false; notePerm(); mc().ble(a); } }); }
+    @JavascriptInterface public void mcScan() { runOnUiThread(() -> { if (blePerm()) { mc().scan(); notePerm(); } else js("mcState(2,\"Дозвольте доступ до Bluetooth і натисніть ще раз\")"); }); }
+    @JavascriptInterface public void mcBle(String a) { runOnUiThread(() -> { if (blePerm()) { mcOn = false; mc().ble(a); } }); }
+    @JavascriptInterface public void btForget(String k) { runOnUiThread(() -> { if (blePerm()) { if (k.equals("mc")) mc().forget(); else mesh().forget(); } }); }
     @JavascriptInterface public void mcSend(String b64) { byte[] d = android.util.Base64.decode(b64, 0); if (mcOn) termQ.add(d); else mc().send(d); }
     @JavascriptInterface public void mcStop() { mcOn = false; if (mcL != null) mcL.stop(); }
     @JavascriptInterface public void termStart(int baud) { radio("term", null, baud, false, 2); }
@@ -1331,8 +1332,8 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void meshUnread(int n) { MeshService.unread = n; MeshService.status(MainActivity.this, true); }
     @JavascriptInterface public void meshLinkState(boolean on) { MeshService.linkState(MainActivity.this, on); }
     @JavascriptInterface public void meshNote(String t, String x) { MeshService.note(MainActivity.this, t, x); }
-    @JavascriptInterface public void meshScan() { runOnUiThread(() -> { if (blePerm()) mesh().scan(); }); }
-    @JavascriptInterface public void meshBle(String addr) { runOnUiThread(() -> { if (blePerm()) { meshOn = false; mesh().ble(addr); MeshService.begin(MainActivity.this); notePerm(); } }); }
+    @JavascriptInterface public void meshScan() { runOnUiThread(() -> { if (blePerm()) { mesh().scan(); notePerm(); } }); }
+    @JavascriptInterface public void meshBle(String addr) { runOnUiThread(() -> { if (blePerm()) { meshOn = false; mesh().ble(addr); MeshService.begin(MainActivity.this); } }); }
     @JavascriptInterface public void screenStart() { radio("screen", null, 0, false, 2); }
     @JavascriptInterface public void screenStop() { scrOn = false; }
     @JavascriptInterface public void rssiStart() { radio("rssi", null, 0, false, 2); }

@@ -278,7 +278,7 @@
       <div class="row" style="padding-left:0;padding-right:0"><button class="btn pri" id="mgo"></button><button class="btn" id="mbt">📶 Bluetooth</button></div>
       <div class="row" style="padding-left:0;padding-right:0"><input id="mip" placeholder="IP вузла для Wi-Fi, напр. 192.168.1.50" value="${esc(localStorage.meshIp || '')}" style="flex:1;min-width:0;width:auto"><button class="btn" id="mwf" style="flex:0 0 auto;width:auto;padding:0 18px">🌐 Wi-Fi</button></div>
       <div id="mfound"></div><div id="mpv"></div>
-      <div class="muted">🔌 USB-кабель через OTG. 📶 Bluetooth: PIN показує екран пристрою, типово 123456. 🌐 Wi-Fi: вузол у тій самій мережі (Network → WiFi), IP видно на його екрані.</div>
+      <div class="muted">🔌 USB-кабель через OTG. 📶 Bluetooth: введіть 6 цифр з екрана плати, щоразу вони нові. Без екрана: 123456. 🌐 Wi-Fi: вузол у тій самій мережі (Network → WiFi), IP видно на його екрані.</div>
       <label style="display:flex;gap:10px;align-items:center;margin:10px 0"><input type="checkbox" style="width:22px;height:22px;flex:0 0 auto" id="mbg" ${!window.Android || !Android.meshBg || Android.meshBg() ? 'checked' : ''}> Тримати зв'язок і сповіщати, коли застосунок згорнуто</label>
       <h3 style="margin:14px 0 4px">Вузли мережі</h3><div id="mnodes" class="list"></div>
       <details style="margin-top:8px"><summary class="muted">Журнал пристрою</summary><pre id="mlog" class="mono" style="font-size:11px;white-space:pre-wrap;max-height:200px;overflow:auto"></pre></details>

@@ -87,32 +87,58 @@ public class MeshLink {
   }
   void stopScan() { try { if (sc != null && scb != null) sc.stopScan(scb); } catch (Exception ignored) {} scb = null; }
 
-  public void ble(String addr) { had = false; ble(addr, false); }
-  void ble(String addr, boolean auto) {
-    if (!auto) stop(); stopScan(); last = addr; on = true; final int my = ++gen; busyOp = false; reading = false;
-    BluetoothAdapter ad = ((BluetoothManager) ctx.getSystemService(Context.BLUETOOTH_SERVICE)).getAdapter();
-    BluetoothDevice dev = ad.getRemoteDevice(addr);
-    if (!auto) cb.state(3, "Bluetooth: з'єднуюсь з " + addr + "… (якщо спитає PIN — він на екрані пристрою, типово 123456)");
+  int tries; long t0; android.os.Handler h; boolean pairing;
+  android.os.Handler h() { if (h == null) h = new android.os.Handler(ctx.getMainLooper()); return h; }
+  BluetoothDevice dev(String a) { return ((BluetoothManager) ctx.getSystemService(Context.BLUETOOTH_SERVICE)).getAdapter().getRemoteDevice(a); }
+  public void ble(String addr) {
+    if (on && !had && base == null && gatt != null && addr.equals(last) && System.currentTimeMillis() - t0 < 60000) return; // другий дотик під час введення PIN усе скасував би
+    stop(); had = false; tries = 0; t0 = System.currentTimeMillis(); open(addr, false);
+  }
+  /** Телефон пам'ятає плату, а вона його — ні: забути й спарувати заново. */
+  public void forget() { String a = last; if (a == null) return; stop(); final int my = gen; BtPair.forget(dev(a), h(), () -> { if (gen == my) ble(a); }, () -> cb.state(0, "Не вдалося. Видаліть плату в налаштуваннях Bluetooth телефона й спробуйте знову.")); }
+  void open(String addr, boolean auto) {
+    stopScan(); last = addr; on = true; final int my = ++gen; busyOp = false; reading = false; pairing = false;
+    BluetoothDevice dev = dev(addr); final boolean pre = BtPair.bonded(dev);
+    if (!auto) cb.state(3, tries > 0 ? "Bluetooth: пробую ще раз…" : "Bluetooth: з'єднуюсь з " + addr + "… Якщо спитає PIN, він на екрані плати.");
     gatt = dev.connectGatt(ctx, auto, new BluetoothGattCallback() {
+      BluetoothGattDescriptor cccd; boolean lost;
+      void end(String m) { on = false; pairing = false; gen++; BluetoothGatt g = gatt; gatt = null; cTo = cFrom = null; q.clear(); had = false; if (g != null) { try { g.disconnect(); g.close(); } catch (Exception ignored) {} } cb.state(0, m); }
+      void retry(int ms) { pairing = false; tries++; BluetoothGatt g = gatt; gatt = null; cTo = cFrom = null; if (g != null) { try { g.close(); } catch (Exception ignored) {} } h().postDelayed(() -> { if (gen == my) open(addr, false); }, ms); }
+      void pair(BluetoothGatt g) {
+        if (pairing) return; pairing = true; cb.state(3, BtPair.ASK);
+        BtPair.await(dev, h(), () -> gen == my, ok -> {
+          if (!ok) { end(BtPair.BAD); return; } if (lost) { retry(800); return; }
+          pairing = false; h().postDelayed(() -> { if (gen == my && !lost && gatt == g) arm(g); }, 600);
+        });
+      }
+      void arm(BluetoothGatt g) { cccd.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE); busyOp = true; g.writeDescriptor(cccd); }
+      void gone(int st) {
+        lost = true; cTo = cFrom = null; if (pairing) return; // вікно PIN ще відкрите: дочекаємось відповіді
+        if (had) { BluetoothGatt g = gatt; gatt = null; try { if (g != null) g.close(); } catch (Exception ignored) {} on = false; if (pre && BtPair.key(st)) { end(BtPair.STALE); return; } cb.state(3, "Bluetooth: зв'язок зник, під'єднаюсь, щойно вузол з'явиться…"); h().postDelayed(() -> { if (gen == my) open(last, true); }, 1500); return; }
+        if (BtPair.bonding(dev)) { pair(gatt); return; }
+        if (pre && BtPair.key(st)) { end(BtPair.STALE); return; }
+        if (tries < 3 && (st == 133 || st == 8 || st == 147 || !pre && BtPair.bonded(dev))) { retry(1500); return; }
+        end("Bluetooth: з'єднання не вдалося (код " + st + "). Перевірте, чи плата ввімкнена, поруч і не з'єднана з іншим телефоном чи застосунком.");
+      }
       @Override public void onConnectionStateChange(BluetoothGatt g, int st, int ns) {
         if (gen != my) { try { g.close(); } catch (Exception ignored) {} return; }
         if (ns == BluetoothProfile.STATE_CONNECTED) { if (!g.requestMtu(512)) g.discoverServices(); }
-        else if (ns == BluetoothProfile.STATE_DISCONNECTED) { on = false; gatt = null; cTo = cFrom = null; try { g.close(); } catch (Exception ignored) {} if (had) { cb.state(3, "Bluetooth: зв'язок зник, під'єднаюсь, щойно вузол з'явиться…"); new android.os.Handler(ctx.getMainLooper()).postDelayed(() -> { if (gen == my) ble(last, true); }, 1500); }
-          else cb.state(0, "Bluetooth: з'єднання не вдалося (код " + st + ")."); }
+        else if (ns == BluetoothProfile.STATE_DISCONNECTED) h().post(() -> { if (gen == my) gone(st); });
       }
       @Override public void onMtuChanged(BluetoothGatt g, int mtu, int st) { g.discoverServices(); }
       @Override public void onServicesDiscovered(BluetoothGatt g, int st) {
         BluetoothGattService s = g.getService(SVC);
-        if (s == null) { cb.state(2, "Це не пристрій Meshtastic (немає служби)."); g.disconnect(); return; }
+        if (s == null) { h().post(() -> { if (gen == my) end("Це не пристрій Meshtastic (немає служби). Якщо на платі MeshCore, відкрийте вкладку «MeshCore»."); }); return; }
         cTo = s.getCharacteristic(TO); cFrom = s.getCharacteristic(FROM);
         BluetoothGattCharacteristic n = s.getCharacteristic(NUM);
-        if (n != null) { g.setCharacteristicNotification(n, true); BluetoothGattDescriptor d = n.getDescriptor(CCCD); if (d != null) { d.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE); busyOp = true; g.writeDescriptor(d); return; } }
+        if (n != null) { g.setCharacteristicNotification(n, true); BluetoothGattDescriptor d = n.getDescriptor(CCCD); if (d != null) { cccd = d; arm(g); return; } }
         ready();
       }
       @Override public void onDescriptorWrite(BluetoothGatt g, BluetoothGattDescriptor d, int st) {
-        busyOp = false;
-        if (st != 0) { cb.state(2, "Bluetooth: пристрій відмовив (код " + st + "). Перевірте PIN і спробуйте ще раз."); g.disconnect(); return; }
-        ready();
+        if (gen != my) return; busyOp = false;
+        // «ще не спаровано» — не відмова: телефон саме показує вікно PIN, з'єднання не чіпаємо
+        if (st != 0) { h().post(() -> { if (gen != my || lost) return; if (pre && BtPair.key(st)) end(BtPair.STALE); else if (!BtPair.bonded(dev)) pair(g); else if (tries++ < 3) h().postDelayed(() -> { if (gen == my && !lost) arm(g); }, 800); else end("Bluetooth: плата відмовила (код " + st + ")."); }); return; }
+        tries = 0; ready();
       }
       @Override public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic c, int st) { busyOp = false; reading = true; pump(); }
       @Override public void onCharacteristicRead(BluetoothGatt g, BluetoothGattCharacteristic c, int st) {

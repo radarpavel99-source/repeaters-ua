@@ -146,6 +146,9 @@
     }; if (tab === 'more') render();
   }, 0));
   const gm = MENU.find(x => x[1].some(y => y[0] === 'mesh')); if (gm) gm[1].splice(gm[1].findIndex(y => y[0] === 'mesh') + 1, 0, ['lo', '⚡', 'Прошивки LoRa']); if (typeof DESC === 'object') DESC.lo = 'DongLoRa, RNode, APRS, MeshCom та інші для вашої плати';
+  // плата забула спарювання: одна кнопка замість мандрів налаштуваннями телефона
+  for (const [f, k] of [['meshState', 'mesh'], ['mcState', 'mc']]) window.addEventListener('DOMContentLoaded', () => { const p = window[f]; window[f] = (s, t) => { p(s, t); if (s === 0 && /забула спарювання/.test(t || '') && droid('btForget') && !document.hidden) setTimeout(() => { if (confirm(t + '\n\nЗабути старе спарювання й спарувати заново? Телефон знову спитає PIN: цифри будуть на екрані плати.')) Android.btForget(k); }, 50); }; });
+  if (typeof CHANGES === 'object') CHANGES['9.8.1'] = ['🔑 Bluetooth: вікно PIN більше не зникає з «невірним паролем» — застосунок чекає, доки ви введете цифри', '🔁 Якщо після перепрошивання плата забула телефон, спарювання оновлюється однією кнопкою'];
   if (typeof CHANGES === 'object') CHANGES['9.8'] = ['🕸 Вкладка «Мештастік» тепер «LoRa»: зверху плата, під нею лише ті системи, що для неї є', '⚡ Нові прошивки: DongLoRa, RNode, LoRa APRS, MeshCom, TinyGS, meshcomod', '🇺🇦 MeshMesh з українським меню та мультизавантажувач для Heltec V3: перехід на сторінку автора', '📦 З архіву прошивки записуються й файли сторінки налаштувань'];
   if (typeof CHANGES === 'object') CHANGES['8.4'] = ['🕸 Meshtastic → ⚡ Прошивка: виберіть плату, і з\'являться лише прошивки для неї, з описами, знімками екранів і вибором версії', '🇺🇦 Meshtastic з українськими літерами на екрані плати й без MQTT у самій прошивці', '🔀 Дві прошивки на одній платі: Meshtastic і MeshCore', '🔵 MeshCore: офіційна й кілька інших, пошук нових у мережі', '💾 Копія теперішньої прошивки плати та повернення назад (ESP32-S3)'];
 })();
