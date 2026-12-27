@@ -20,7 +20,7 @@
     const has = X.chanList().some(c => c.psk.length > 1); if (has && !confirm('На платі вже є закриті канали. Швидкий старт замінить їх новим.\n\nКопію теперішніх налаштувань я збережу. Продовжити?')) return; if (!confirm(DIFF)) return;
     snapSave('перед швидким стартом'); L.meshLoc = 'lock';
     const lora = patch(X.cfg[6], {1: 1, 2: 0, 7: reg, 8: 3, 9: 1, 10: 0, 104: 1, 105: null}), raw = X.place(W().b(2, crypto.getRandomValues(new Uint8Array(32))).s(3, g).out(), 0);
-    L.meshGrp = JSON.stringify({u: __ms.link([{raw}], lora), n: g, reg, t: Date.now(), node: X.my()});
+    delete L.meshGrpNo; L.meshGrp = JSON.stringify({u: __ms.link([{raw}], lora), n: g, reg, t: Date.now(), node: X.my()});
     X.apply([...quiet(), [32, u], ...chOut([raw]), [34, W().b(6, lora).out()]], '🚀 Плату налаштовано: ' + RG[reg] + ', закрита група «' + g + '», місце й MQTT вимкнено.'); qt = 'join'; render();
   }
   /** Друга плата: ті самі канали й радіо з посилання групи. */
@@ -42,11 +42,17 @@
     ${qt === 'new' ? `${ok ? `<label>Частота вашої плати й антени</label><select id="qsr">${[14, 15].map(k => `<option value="${k}" ${(reg || +L.qsReg || 14) === k ? 'selected' : ''}>${RG[k]}</option>`).join('')}</select><label>Назва групи латиницею</label><input id="qsg" maxlength="11" autocapitalize="off" value="${esc((cl[0] && cl[0].name) || 'Group')}"><button class="btn pri" id="qsgo" style="margin-top:12px">🚀 Налаштувати плату</button>` : ''}<p class="muted">Запишеться все разом: діапазон, режим LongFast, 3 стрибки, нова закрита група зі своїм ключем, MQTT вимкнено, місце не передається.</p>`
       : `${G ? `<div class="box" style="margin:8px 0"><b>Група «${esc(G.n)}»</b><div class="muted" style="font-size:13px">${esc(RG[G.reg] || '')} · створено ${when(G.t)}</div>${ok ? '<button class="btn pri" id="qsj" style="margin-top:8px">🚀 Налаштувати цю плату так само</button>' : ''}<button class="btn" id="qsq" style="margin-top:8px">📱 QR для іншого телефона</button><div id="qsi" style="background:#fff;border-radius:12px;margin-top:8px"></div><button class="chip" id="qsx" style="margin-top:8px">🗑 Забути групу на цьому телефоні</button></div><p class="muted">Відключіть першу плату, підключіть другу й натисніть кнопку. QR показуйте лише своїм: хто його має, той читає ваш чат.</p>` : '<p class="muted">Спершу налаштуйте першу плату або вставте посилання групи.</p>'}${ok ? '<label>Або посилання з QR іншої людини</label><input id="qsu" placeholder="https://meshtastic.org/e/#…"><button class="btn" id="qsk" style="margin-top:8px">📥 Приєднати за посиланням</button>' : ''}`}
     ${snapBox(ok)}</div>`);
-    on1('qsc', () => X.go('con')); all(m, '[data-qt]', b => b.onclick = () => { qt = b.dataset.qt; render(); }); on1('qsgo', start); on1('qsj', () => { if (G.node === X.my() && !confirm('Схоже, це та сама перша плата. Продовжити?')) return; join(G.u); }); on1('qsk', () => join($$('qsu').value)); on1('qsq', () => { const e = $$('qsi'); if (e.innerHTML) e.innerHTML = ''; else { e.style.padding = '10px'; qr(e, G.u); } }); on1('qsx', () => { if (confirm('Прибрати ключ групи з цього телефона? На самих платах він лишиться.')) { delete L.meshGrp; render(); } });
+    on1('qsc', () => X.go('con')); all(m, '[data-qt]', b => b.onclick = () => { qt = b.dataset.qt; render(); }); on1('qsgo', start); on1('qsj', () => { if (G.node === X.my() && !confirm('Схоже, це та сама перша плата. Продовжити?')) return; join(G.u); }); on1('qsk', () => join($$('qsu').value)); on1('qsq', () => { const e = $$('qsi'); if (e.innerHTML) e.innerHTML = ''; else { e.style.padding = '10px'; qr(e, G.u); } }); on1('qsx', () => { if (confirm('Прибрати ключ групи з цього телефона? На самих платах він лишиться.')) { delete L.meshGrp; L.meshGrpNo = 1; render(); } });
     if ($$('qsr')) $$('qsr').onchange = e => L.qsReg = e.target.value; snapBind(m);
   };
+  /** Пам'ятаємо групу першої плати, щоб другу приєднати одним дотиком. */
+  const keys = () => X.chanList().filter(c => c.psk.length > 1).map(c => c.psk.join()), gKeys = G => { try { return __ms.parse(G.u).ch.filter(c => c.psk.length > 1).map(c => c.psk.join()); } catch (e) { return []; } };
+  const foreign = () => { const G = J('meshGrp', null); if (!live() || !G || G.node === X.my()) return null; const g = gKeys(G), k = keys(); return g.length && !g.some(x => k.includes(x)) ? G : null; };
+  X.grpJoin = () => { qt = 'join'; X.go('qs'); };
+  X.grpCard = () => { const G = foreign(); return G ? `<div class="box" style="margin:10px 0;border:1px solid #5FD3B4"><b>👥 Ця плата ще не у вашій групі «${esc(G.n)}»</b><div class="muted" style="margin:4px 0 8px">Щоб плати чули одна одну, у них мають бути однакові канал і частота.</div><button class="btn pri" onclick="meshX.grpJoin()">🚀 Приєднати до групи</button></div>` : ''; };
+  function keepGrp() { const G = J('meshGrp', null), l = live() ? X.chanList().filter(c => c.psk.length > 1) : []; if (!l.length || !X.val(6, 7) || L.meshGrpNo || G && G.node !== X.my()) return; const u = __ms.link(l, X.cfg[6]); if (!G || G.u !== u) L.meshGrp = JSON.stringify({u, n: l[0].name || 'Group', reg: X.val(6, 7), t: Date.now(), node: X.my()}); }
   // сторінка чекає на читання вузла
-  const oc = X.onCfg; X.onCfg = () => { if (oc) oc(); if (meshAt('qs') || meshAt('ant')) render(); };
+  const oc = X.onCfg; X.onCfg = () => { if (oc) oc(); keepGrp(); if (meshAt('qs') || meshAt('ant')) render(); };
 
   // ---------- 2. Копія налаштувань вузла ----------
   const snaps = () => J('meshSnaps', []), CF = [1, 2, 3, 4, 5, 6, 7, 8], MN = k => k !== '1';

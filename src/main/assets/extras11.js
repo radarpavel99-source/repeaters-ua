@@ -125,7 +125,7 @@
     const hop = p[15] ? Math.max(0, g1(p, 15) - (g1(p, 9) || 0)) : null, sn = p[8] ? flt(g1(p, 8)) : undefined, rs = p[12] ? i32(g1(p, 12)) : undefined;
     if (!g1(p, 14) && from !== my) { if (hop !== null) o.hops = hop; if (!hop) { if (sn !== undefined) o.snr = sn; if (rs !== undefined) o.rssi = rs; } if (hop === 0 && sn !== undefined && X.onHear) X.onHear(from, sn, rs); }
     if (g1(p, 14)) return; // пройшло через MQTT — не приймаємо
-    if (port === 1 && X.isClosed && !X.isClosed(ch) && !g1(p, 17)) return; // відкритий канал
+    if (port === 1 && X.isClosed && !X.isClosed(ch) && !g1(p, 17)) { if (to === my && from !== my) { exch(from); if (X.tell) X.tell('🔓 ' + nm(from) + ' пише без особистого ключа, тож текст не показано. Обмінююся ключами: нехай надішле ще раз.'); } return; } // відкритий канал
     if (port === 1) {
       const id = g1(p, 6), txt = str(pl), rt = (g1(p, 7) || 0) * 1000, rep = g1(d, 7), t = rt > 1.6e12 && rt < Date.now() + 6e4 ? rt : Date.now(); if (id && msgs.some(q => q.id === id && q.from === from)) return;
       if (to !== 0xffffffff && from !== my && txt.length > 6 && !g1(d, 8) && msgs.some(q => q.from === from && q.to === to && q.txt === txt && Math.abs(t - q.t) < 6e5)) return; // повтор, бо відправник не почув підтвердження
@@ -137,12 +137,12 @@
     else if (port === 5) { const id = g1(d, 6), er = g1(rd(pl), 3) || 0; if (ping && ping.id === id) pong(from === ping.n && !er ? 1 : er ? -1 : 0); const m = id && msgs.find(q => q.id === id || q.ids && q.ids.includes(id));
       // На текст із позначкою «потрібна відповідь» кожен вузол каналу відповідає кодом 8 «немає що відповісти»: отже, повідомлення він отримав
       if (m && er === 8) { if (from !== my) { (m.got = m.got || {})[from] = Date.now(); m.st = 'ok'; } }
-      else if (m) { if (er) { if (m.st !== 'ok') m.st = 'e' + er; } else if (m.st !== 'ok') m.st = from === my && m.to !== 0xffffffff ? 'rl' : 'ok'; } if (X.onAck) X.onAck(id, er, from, p); }
+      else if (m) { if (er) { if (m.st !== 'ok') m.st = 'e' + er; } else if (m.st !== 'ok') m.st = from === my && m.to !== 0xffffffff ? 'rl' : 'ok'; } if (m && m.pki && NOKEY.test(m.st || '')) exch(m.to); if (X.onAck) X.onAck(id, er, from, p); }
     else if (port === 71) { const q = rd(pl), a = g1(q, 1) || from; (q[4] || []).forEach(z => { const y = rd(z); if (y[1]) X.link(a, g1(y, 1), y[2] ? flt(g1(y, 2)) : null); }); }
     else if (port === 70 && d[6]) { const q = rd(pl), f32s = l => (l || []).flatMap(v => typeof v === 'number' ? [v] : Array.from({length: v.length >> 2}, (_, k) => (v[k * 4] | v[k * 4 + 1] << 8 | v[k * 4 + 2] << 16 | v[k * 4 + 3] << 24) >>> 0)); X.route = {t: Date.now(), to: from, path: [my, ...f32s(q[1]), from], back: f32s(q[3])}; if (X.onRoute) X.onRoute(); }
     else if (port === 3) pos(from, rd(pl), (g1(p, 7) || 0) * 1000);
     else if (port === 8) { if (X.onWay && (!X.isClosed || X.isClosed(ch))) X.onWay(from, ch, rd(pl), g1(p, 6)); }
-    else if (port === 4) user(from, rd(pl));
+    else if (port === 4) { user(from, rd(pl)); if (from !== my && o.pk) again(from); }
     else if (port === 67) { const t = rd(pl); if (X.onTele) X.onTele(from, t); if (t[2]) { const dm = rd(g1(t, 2)); if (dm[1]) o.bat = g1(dm, 1); if (dm[2]) o.volt = flt(g1(dm, 2)); } }
   }
   // Вузол приймає від телефона не більше одного тексту за 2 с, тому відправлення йде чергою
@@ -150,21 +150,34 @@
   function pump() {
     clearTimeout(qT); qT = null; if (!q.length) return; const w = last + 2500 - Date.now(); if (w > 0) { qT = setTimeout(pump, w); return; }
     const {m, react} = q.shift();
-    if (!on || X.isClosed && !X.isClosed(m.ch)) { if (m.id) m.st = on ? 'e6' : 'off'; }
+    if (!on || !m.pki && X.isClosed && !X.isClosed(m.ch)) { if (m.id) m.st = on ? 'e6' : 'off'; }
     else {
       const d = W().v(1, 1).s(2, m.txt); if (m.re) d.f32(7, m.re); if (react) d.f32(8, 1); else if (m.to === ALL && cfOn()) { d.v(3, 1); m.cf = 1; }
-      send(W().b(1, W().f32(2, m.to >>> 0).v(3, m.ch).b(4, d.out()).f32(6, m.id).v(10, 1).out()).out()); last = Date.now(); m.at = last; delete m.st;
+      send(W().b(1, W().f32(2, m.to >>> 0).v(3, m.ch).b(4, d.out()).f32(6, m.id).v(10, 1).v(17, m.pki ? 1 : 0).out()).out()); last = Date.now(); m.at = last; delete m.st;
     }
     save(); upd(); if (q.length) pump();
   }
   // Зворотний зв'язок: у каналі просимо кожен вузол підтвердити, особисте повторюємо, доки отримувач не підтвердить
-  const cf = () => localStorage.meshCf !== '0', cfOn = () => cf() && active() <= 15, TRY = 3, wait = m => cf() && m.mine && m.to !== ALL && m.at && m.st !== 'ok' && m.st !== 'q' && (m.tr || 1) < TRY && !/^e(1|2|4|6|7|34|35)$/.test(m.st || '') && Date.now() - m.t < 9e5;
-  setInterval(() => { if (!on || !X.ready || X.audit && (X.audit() || [1]).length) return; for (const m of msgs.slice(-60)) if (wait(m) && !q.some(x => x.m === m) && Date.now() - m.at > (m.st && m.st[0] === 'e' ? 15e3 : 9e4)) { m.ids = (m.ids || []).concat(m.id); m.id = newId(); m.tr = (m.tr || 1) + 1; m.st = 'q'; q.push({m}); pump(); break; } }, 5000);
+  const cf = () => localStorage.meshCf !== '0', cfOn = () => cf() && active() <= 15, TRY = 3, wait = m => cf() && m.mine && m.to !== ALL && m.at && m.st !== 'ok' && m.st !== 'q' && (m.tr || 1) < TRY && !/^e(1|2|4|6|7|34|35|39)$/.test(m.st || '') && Date.now() - m.t < 9e5;
+  setInterval(() => { if (!on || !X.ready) return; const pr = !X.audit || !(X.audit() || [1]).length; for (const m of msgs.slice(-60)) if ((m.pki || pr) && wait(m) && !q.some(x => x.m === m) && Date.now() - m.at > (m.st && m.st[0] === 'e' ? 15e3 : 9e4)) { m.ids = (m.ids || []).concat(m.id); m.id = newId(); m.tr = (m.tr || 1) + 1; m.st = 'q'; q.push({m}); pump(); break; } }, 5000);
   const mem = c => { const s = new Set(); for (const m of msgs) if (m.to === ALL && m.ch === c) { if (!isMe(m)) s.add(m.from); for (const n in m.got || {}) s.add(+n); } return [...s]; };
   const newId = () => (Math.random() * 0xfffffffe >>> 0) + 1;
+  // ---------- особисте: шифрується ключем отримувача ----------
+  // Поле 17 вимагає саме цього: без ключа плата відмовить, а не пошле відкрито. Тому канали тут ні до чого.
+  const NOKEY = /^e(34|35|39)$/, exT = {}, pki = n => n !== ALL && !!(nodes[n] || {}).pk && !(X.own && g1(rd(X.own), 6));
+  /** Просить у вузла його ключ і дає свій. */
+  function exch(n) { if (!on || !X.own || Date.now() - (exT[n] || 0) < 60000) return false; exT[n] = Date.now(); send(W().b(1, W().f32(2, n).b(4, W().v(1, 4).b(2, X.own).v(3, 1).out()).f32(6, newId()).v(10, 1).out()).out()); return true; }
+  /** Ключ надійшов — надсилаємо те, що без нього не пішло. */
+  function again(n) { for (const m of msgs.slice(-60)) if (m.mine && m.to === n && NOKEY.test(m.st || '') && !m.kx && Date.now() - m.t < 9e5) { m.kx = 1; m.pki = 1; m.ids = (m.ids || []).concat(m.id); m.id = newId(); m.st = 'q'; q.push({m}); } pump(); }
+  /** Чи можна писати. Особисте з ключем не потребує закритого каналу. */
+  function may(to, force) {
+    if (to === ALL || !X.guardDm) return !X.guard || X.guard(force); if (pki(to)) return X.guardDm(force);
+    if (X.isClosed(chSel)) return X.guard(force);
+    exch(to); alert(X.own && g1(rd(X.own), 6) ? 'На платі ввімкнено режим радіоаматора (Licensed): у ньому шифрування немає. Вимкніть його, щоб писати закрито.' : `Телефон ще не має ключа вузла «${nm(to)}», а без нього повідомлення прочитав би будь-хто.\n\nЯ надіслав запит на обмін ключами. Увімкніть другу плату поруч і спробуйте за хвилину. Не допоможе — приєднайте обидві плати до однієї групи: вкладка «🚀 Старт».`); return false;
+  }
   function sendText(txt, to, force, re) {
-    if (X.guard && !X.guard(force)) return false;
-    const m = {from: my, to, ch: chSel, t: Date.now(), txt, mine: 1, id: newId(), st: 'q'}; if (re) m.re = re;
+    if (!may(to, force)) return false;
+    const pk = pki(to), m = {from: my, to, ch: pk ? 0 : chSel, ...(pk ? {pki: 1} : {}), t: Date.now(), txt, mine: 1, id: newId(), st: 'q'}; if (re) m.re = re;
     msgs.push(m); force ? (q.unshift({m}), last = 0) : q.push({m}); pump(); save(); upd(); return true;
   }
   /** Ділить довгий текст на частини до 200 байтів, по словах і не розриваючи знаків. */
@@ -180,14 +193,14 @@
   let sub = localStorage.meshSub || 'chat', conv = '', re = null, plus = false, find = '', shown = '', seenHtml = ''; const draft = {};
   const page = () => tab === 'more' && msub === 'mesh', seen = k => page() && sub === 'chat' && conv === k && !document.hidden, dmN = k => k[0] === 'd' ? +k.slice(1) : 0;
   const title = k => k[0] === 'c' ? chans[k.slice(1)] || 'Канал ' + k.slice(1) : nm(dmN(k)), unread = k => msgs.reduce((n, m) => n + (m.u && (!k || keyOf(m) === k) ? 1 : 0), 0);
-  const ERR = {e1: 'немає маршруту', e2: 'відхилено', e3: 'час вийшов', e4: 'радіо вузла вимкнено', e5: 'ніхто не підтвердив', e6: 'немає такого каналу', e7: 'задовге', e8: 'немає відповіді', e9: 'ліміт часу передачі', e34: 'помилка шифрування', e35: 'немає ключа отримувача', e38: 'зачасто', off: 'вузол відключено'};
+  const ERR = {e1: 'немає маршруту', e2: 'відхилено', e3: 'час вийшов', e4: 'радіо вузла вимкнено', e5: 'ніхто не підтвердив', e6: 'немає такого каналу', e7: 'задовге', e8: 'немає відповіді', e9: 'ліміт часу передачі', e34: 'помилка шифрування', e35: 'немає ключа, обмінююся', e39: 'немає ключа, обмінююся', e38: 'зачасто', off: 'вузол відключено'};
   const bad = m => m.mine && !wait(m) && (/^(e|off)/.test(m.st || '') || !m.st && Date.now() - (m.at || m.t) > 12e4 || m.st === 'q' && !q.some(x => x.m === m));
   const stTxt = m => !m.mine ? '' : m.st === 'ok' ? m.to === ALL ? m.got ? `<b style="color:#5FD3B4">✓✓ дійшло: ${Object.keys(m.got).length}${mem(m.ch).length > Object.keys(m.got).length ? ' з ' + mem(m.ch).length : ''}</b>` : m.cf ? '✓ передано, чекаю підтверджень' : '✓ передано в мережу' : '<b style="color:#5FD3B4">✓✓ доставлено</b>' : m.st === 'rl' ? '✓ передано, чекаю отримувача' : m.st === 'q' && !bad(m) ? '🕓 у черзі' : bad(m) ? '⚠ ' + (ERR[m.st] || (m.st && m.st !== 'q' ? 'помилка ' + m.st.slice(1) : 'не підтверджено')) : m.tr ? `🕓 спроба ${m.tr} з ${TRY}` : '🕓 надсилаю';
   // Meshtastic не має статусу «онлайн»: судимо з того, коли вузол востаннє було чути
   const pres = n => { const t = (nodes[n] || {}).heard || 0, a = Date.now() - t; return a < 9e5 ? 2 : a < 72e5 ? 1 : 0; }, PC = ['#6b7a80', '#F2C15A', '#3ddc84'], dot = n => `<i class="mpr" style="background:${PC[pres(n)]}"></i>`, presTxt = n => { const p = pres(n), t = (nodes[n] || {}).heard; return p === 2 ? '<b style="color:#3ddc84">в мережі</b>' : t ? 'чули ' + ago(t) : 'ще не чути'; };
   const active = () => Object.keys(nodes).filter(n => +n !== my && pres(n) === 2).length;
   let ping = null; const pong = r => { if (r === 0) return; clearTimeout(ping.t); ping = {n: ping.n, r, at: Date.now()}; upd(); };
-  const doPing = n => { if (!on) return alert('Спершу підключіть вузол'); if (ping && ping.id) return; if (X.guard && !X.guard()) return; const id = newId(); ping = {id, n, t: setTimeout(() => pong(-1), 60000)}; send(W().b(1, W().f32(2, n).v(3, chSel).b(4, W().v(1, 256).s(2, 'ping').out()).f32(6, id).v(10, 1).out()).out()); upd(); };
+  const doPing = n => { if (!on) return alert('Спершу підключіть вузол'); if (ping && ping.id) return; if (!may(n)) return; const id = newId(), k = pki(n); ping = {id, n, t: setTimeout(() => pong(-1), 60000)}; send(W().b(1, W().f32(2, n).v(3, k ? 0 : chSel).b(4, W().v(1, 256).s(2, 'ping').out()).f32(6, id).v(10, 1).v(17, k ? 1 : 0).out()).out()); upd(); };
   const hm = t => new Date(t).toLocaleTimeString('uk-UA', {hour: '2-digit', minute: '2-digit'}), day = t => { const d = new Date(t), n = new Date(), y = new Date(Date.now() - 864e5); return d.toDateString() === n.toDateString() ? 'Сьогодні' : d.toDateString() === y.toDateString() ? 'Учора' : d.toLocaleDateString('uk-UA', {day: 'numeric', month: 'long'}); };
   const hue = n => `hsl(${(n >>> 0) * 47 % 360} 55% 62%)`, ava = k => { const n = dmN(k), o = nodes[n] || {}, t = k[0] === 'c' ? '👥' : esc((o.short || hex(n).slice(-4)).slice(0, 4)); return `<span class="mav" style="background:${k[0] === 'c' ? '#22313A' : hue(n)}">${t}${n ? dot(n) : ''}</span>`; };
   const ago = t => { if (!t) return ''; const a = Math.round((Date.now() - t) / 60000); return a < 1 ? 'щойно' : a < 60 ? a + ' хв тому' : a < 1440 ? Math.round(a / 60) + ' год тому' : Math.round(a / 1440) + ' дн. тому'; };
@@ -229,6 +242,7 @@
   function fillList() {
     const e = document.getElementById('mcl'); if (!e) return; const keys = closedCh(); if (keys.length && !keys.includes(String(chSel))) chSel = +keys[0];
     const L = new Map(keys.map(k => ['c' + k, null])); for (const m of msgs) { const k = keyOf(m); if (k[0] === 'c' && on && X.ready && !keys.includes(k.slice(1))) continue; L.set(k, m); }
+    for (const [n] of Object.entries(nodes).filter(([n, o]) => +n !== my && (o.long || o.heard)).sort((a, b) => (b[1].heard || 0) - (a[1].heard || 0)).slice(0, 40)) if (!L.has('d' + n)) L.set('d' + n, null);
     const f = find.toLowerCase(), hits = f ? msgs.filter(m => m.txt.toLowerCase().includes(f)).slice(-40).reverse() : null;
     const row = (k, m, t) => `<button class="card" data-mk="${k}"${t ? ` data-mj="${t}"` : ''} style="padding:10px 12px">${ava(k)}<span style="flex:1;min-width:0"><span style="display:flex;justify-content:space-between;gap:8px"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(title(k))}</b><span class="muted" style="flex:none">${m ? (day(m.t) === 'Сьогодні' ? hm(m.t) : day(m.t)) : ''}</span></span><span style="display:flex;justify-content:space-between;gap:8px"><span class="muted" style="font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${draft[k] && !t ? '<span style="color:#F2A65A">Чернетка:</span> ' + esc(draft[k]) : m ? (isMe(m) ? (bad(m) ? '⚠ ' : m.st === 'ok' ? m.to === ALL && !m.got ? '✓ ' : '<span style="color:#5FD3B4">✓✓</span> ' : m.st === 'rl' ? '✓ ' : m.mine ? '🕓 ' : '') + 'Я: ' : k[0] === 'c' ? esc(nm(m.from)) + ': ' : '') + esc(m.txt) : 'Повідомлень ще немає'}</span>${!t && unread(k) ? `<span class="mbd">${unread(k)}</span>` : ''}</span></span></button>`;
     const h = (on ? X.banner ? X.banner() : '' : `<div class="box" style="margin:0 0 4px"><b>${off()[0]}</b><div class="muted" style="margin:4px 0 8px">${off()[1]}</div>${off()[2] ? `<button class="btn pri" id="mcn">${esc(off()[2])}</button>` : ''}</div>`) + (hits ? hits.map(m => row(keyOf(m), m, m.t)).join('') || '<div class="muted">Нічого не знайдено</div>' : [...L].sort((a, b) => (b[1] ? b[1].t : 0) - (a[1] ? a[1].t : 0)).map(([k, m]) => row(k, m)).join('') || (on ? '<div class="muted">Закритих каналів ще немає.</div>' : ''));
@@ -240,7 +254,8 @@
   function fillConv() {
     const e = document.getElementById('mls'); if (!e) return; const n = dmN(conv), o = nodes[n] || {}; let ch = false; if (!document.hidden) for (const m of msgs) if (m.u && keyOf(m) === conv) { delete m.u; ch = true; } if (ch) { save(); badge(); }
     const pg = ping && ping.n === n ? ping.id ? ' · перевіряю…' : Date.now() - ping.at < 6e4 ? ping.r === 1 ? ' · ✓ відповів' : ' · ✗ не відповів' : '' : '';
-    $('#mhs').innerHTML = (on ? '' : (lk ? '🟡 під\'єднуюсь · ' : '⚪ мій вузол не підключено · ')) + (n ? `${presTxt(n)}${pg} · ${o.pk ? '🔐 особисте' : '⚠ без особистого ключа: прочитає й група'}` : `🔒 закритий · у мережі ${active()}`);
+    $('#mhs').innerHTML = (on ? '' : (lk ? '🟡 під\'єднуюсь · ' : '⚪ мій вузол не підключено · ')) + (n ? `${presTxt(n)}${pg} · ${o.pk ? '🔐 особисте' : X.isClosed && X.isClosed(chSel) ? '⚠ без особистого ключа: прочитає й група' : '🔑 ще немає ключа'}` : `🔒 закритий · у мережі ${active()}`);
+    const hb = $('#mht'), lm = msgs.filter(m => m.mine && keyOf(m) === conv).pop(); if (hb) { const t = !on || !X.ready ? '' : !X.val(6, 7) ? '📡 На платі не вибрано частоту, тому вона мовчить.' : lm && bad(lm) && n ? `Плата «${esc(nm(n))}» не відповіла. Вона ввімкнена, з антеною й на тій самій частоті? Після зміни групи обидві плати мають бути в одній групі.` : ''; if (hb.dataset.t !== t) { hb.dataset.t = t; hb.innerHTML = t ? `<div class="box" style="margin:0 8px 6px;font-size:14px">${t}<button class="chip" style="margin-top:6px;display:block">🚀 Налаштувати плати</button></div>` : ''; const z = hb.querySelector('button'); if (z) z.onclick = () => { conv = ''; X.go('qs'); }; } }
     const L = msgs.filter(m => keyOf(m) === conv), cut = Math.max(0, L.length - 300); let pd = '', pf = null, pt = 0;
     const h = L.slice(jump ? 0 : cut).map(m => {
       const i = isMe(m), d = day(m.t), nd = d !== pd, same = !nd && pf === (i ? 0 : m.from) && m.t - pt < 3e5; pd = d; pf = i ? 0 : m.from; pt = m.t; const r = m.re && msgs.find(x => x.id === m.re), rx = Object.entries(m.rx || {}).filter(x => x[1]);
@@ -257,7 +272,7 @@
     const G = m.got || {}, no = mine && m.to === ALL && m.cf ? mem(m.ch).filter(n => !G[n]) : [];
     s.innerHTML = `<div style="max-height:85vh;overflow-y:auto">${mine && m.cf ? `<div class="box" style="margin:0 0 10px"><b>${Object.keys(G).length ? '✓✓ Дійшло до вузлів' : 'Підтверджень ще немає'}</b>${Object.entries(G).map(([n, t]) => `<div>✓ ${esc(nm(+n))} <span class="muted">${hm(t)}</span></div>`).join('')}${no.length ? `<div class="muted" style="margin-top:6px">Не підтвердили: ${no.map(n => esc(nm(n))).join(', ')}</div>` : ''}</div>` : ''}${no.length && on ? `<button class="btn pri" data-a="mis" style="margin-bottom:8px">↻ Надіслати їм особисто (${no.length})</button>` : ''}${can ? `<div style="display:flex;justify-content:space-between;margin-bottom:10px">${['👍', '❤️', '😂', '👌', '❓', '🙏'].map(x => `<button class="chip" style="font-size:22px;height:46px;padding:0 11px" data-e="${x}">${x}</button>`).join('')}</div>` : ''}${m.id ? '<button class="btn" data-a="re" style="margin-bottom:8px">↩ Відповісти</button>' : ''}<button class="btn" data-a="cp" style="margin-bottom:8px">📋 Копіювати</button>${bad(m) ? '<button class="btn pri" data-a="rs" style="margin-bottom:8px">↻ Надіслати ще раз</button>' : ''}${!mine && keyOf(m)[0] === 'c' ? '<button class="btn" data-a="dm" style="margin-bottom:8px">✉ Написати особисто</button>' : ''}<button class="btn" data-a="rm">🗑 Видалити в себе</button><p class="muted" style="margin:10px 0 0">${new Date(m.t).toLocaleString('uk')}${mine ? ' · ' + stTxt(m) : (m.snr !== undefined ? ' · SNR ' + (+m.snr).toFixed(1) + ' дБ' : '') + (m.rssi ? ' · ' + m.rssi + ' дБм' : '') + (m.hop !== undefined ? m.hop ? ' · стрибків: ' + m.hop : ' · напряму' : '')}</p></div>`;
     s.onclick = v => { const b = v.target.closest('button'); if (!b && v.target !== s) return; s.remove(); if (!b) return; const a = b.dataset.a;
-      if (b.dataset.e) { if (X.guard && !X.guard()) return; const x = b.dataset.e; m.rx = {...m.rx, [my]: x}; q.push({m: {to: conv[0] === 'c' ? ALL : dmN(conv), ch: chSel, txt: x, re: m.id, id: newId()}, react: 1}); save(); pump(); upd(); }
+      if (b.dataset.e) { const T = conv[0] === 'c' ? ALL : dmN(conv); if (!may(T)) return; const x = b.dataset.e; m.rx = {...m.rx, [my]: x}; q.push({m: {to: T, ch: pki(T) ? 0 : chSel, pki: pki(T), txt: x, re: m.id, id: newId()}, react: 1}); save(); pump(); upd(); }
       else if (a === 're') { re = m.id; reBar(); $('#mtx').focus(); } else if (a === 'cp') { if (window.Android && Android.copy) Android.copy(m.txt); else { const t = document.createElement('textarea'); t.value = m.txt; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); } }
       else if (a === 'rs') { if (!on) return alert('Спершу підключіть вузол'); if (sendText(m.txt, m.to, false, m.re)) { msgs.splice(msgs.indexOf(m), 1); save(); upd(); } } else if (a === 'dm') openConv('d' + m.from); else if (a === 'mis') { for (const n of no.slice(0, 8)) if (sendText(m.txt, n) === false) break; } else if (a === 'rm') { msgs.splice(msgs.indexOf(m), 1); save(); upd(); } };
     document.body.appendChild(s);
@@ -266,9 +281,10 @@
   function reBar() { const b = $('#mrb'), m = re && msgs.find(x => x.id === re); if (!b) return; b.innerHTML = m ? `<div style="display:flex;align-items:center;gap:8px;padding:6px 12px;border-top:1px solid #22313A"><span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" class="muted">↩ ${esc((isMe(m) ? 'Я' : nm(m.from)) + ': ' + m.txt)}</span><button class="chip" id="mrc">✕</button></div>` : ''; if (m) $('#mrc').onclick = () => { re = null; reBar(); }; }
   const QUICK = ['Прийняв', 'Так', 'Ні', 'Як чути?', 'Чую добре', 'Уже їду', 'На місці', 'Зв\'яжусь пізніше'];
   function renderConv(m) {
-    const n = dmN(conv); shown = ''; m.innerHTML = `<div class="mcv"><div class="mhd"><button id="mbk" aria-label="Назад">‹</button>${ava(conv)}<div style="flex:1;min-width:0"><b style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(title(conv))}</b><div class="muted" id="mhs"></div></div>${n ? '<button id="mpi" aria-label="Перевірити зв\'язок" style="font-size:18px">📶</button>' : ''}<button id="mcx" aria-label="Очистити" style="font-size:18px">🗑</button></div><div class="mls" id="mls"></div><button class="chip on" id="mnw" style="display:none;align-self:center;flex:none;margin:4px">↓ Нові повідомлення</button><div id="mrb"></div>
+    const n = dmN(conv); shown = ''; m.innerHTML = `<div class="mcv"><div class="mhd"><button id="mbk" aria-label="Назад">‹</button>${ava(conv)}<div style="flex:1;min-width:0"><b style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(title(conv))}</b><div class="muted" id="mhs"></div></div>${n ? '<button id="mpi" aria-label="Перевірити зв\'язок" style="font-size:18px">📶</button>' : ''}<button id="mcx" aria-label="Очистити" style="font-size:18px">🗑</button></div><div class="mls" id="mls"></div><button class="chip on" id="mnw" style="display:none;align-self:center;flex:none;margin:4px">↓ Нові повідомлення</button><div id="mht"></div><div id="mrb"></div>
       <div id="mpl" style="display:${plus ? 'block' : 'none'};border-top:1px solid #22313A;padding-top:6px"><div class="chips">${QUICK.map(x => `<button class="chip" data-mq="${esc(x)}">${esc(x)}</button>`).join('')}<button class="chip" id="mlo">${X.locLock && X.locLock() ? '🔒' : '📍'} Моє місце</button></div><label style="display:flex;gap:10px;align-items:center;margin:0;padding:0 16px 8px"><input type="checkbox" id="mcf" style="width:22px;height:22px;flex:0 0 auto" ${cf() ? 'checked' : ''}> <span>Підтвердження доставки${n ? ': повторювати до 3 разів' : ': хто отримав'}${n || active() <= 15 ? '' : ' (зараз вимкнено: у мережі понад 15 вузлів)'}</span></label>${n ? '' : '<div style="padding:0 16px 8px"><button class="btn red" id="msos">🆘 SOS з координатами у закритий канал</button></div>'}</div>
       <div class="muted" id="mcnt" style="padding:0 16px;text-align:right"></div><div class="min"><button id="mpb" aria-label="Швидкі відповіді">＋</button><textarea id="mtx" rows="1" placeholder="Повідомлення"></textarea><button class="pri" id="msend" aria-label="Надіслати">➤</button></div></div>`;
+    if (n && on && X.ready && !pki(n)) exch(n);
     const t = $('#mtx'); t.value = draft[conv] || ''; const size = () => { t.style.height = 'auto'; t.style.height = Math.min(120, t.scrollHeight + 2) + 'px'; const p = split(t.value.trim()), b = bytes(t.value.trim()); $('#mcnt').textContent = p.length > 1 ? `буде ${p.length} повідомлення поспіль` : b > 140 ? `ще ${LIM - b} байт (літера українською — 2)` : ''; };
     t.oninput = () => { draft[conv] = t.value; size(); }; size();
     const go = (x, r) => { if (!on) { wake(); if (!on) { alert(off()[0] + '\n\n' + off()[1].replace(/<br>/g, '\n') + '\n\nТекст збережено.'); return false; } } const p = split(x); if (p.length > 5) { alert('Задовге: скоротіть текст.'); return false; } for (let i = 0; i < p.length; i++) if (!sendText(p[i], n || ALL, false, i ? 0 : r)) return false; $('#mls').scrollTop = 1e7; return true; };

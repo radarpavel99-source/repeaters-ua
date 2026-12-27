@@ -30,7 +30,14 @@
     if (a.length && !force) { alert('Вузол ще не приватний:\n• ' + a.join('\n• ') + '\n\nНатисніть «🔒 Увімкнути приватність».'); return false; }
     return true;
   };
-  X.banner = () => { const a = audit(); if (a === null) return ''; return a.length ? `<div class="box" style="margin:10px 0;border:1px solid #F2A65A"><b>⚠ Вузол не приватний</b><ul style="margin:6px 0;padding-left:20px">${a.map(x => `<li>${esc(x)}</li>`).join('')}</ul><button class="btn pri" data-pvf>🔒 Увімкнути приватність</button></div>` : '<div class="muted" style="margin:8px 0">🔒 Приватно: MQTT вимкнено, канали закриті' + (locked() ? ', місце нікуди не передається' : '') + '</div>'; };
+  /** Для особистих: канали не важать, але MQTT і місце мають бути закриті. */
+  X.guardDm = force => {
+    if (audit() === null) { alert('Зачекайте кілька секунд: ще читаю налаштування плати.'); return false; }
+    if (!X.val(6, 7)) { alert('📡 На платі не вибрано частоту, тому вона мовчить.\n\nВідкрийте «🚀 Старт» і налаштуйте плату.'); return false; }
+    if (!force && autoPlan().length) { X.onCfg(); alert('🔒 Спершу закриваю на платі місце й MQTT. Спробуйте ще раз за пів хвилини.'); return false; } return true;
+  };
+  const noReg = () => X.val(6, 7) ? '' : `<div class="box" style="margin:10px 0;border:1px solid #F2A65A"><b>📡 Частоту не вибрано: плата мовчить</b><button class="btn pri" style="margin-top:8px" onclick="meshX.go('qs')">🚀 Налаштувати плату</button></div>`;
+  X.banner = () => { const a = audit(); if (a === null) return X.on() ? '<div class="box" style="margin:10px 0">🟡 Читаю налаштування плати…</div>' : ''; const g = noReg() + (X.grpCard ? X.grpCard() : ''), op = a.length === 1 && /^відкриті канали/.test(a[0]); if (op) return g + (X.grpCard && X.grpCard() ? '' : `<div class="box" style="margin:10px 0"><b>✉ Особисті повідомлення працюють</b><div class="muted" style="margin:4px 0 8px">Виберіть вузол нижче й пишіть: текст зашифровано ключем отримувача. Для спільного чату створіть закриту групу й приєднайте до неї обидві плати.</div><button class="btn" onclick="meshX.go('qs')">👥 Створити групу</button></div>`); return g + (a.length ? `<div class="box" style="margin:10px 0;border:1px solid #F2A65A"><b>⚠ Вузол не приватний</b><ul style="margin:6px 0;padding-left:20px">${a.map(x => `<li>${esc(x)}</li>`).join('')}</ul><button class="btn pri" data-pvf>🔒 Увімкнути приватність</button></div>` : '<div class="muted" style="margin:8px 0">🔒 Приватно: MQTT вимкнено, канали закриті' + (locked() ? ', місце нікуди не передається' : '') + '</div>'); };
   const locMode = () => { const p = X.chanList().map(c => { const s = rd(c.raw), m = s[7] ? rd(g1(s, 7)) : c.i ? {} : {1: [32]}; return g1(m, 1) || 0; }); const v = Math.max(0, ...p); return v === 0 ? 0 : v >= 32 ? 32 : 13; };
   const pin = () => X.cfg[7] && X.val(7, 2) === 1 && X.val(7, 3) === 123456;
   X.privBox = () => { const wf = X.val(4, 1); return `<h3>🔒 Приватність</h3>${X.banner()}<label style="display:flex;gap:10px;align-items:center;margin:10px 0"><input type="checkbox" id="pvk" style="width:22px;height:22px;flex:0 0 auto" ${locked() ? 'checked' : ''}> <b>Місце нікуди не передавати</b></label>${locked() ? `<p class="muted">Вузол не надсилає координат навіть своїй групі, його GPS вимкнено. Застосунок не дає надіслати «Моє місце», а SOS іде без координат, якщо ви їх окремо не дозволите. Своє місце на карті бачите лише ви, у цьому телефоні.</p>` : ''}<div style="display:${locked() ? 'none' : 'block'}"><label>Хто бачить місце вузла</label><select id="pvl" style="width:100%;height:46px;border-radius:12px;background:#162026;color:#E6EEF0;border:1px solid #2A3A40;padding:0 12px;font-size:15px">${[[0, 'ніхто — не передавати'], [13, 'моя група, приблизно (близько 3 км)'], [32, 'моя група, точно']].map(([v, n]) => `<option value="${v}" ${v === locMode() ? 'selected' : ''}>${n}</option>`).join('')}</select><button class="btn" id="pvs" style="margin-top:8px">💾 Записати</button></div>
@@ -48,7 +55,7 @@
   }
   X.privPlan = plan;
   X.fixPriv = () => {
-    if (!audit()) return; const p = plan();
+    if (!audit()) return; if (X.grpCard && X.grpCard() && confirm('У вас уже є своя група з іншої плати.\n\nПриєднати цю плату до неї? Інакше плати не чутимуть одна одну.')) return X.grpJoin(); const p = plan();
     if (!confirm('Буде записано у вузол:\n• MQTT і публічну карту вимкнено\n• пакети з MQTT відкидаються' + (locked() ? '\n• вузол не передає свого місця нікому, його GPS вимкнено' : '') + (p.newKey ? '\n• основний канал отримає новий секретний ключ' : '') + (p.drop.length ? '\n• відкриті канали видалено: ' + p.drop.map(c => c.name || 'канал ' + c.i).join(', ') : '') + (p.newKey ? '\n\nВи перестанете чути загальну відкриту мережу. Щоб група вас чула, покажіть їй новий QR.' : '') + '\n\nПродовжити?')) return;
     X.apply(p.out, '🔒 Приватність записано.' + (p.newKey ? ' Тепер покажіть групі QR: вкладка «Вузол» → «QR і посилання».' : ''));
   };
