@@ -225,7 +225,10 @@ public class MeshLink {
   /** Телефон зайнятий іншою дією Bluetooth: пробуємо трохи згодом. */
   void soon() { final int my = gen; h().postDelayed(() -> { if (gen == my) pump(); }, 500); }
 
-  public void send(byte[] toRadio) { q.add(toRadio); if (gatt != null) pump(); }
+  public void send(byte[] toRadio) { q.add(toRadio); if (gatt != null) { pump(); hotT = BtPair.now() + 60000; if (hotG != gen) { hotG = gen; hot(gen); } } }
+  long hotT; int hotG = -1; static int HOT = 2000;
+  /** Після надсилання чекаємо підтвердження: хвилину заглядаємо до плати щодві секунди, не покладаючись на її сповіщення. */
+  void hot(int my) { h().postDelayed(() -> { if (gen != my) return; if (BtPair.now() > hotT) { hotG = -1; return; } if (had && cFrom != null) { reading = true; pump(); } hot(my); }, HOT); }
   public void stop() {
     unseek(); boolean was = on || had; had = false; on = false; gen++; q.clear(); base = null;
     BluetoothGatt g = gatt; gatt = null; cTo = cFrom = null;

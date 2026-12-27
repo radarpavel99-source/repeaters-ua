@@ -50,12 +50,12 @@
   const wipe = ids => { const m = mine(); for (const id of ids) { delete m[id]; for (const q of [sent, air]) for (const k in q) if (k.split('>').includes(String(id))) delete q[k]; } L.meshMine = JSON.stringify(m); };
   X.rmDev = (key, n) => {
     if (busy || !confirm(`Видалити «${n}» з телефона?\n\nСпарювання буде стерто. Листування й налаштування на самій платі залишаться.`)) return;
-    if (key[0] === '#') { wipe([key.slice(1)]); return X.redraw(); }
-    if (!window.Android || !Android.meshRemove) return alert('Видаліть плату в налаштуваннях Bluetooth.'); busy = key; X.undial(key); X.rmName = (X.known().find(x => x[0] === key) || [])[1] || n; X.redraw(); Android.meshRemove(key);
+    if (key[0] === '#') { wipe([key.slice(1)]); return X.upd(); }
+    if (!window.Android || !Android.meshRemove) return alert('Видаліть плату в налаштуваннях Bluetooth.'); busy = key; X.undial(key); X.rmName = (X.known().find(x => x[0] === key) || [])[1] || n; X.upd(); Android.meshRemove(key);
   };
   window.meshGone = (a, good) => {
-    busy = ''; if (!good) { X.redraw(); return alert('Телефон не дав видалити плату. Відкрийте налаштування Bluetooth телефона, натисніть «Забути» біля неї й поверніться сюди.'); }
-    wipe(recs(X.rmName)); if (L.meshLast === a) delete L.meshLast; L.meshNot = (L.meshNot || '').replace(a + ' ', ''); X.redraw();
+    busy = ''; if (!good) { X.upd(); return alert('Телефон не дав видалити плату. Відкрийте налаштування Bluetooth телефона, натисніть «Забути» біля неї й поверніться сюди.'); }
+    wipe(recs(X.rmName)); if (L.meshLast === a) delete L.meshLast; L.meshNot = (L.meshNot || '').replace(a + ' ', ''); X.upd();
     if (confirm('✅ Плату видалено.\n\nПідключити заново? Увімкніть її поруч: я пошукаю, виберіть її в списку й введіть 6 цифр з екрана.')) { X.go('con'); if (window.Android && Android.meshScan) Android.meshScan(); }
   };
   // ---------- перейменування ----------
@@ -73,7 +73,7 @@
     q('#rno').onclick = () => {
       const l = q('#rnl').value.trim(); if (!l) return alert('Введіть назву.'); if (!own) { X.alias(key, l === real ? '' : l); return end(); }
       const s = q('#rns').value.trim() || cut(l.replace(/\s/g, ''), 4); if (l === l0 && s === s0) return d.remove();
-      L.meshAnn = X.my(); X.alias(key, ''); d.remove(); X.apply([[32, patch(X.own, {2: l, 3: s})]], `✏️ Плата тепер «${l}».`); X.redraw();
+      L.meshAnn = X.my(); X.alias(key, ''); d.remove(); X.apply([[32, patch(X.own, {2: l, 3: s})]], `✏️ Плата тепер «${l}».`); X.upd();
     };
   };
   /** Прихована плата сама не скаже про нову назву, тож раз повідомляємо закритій групі. */
