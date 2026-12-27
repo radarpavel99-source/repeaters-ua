@@ -75,16 +75,20 @@ public class MeshLink {
   public void scan() {
     BluetoothAdapter ad = ((BluetoothManager) ctx.getSystemService(Context.BLUETOOTH_SERVICE)).getAdapter();
     if (ad == null || !ad.isEnabled()) { cb.state(2, "Увімкніть Bluetooth на телефоні."); return; }
-    stopScan(); sc = ad.getBluetoothLeScanner();
+    stopScan(); final int my = gen; final java.util.Set<String> hits = new java.util.HashSet<>(); sc = ad.getBluetoothLeScanner();
     scb = new ScanCallback() {
-      @Override public void onScanResult(int t, ScanResult r) { BluetoothDevice d = r.getDevice(); String n = d.getName(); cb.found(d.getAddress(), n == null ? "" : n, r.getRssi()); }
+      @Override public void onScanResult(int t, ScanResult r) { BluetoothDevice d = r.getDevice(); String n = d.getName(); hits.add(d.getAddress()); cb.found(d.getAddress(), n == null ? "" : n, r.getRssi()); }
       @Override public void onScanFailed(int e) { cb.state(2, "Пошук Bluetooth не вдався (код " + e + ")."); }
     };
     ScanFilter f = new ScanFilter.Builder().setServiceUuid(new ParcelUuid(SVC)).build();
     sc.startScan(java.util.Collections.singletonList(f), new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), scb);
     cb.state(3, "Шукаю пристрої Meshtastic поруч (10 с)…");
-    new android.os.Handler(ctx.getMainLooper()).postDelayed(this::stopScan, 10000);
+    final ScanCallback mine = scb;
+    h().postDelayed(() -> { if (scb != mine) return; stopScan(); if (gen != my || on) return; cb.state(0, !hits.isEmpty() ? "Плату знайдено: виберіть її у списку." : blindGps() ? NOGPS : "Нових плат не чути. Увімкніть плату поруч і натисніть на ній RST. Якщо вона зараз з'єднана з іншим телефоном, відключіть її там: плата тримає лише один зв'язок."); }, 10000);
   }
+  static final String NOGPS = "Увімкніть «Місцезнаходження» в шторці телефона на час пошуку: до Android 12 без нього телефон не показує Bluetooth-пристроїв. Застосунок місця нікуди не передає.";
+  /** До Android 12 пошук Bluetooth мовчки нічого не знаходить, коли вимкнено геолокацію. */
+  boolean blindGps() { try { return android.os.Build.VERSION.SDK_INT < 31 && android.provider.Settings.Secure.getInt(ctx.getContentResolver(), "location_mode", 3) == 0; } catch (Throwable e) { return false; } }
   void stopScan() { try { if (sc != null && scb != null) sc.stopScan(scb); } catch (Exception ignored) {} scb = null; }
 
   // ---------- відновлення зв'язку ----------
@@ -93,7 +97,7 @@ public class MeshLink {
   /** Спершу переконуємось, що плату чути, і лише тоді з'єднуємось: інакше Android може чекати на неї без кінця. */
   void seek(String addr) {
     unseek(); final int my = ++gen; on = true; cb.state(3, "Bluetooth: шукаю плату…"); final boolean[] hit = {false}, no = {false};
-    Runnable blind = () -> { if (gen != my || hit[0]) return; hit[0] = true; unseek(); if (!no[0]) cb.state(3, "Плату не чути. Перевірте, чи вона ввімкнена й поруч, чи не з'єднана з іншим телефоном або застосунком Meshtastic. Якщо все гаразд, натисніть на платі RST. Я під'єднаюсь, щойно вона озветься."); open(addr, true); };
+    Runnable blind = () -> { if (gen != my || hit[0]) return; hit[0] = true; unseek(); if (!no[0] && !blindGps()) cb.state(3, "Плату не чути. Перевірте, чи вона ввімкнена й поруч, чи не з'єднана з іншим телефоном або застосунком Meshtastic. Якщо все гаразд, натисніть на платі RST. Я під'єднаюсь, щойно вона озветься."); open(addr, true); };
     try {
       BluetoothAdapter ad = ((BluetoothManager) ctx.getSystemService(Context.BLUETOOTH_SERVICE)).getAdapter();
       if (ad == null || !ad.isEnabled()) { cb.state(3, "Увімкніть Bluetooth на телефоні, далі я під'єднаюсь сам."); h().postDelayed(() -> { if (gen == my) seek(addr); }, 5000); return; }
@@ -114,6 +118,7 @@ public class MeshLink {
     if (on && !had && base == null && addr.equals(last) && System.currentTimeMillis() - t0 < 60000) return; // другий дотик під час введення PIN усе скасував би
     BtPair.listen(ctx); stop(); had = false; tries = 0; lostN = 0; t0 = System.currentTimeMillis(); stopScan(); last = addr; on = true; final int my = ++gen; BluetoothDevice d = dev(addr);
     if (!BtPair.bonded(d)) cb.state(3, BtPair.ask(d));
+    if (BtPair.bonded(d)) { had = true; seek(addr); return; } // знайому плату спершу шукаємо в ефірі
     BtPair.first(d, h(), () -> gen == my, ok -> { if (!ok) cb.state(3, "Bluetooth: вікно PIN не спрацювало, пробую з'єднатися без нього…"); open(addr, false); }, () -> { on = false; gen++; cb.state(0, BtPair.bad()); });
   }
   /** Плати, вже спаровані з телефоном: підключаються без пошуку й без PIN. Ім'я Meshtastic закінчується на «_1a2b». */
@@ -137,7 +142,7 @@ public class MeshLink {
     BluetoothDevice dev = dev(addr); final boolean pre = BtPair.bonded(dev);
     if (!auto) cb.state(3, had ? "Bluetooth: відновлюю зв'язок…" : tries > 0 ? "Bluetooth: пробую ще раз…" : "Bluetooth: з'єднуюсь з " + addr + "… Якщо спитає PIN, він на екрані плати.");
     gatt = dev.connectGatt(ctx, auto, new BluetoothGattCallback() {
-      BluetoothGattDescriptor cccd; boolean lost, probe, fine, link, asked;
+      boolean fresh2; BluetoothGattDescriptor cccd; boolean lost, probe, fine, link, asked;
       /** Android не завжди каже, що з'єднатися не вийшло: рахуємо час самі. */
       void limit() { h().postDelayed(() -> { if (gen != my || link || lost || pairing || fixing) return; if (BtPair.bonding(dev) || BtPair.asking()) { limit(); return; } BluetoothGatt g = gatt; if (g != null) try { g.disconnect(); } catch (Exception ignored) {} gone(8); }, auto ? lostN > 10 ? BACK * 6 : BACK : LIMIT); }
       void look(BluetoothGatt g) { if (asked || gen != my || lost) return; asked = true; g.discoverServices(); }
@@ -181,6 +186,8 @@ public class MeshLink {
       @Override public void onMtuChanged(BluetoothGatt g, int mtu, int st) { h().post(() -> look(g)); }
       @Override public void onServicesDiscovered(BluetoothGatt g, int st) {
         BluetoothGattService s = g.getService(SVC);
+        // порожній список — це збій або застаріла пам'ять телефона після перепрошивання, а не чужий пристрій
+        if (s == null && (st != 0 || g.getServices().isEmpty() || !fresh2)) { fresh2 = true; h().post(() -> { if (gen != my || lost) return; try { g.getClass().getMethod("refresh").invoke(g); } catch (Throwable ignored) {} h().postDelayed(() -> { if (gen == my && !lost) g.discoverServices(); }, 1000); }); return; }
         if (s == null) { h().post(() -> { if (gen == my) end("Це не пристрій Meshtastic (немає служби). Якщо на платі MeshCore, відкрийте вкладку «MeshCore»."); }); return; }
         cTo = s.getCharacteristic(TO); cFrom = s.getCharacteristic(FROM);
         BluetoothGattCharacteristic n = s.getCharacteristic(NUM);

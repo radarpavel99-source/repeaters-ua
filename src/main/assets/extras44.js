@@ -25,9 +25,10 @@
     if (!live()) return ''; const o = others(), G = J('meshGrp', null), box = (t, d, b, f) => `<div class="box" style="margin:10px 0;border:1px solid #5FD3B4"><b>${t}</b><div class="muted" style="margin:4px 0 8px">${d}</div><button class="btn pri" onclick="meshX.${f}()">${b}</button></div>`;
     if (X.foreign && X.foreign()) return '';
     if (!closed()) return box('🔗 З\'єднати дві плати · крок 1 з 2', (X.val(6, 7) ? '' : '📡 Частоту не вибрано: плата мовчить.<br>') + 'Плати чують одна одну, коли в них однакові частота й закритий канал. Застосунок створить їх сам. Чужі не бачитимуть ані імені, ані повідомлень.', '🚀 Налаштувати цю плату', 'pairNew');
-    if (!o.length && G && !X.linked()) return box('🔗 З\'єднати дві плати · крок 2 з 2', `Ця плата готова: ${X.rfNow()}. Тепер увімкніть другу й підключіть до неї телефон, решту застосунок зробить сам.`, '📶 Підключити другу плату', 'pairNext'); return '';
+    if (!o.length && G && !X.linked() && L.meshOne !== '1') return box('🔗 З\'єднати дві плати · крок 2 з 2', `Ця плата готова: ${X.rfNow()}. Тепер увімкніть другу й підключіть до неї телефон, решту застосунок зробить сам.`, '📶 Підключити другу плату', 'pairNext').replace(/<\/div>$/, '<button class="btn" style="margin-top:8px" onclick="meshX.pairOne()">Мені досить однієї плати</button></div>'); return '';
   };
   X.pairNew = () => { const v = X.val(6, 7), r = v || 14; if (!confirm(`Плата отримає закриту групу «Group» з новим ключем на ${v ? 'своєму діапазоні' : '433 МГц (Україна)'}.\n\nАнтену прикручено, і вона на ${[14, 2, 22, 23].includes(r) ? '433' : [15, 3].includes(r) ? '868' : 'цей'} ${[14, 2, 22, 23, 15, 3].includes(r) ? 'МГц' : 'діапазон'}? Без антени можна спалити передавач.`)) return; X.grpNew(r); };
+  X.pairOne = () => { L.meshOne = '1'; render(); };
   X.pairNext = () => { X.drop(); X.go('con'); setTimeout(() => { if (window.Android && Android.meshScan) Android.meshScan(); }, 600); };
 
   // ---------- прихований вузол ----------
@@ -40,9 +41,10 @@
   const tail = n => (/_([0-9a-f]{4})$/i.exec(n || '') || [])[1], esc4 = s => String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';');
   const recs = name => { const t = tail(name); return t ? Object.keys(mine()).filter(id => hex(+id).toLowerCase().endsWith(t.toLowerCase())) : []; };
   let busy = '';
+  X.devName = x => { const id = recs(x[1])[0]; return id && X.on() && +id === X.my() ? mine()[id].n : X.alias(id || x[0]) || (id ? mine()[id].n : x[1]); };
   X.devs = box => {
     if (!box) return; const k = X.known(), used = new Set(k.flatMap(x => recs(x[1]))), rest = Object.entries(mine()).filter(([id]) => !used.has(id));
-    const name = x => { const id = recs(x[1])[0]; return id && X.on() && +id === X.my() ? mine()[id].n : X.alias(id || x[0]) || (id ? mine()[id].n : x[1]); };
+    const name = X.devName;
     const row = (key, n, d) => `<div class="freq"><div><b>${esc4(n)}</b><div class="muted" style="font-size:12px">${d}</div></div><div style="display:flex;gap:6px"><button class="chip" data-dvw="${esc4(key)}" aria-label="Перейменувати">✏️</button><button class="chip" data-dvx="${esc4(key)}" data-dvn="${esc4(n)}">${busy === key ? '⏳' : '🗑 Видалити'}</button></div></div>`;
     const h = k.length + rest.length ? '<h3 style="margin:14px 0 4px">Мої пристрої</h3>' + k.map(x => row(x[0], name(x), (X.isUp(x[0]) ? '🟢 підключено' : 'спарована з телефоном') + (name(x) !== x[1] ? ' · ' + esc4(x[1]) : ''))).join('') + rest.map(([id, o]) => row('#' + id, X.on() && +id === X.my() ? o.n : X.alias(id) || o.n, X.on() && +id === X.my() ? '🟢 підключено' : 'збережена, без спарювання')).join('') + '<div class="muted" style="font-size:13px">Плата не підключається або питає PIN? Видаліть її й додайте заново. Листування й налаштування на платі залишаться.</div>' : '';
     if (box.dvh === h && box.innerHTML) return; box.dvh = h; box.innerHTML = h; box.querySelectorAll('[data-dvw]').forEach(b => b.onclick = () => { const q = b.dataset.dvw, x = k.find(y => y[0] === q); X.rename(q[0] === '#' ? q.slice(1) : X.isUp(q) ? X.my() : recs(x[1])[0] || q, x ? name(x) : ''); }); box.querySelectorAll('[data-dvx]').forEach(b => b.onclick = () => X.rmDev(b.dataset.dvx, b.dataset.dvn));
@@ -55,7 +57,7 @@
   };
   window.meshGone = (a, good) => {
     busy = ''; if (!good) { X.upd(); return alert('Телефон не дав видалити плату. Відкрийте налаштування Bluetooth телефона, натисніть «Забути» біля неї й поверніться сюди.'); }
-    wipe(recs(X.rmName)); if (L.meshLast === a) delete L.meshLast; L.meshNot = (L.meshNot || '').replace(a + ' ', ''); X.upd();
+    wipe(recs(X.rmName)); if (L.meshLast === a) L.meshLast = '-'; L.meshNot = (L.meshNot || '').replace(a + ' ', ''); X.upd();
     if (confirm('✅ Плату видалено.\n\nПідключити заново? Увімкніть її поруч: я пошукаю, виберіть її в списку й введіть 6 цифр з екрана.')) { X.go('con'); if (window.Android && Android.meshScan) Android.meshScan(); }
   };
   // ---------- перейменування ----------
