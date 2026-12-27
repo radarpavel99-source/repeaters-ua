@@ -37,13 +37,16 @@
   const own = m => m.me || (m.mine ? m.from : m.to !== 0xffffffff ? m.to : 0), vis = m => !my || !own(m) || own(m) === my, V = () => msgs.filter(vis);
   const save = () => { localStorage.meshNodes = JSON.stringify(nodes); localStorage.meshMsgs = JSON.stringify(msgs.slice(-1000)); };
   const hex = n => '!' + (n >>> 0).toString(16).padStart(8, '0');
-  const nm = n => n === 0xffffffff ? 'усім' : (nodes[n] && (nodes[n].long || nodes[n].short)) || hex(n);
+  // Своє ім'я для чужого вузла живе лише в телефоні; власна плата показує те, що записано на ній
+  let als = {}; try { als = JSON.parse(localStorage.meshAlias) || {}; } catch (e) {}
+  const nm = n => n === 0xffffffff ? 'усім' : n !== my && als[n] || (nodes[n] && (nodes[n].long || nodes[n].short)) || hex(n);
   const b64 = u => { let s = ''; for (const x of u) s += String.fromCharCode(x); return btoa(s); };
 
   function send(toRadio) {
     if (window.Android && Android.meshSend) Android.meshSend(b64(toRadio));
   }
   let how = '', found = {}; const X0 = {};
+  X0.alias = (k, v) => { if (v === undefined) return als[k] || ''; if (v) als[k] = v; else delete als[k]; localStorage.meshAlias = JSON.stringify(als); if (can('meshAlias')) Android.meshAlias(localStorage.meshAlias); };
   // ---------- сам під'єднується до знайомої плати ----------
   let lk = 0, lkm = '', trying = '', byHand = false, autoT = 0, rdy = 0;
   const can = k => { try { return !!window.Android && typeof Android[k] === 'function'; } catch (e) { return false; } };
@@ -271,9 +274,9 @@
     const nl = Object.entries(nodes).filter(([n]) => +n !== my).sort((a, b) => (b[1].heard || 0) - (a[1].heard || 0));
     $('#mnodes').innerHTML = nl.length ? nl.map(([n, o]) => {
       const d = o.lat ? dist(me, {lat: o.lat, lon: o.lon}) : null;
-      return `<div class="freq"><div><span style="color:${PC[pres(n)]}">●</span> <b>${esc(o.long || hex(+n))}</b> <span class="muted">${esc(o.short || '')}</span><div class="muted" style="font-size:12px">${sig(n, 1) ? `<div style="font-size:14px">${sig(n, 1)}</div>` : ''}${ago(o.heard)}${o.snr !== undefined && !o.hops ? ' · SNR ' + (+o.snr).toFixed(1) + (o.rssi ? ' · ' + o.rssi + ' дБм' : '') : ''}${o.bat ? ' · 🔋' + (o.bat > 100 ? 'живлення' : o.bat + '%') : ''}${d !== null ? ' · ' + (d < 10 ? d.toFixed(1) : Math.round(d)) + ' км ' + dirName(az(me, {lat: o.lat, lon: o.lon})) : ''}</div></div><div style="display:flex;gap:6px"><button class="chip" data-mtr="${n}" title="Маршрут">🧭</button><button class="chip" data-mdm="${n}">✉</button><button class="chip" data-mrn="${n}" aria-label="Видалити вузол">🗑</button></div></div>`;
+      return `<div class="freq"><div><span style="color:${PC[pres(n)]}">●</span> <b>${esc(nm(+n))}</b> <span class="muted">${esc(o.short || '')}</span><div class="muted" style="font-size:12px">${sig(n, 1) ? `<div style="font-size:14px">${sig(n, 1)}</div>` : ''}${ago(o.heard)}${o.snr !== undefined && !o.hops ? ' · SNR ' + (+o.snr).toFixed(1) + (o.rssi ? ' · ' + o.rssi + ' дБм' : '') : ''}${o.bat ? ' · 🔋' + (o.bat > 100 ? 'живлення' : o.bat + '%') : ''}${d !== null ? ' · ' + (d < 10 ? d.toFixed(1) : Math.round(d)) + ' км ' + dirName(az(me, {lat: o.lat, lon: o.lon})) : ''}</div></div><div style="display:flex;gap:6px"><button class="chip" data-mtr="${n}" title="Маршрут">🧭</button><button class="chip" data-mdm="${n}">✉</button><button class="chip" data-mrw="${n}" aria-label="Перейменувати">✏️</button><button class="chip" data-mrn="${n}" aria-label="Видалити вузол">🗑</button></div></div>`;
     }).join('') : '<div class="muted">Вузлів ще немає</div>';
-    document.querySelectorAll('[data-mdm]').forEach(b => b.onclick = () => openConv('d' + b.dataset.mdm)); document.querySelectorAll('[data-mrn]').forEach(b => b.onclick = () => X.rmNode && X.rmNode(+b.dataset.mrn)); document.querySelectorAll('[data-mtr]').forEach(b => b.onclick = () => X.trace && X.trace(+b.dataset.mtr));
+    document.querySelectorAll('[data-mdm]').forEach(b => b.onclick = () => openConv('d' + b.dataset.mdm)); document.querySelectorAll('[data-mrw]').forEach(b => b.onclick = () => X.rename(b.dataset.mrw)); document.querySelectorAll('[data-mrn]').forEach(b => b.onclick = () => X.rmNode && X.rmNode(+b.dataset.mrn)); document.querySelectorAll('[data-mtr]').forEach(b => b.onclick = () => X.trace && X.trace(+b.dataset.mtr));
     $('#mlog').textContent = logTxt.slice(-1500);
   }
   // ---------- список чатів ----------
@@ -321,9 +324,10 @@
   function reBar() { const b = $('#mrb'), m = re && V().find(x => x.id === re); if (!b) return; b.innerHTML = m ? `<div style="display:flex;align-items:center;gap:8px;padding:6px 12px;border-top:1px solid #22313A"><span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" class="muted">↩ ${esc((isMe(m) ? 'Я' : nm(m.from)) + ': ' + m.txt)}</span><button class="chip" id="mrc">✕</button></div>` : ''; if (m) $('#mrc').onclick = () => { re = null; reBar(); }; }
   const QUICK = ['Прийняв', 'Так', 'Ні', 'Як чути?', 'Чую добре', 'Уже їду', 'На місці', 'Зв\'яжусь пізніше'];
   function renderConv(m) {
-    const n = dmN(conv); shown = ''; m.innerHTML = `<div class="mcv"><div class="mhd"><button id="mbk" aria-label="Назад">‹</button>${ava(conv)}<div style="flex:1;min-width:0"><b style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(title(conv))}</b><div class="muted" id="mhs"></div></div>${n ? '<button id="mpi" aria-label="Перевірити зв\'язок" style="font-size:18px">📶</button>' : ''}<button id="mcx" aria-label="Очистити" style="font-size:18px">🗑</button></div><div class="mls" id="mls"></div><button class="chip on" id="mnw" style="display:none;align-self:center;flex:none;margin:4px">↓ Нові повідомлення</button><div id="mht"></div><div id="mrb"></div>
+    const n = dmN(conv); shown = ''; m.innerHTML = `<div class="mcv"><div class="mhd"><button id="mbk" aria-label="Назад">‹</button>${ava(conv)}<div style="flex:1;min-width:0"><b style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(title(conv))}</b><div class="muted" id="mhs"></div></div>${n ? '<button id="mrw" aria-label="Перейменувати" style="font-size:18px">✏️</button><button id="mpi" aria-label="Перевірити зв\'язок" style="font-size:18px">📶</button>' : ''}<button id="mcx" aria-label="Очистити" style="font-size:18px">🗑</button></div><div class="mls" id="mls"></div><button class="chip on" id="mnw" style="display:none;align-self:center;flex:none;margin:4px">↓ Нові повідомлення</button><div id="mht"></div><div id="mrb"></div>
       <div id="mpl" style="display:${plus ? 'block' : 'none'};border-top:1px solid #22313A;padding-top:6px"><div class="chips">${QUICK.map(x => `<button class="chip" data-mq="${esc(x)}">${esc(x)}</button>`).join('')}<button class="chip" id="mlo">${X.locLock && X.locLock() ? '🔒' : '📍'} Моє місце</button></div><label style="display:flex;gap:10px;align-items:center;margin:0;padding:0 16px 8px"><input type="checkbox" id="mcf" style="width:22px;height:22px;flex:0 0 auto" ${cf() ? 'checked' : ''}> <span>Підтвердження доставки${n ? ': повторювати до 3 разів' : ': хто отримав'}${n || active() <= 15 ? '' : ' (зараз вимкнено: у мережі понад 15 вузлів)'}</span></label>${n ? '' : '<div style="padding:0 16px 8px"><button class="btn red" id="msos">🆘 SOS з координатами у закритий канал</button></div>'}</div>
       <div class="muted" id="mcnt" style="padding:0 16px;text-align:right"></div><div class="min"><button id="mpb" aria-label="Швидкі відповіді">＋</button><textarea id="mtx" rows="1" placeholder="Повідомлення"></textarea><button class="pri" id="msend" aria-label="Надіслати">➤</button></div></div>`;
+    if (n) $('#mrw').onclick = () => X.rename(n);
     if (n && on && X.ready && !pki(n)) exch(n);
     const t = $('#mtx'); t.value = draft[conv] || ''; const size = () => { t.style.height = 'auto'; t.style.height = Math.min(120, t.scrollHeight + 2) + 'px'; const p = split(t.value.trim()), b = bytes(t.value.trim()); $('#mcnt').textContent = p.length > 1 ? `буде ${p.length} повідомлення поспіль` : b > 140 ? `ще ${LIM - b} байт (літера українською — 2)` : ''; };
     t.oninput = () => { draft[conv] = t.value; size(); }; size();
@@ -340,7 +344,7 @@
   /** Лише домашня мережа: 10.x, 172.16–31.x, 192.168.x, 169.254.x, *.local. */
   const lan = a => { const h = a.replace(/^https?:\/\//, '').replace(/[/:].*$/, '').toLowerCase(), p = h.split('.').map(Number); return /^[a-z0-9-]+\.local$/.test(h) || /^\d+(\.\d+){3}$/.test(h) && p.every(x => x < 256) && (p[0] === 10 || p[0] === 192 && p[1] === 168 || p[0] === 172 && p[1] > 15 && p[1] < 32 || p[0] === 169 && p[1] === 254); };
   X.lan = lan; X.setUser = (n, u) => { user(n, rd(u)); save(); upd(); };
-  X.known = known; X.dropNode = n => { delete nodes[n]; save(); upd(); }; X.redraw = () => upd();
+  X.known = known; X.alias = X0.alias; X.dropNode = n => { delete nodes[n]; save(); upd(); }; X.redraw = () => upd();
   X.isUp = a => on && /^Bluetooth/.test(how) && a === trying;
   X.undial = a => { byHand = true; if (a === trying) { trying = ''; lk = 0; } delete found[a]; };
   X.drop = () => { byHand = true; lk = 0; if (window.Android && Android.meshStop) Android.meshStop(); found = {}; upd(); };

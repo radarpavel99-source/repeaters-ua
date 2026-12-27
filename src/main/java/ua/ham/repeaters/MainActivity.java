@@ -1338,6 +1338,7 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void meshNote(String t, String x) { MeshService.note(MainActivity.this, t, x); }
     @JavascriptInterface public void meshScan() { runOnUiThread(() -> { if (blePerm()) { mesh().scan(); notePerm(); } }); }
     @JavascriptInterface public void meshAgain() { runOnUiThread(() -> { if (blePerm()) { meshOn = false; mesh().again(); MeshService.begin(MainActivity.this); } }); }
+    @JavascriptInterface public void meshAlias(String j) { MeshService.aliases(MainActivity.this, j); }
     @JavascriptInterface public void meshRemove(String a) { runOnUiThread(() -> { if (blePerm()) mesh().remove(a, ok -> js("meshGone(" + JSONObject.quote(a) + "," + ok + ")")); else js("meshGone(" + JSONObject.quote(a) + ",false)"); }); }
     @JavascriptInterface public String meshKnown() { return mesh().known(); }
     @JavascriptInterface public String meshUp() { return MeshService.up ? MeshService.how : ""; }
