@@ -51,6 +51,8 @@ public class MainActivity extends Activity {
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b);
     web = new WebView(this); MeshService.ui = null; BtPair.ui = () -> MeshService.visible;
+    BtPair.sys = () -> { try { startActivity(new Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)); } catch (Exception e) { js("alert('Відкрийте налаштування телефона → Bluetooth і торкніться своєї плати.')"); } };
+    BtPair.back = () -> { if (!MeshService.visible) try { startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)); } catch (Exception ignored) {} };
     WebSettings s = web.getSettings();
     s.setJavaScriptEnabled(true);
     s.setDomStorageEnabled(true);
@@ -1338,11 +1340,14 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void meshNote(String t, String x) { MeshService.note(MainActivity.this, t, x); }
     @JavascriptInterface public void meshScan() { runOnUiThread(() -> { if (blePerm()) { mesh().scan(); notePerm(); } }); }
     @JavascriptInterface public void meshAgain() { runOnUiThread(() -> { if (blePerm()) { meshOn = false; mesh().again(); MeshService.begin(MainActivity.this); } }); }
+    /** Запасний шлях: PIN просимо тут. Після короткого пошуку Android показує справжнє вікно, а не сповіщення. */
+    @JavascriptInterface public void meshHere(String a) { runOnUiThread(() -> { if (!blePerm()) return; mesh().stop(); meshOn = false; android.bluetooth.BluetoothAdapter ad = android.bluetooth.BluetoothAdapter.getDefaultAdapter(); try { ad.startDiscovery(); } catch (Exception ignored) {}
+      new android.os.Handler(getMainLooper()).postDelayed(() -> { try { ad.cancelDiscovery(); } catch (Exception ignored) {} BtPair.here = true; mesh().ble(a); MeshService.begin(MainActivity.this); }, 1200); }); }
     @JavascriptInterface public void meshAlias(String j) { MeshService.aliases(MainActivity.this, j); }
     @JavascriptInterface public void meshRemove(String a) { runOnUiThread(() -> { if (blePerm()) mesh().remove(a, ok -> js("meshGone(" + JSONObject.quote(a) + "," + ok + ")")); else js("meshGone(" + JSONObject.quote(a) + ",false)"); }); }
     @JavascriptInterface public String meshKnown() { return mesh().known(); }
     @JavascriptInterface public String meshUp() { return MeshService.up ? MeshService.how : ""; }
-    @JavascriptInterface public void meshBle(String addr) { runOnUiThread(() -> { if (blePerm()) { meshOn = false; mesh().ble(addr); MeshService.begin(MainActivity.this); notePerm(); } }); }
+    @JavascriptInterface public void meshBle(String addr) { runOnUiThread(() -> { if (blePerm()) { meshOn = false; mesh().ble(addr); MeshService.begin(MainActivity.this); if (MeshService.up) notePerm(); } }); }
     @JavascriptInterface public void screenStart() { radio("screen", null, 0, false, 2); }
     @JavascriptInterface public void screenStop() { scrOn = false; }
     @JavascriptInterface public void rssiStart() { radio("rssi", null, 0, false, 2); }

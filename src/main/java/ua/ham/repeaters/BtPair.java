@@ -32,11 +32,25 @@ final class BtPair {
   /** Вікно PIN зараз відкрите: стандарт дає на відповідь 30 секунд. */
   static boolean asking() { return askT > doneT && now() - askT < WAIT; }
   static int WAIT = 35000;
+  // ---------- спарювання в налаштуваннях телефона ----------
+  /** Вікно PIN, яке просить застосунок, Android може показати сповіщенням, що швидко ховається. У налаштуваннях Bluetooth воно завжди справжнє. */
+  static Runnable sys, back; static boolean here; static int LONG = 240000;
+  static boolean bySys() { return sys != null && !here && ui.getAsBoolean(); }
+  static final String SYS = "📲 Спаруйте в налаштуваннях телефона: у списку Bluetooth торкніться «%s» і введіть 6 цифр з екрана плати. Немає в списку? Натисніть RST на платі й оновіть список. Далі я під'єднаюсь сам.";
+  private static void viaSys(BluetoothDevice d, Handler h, BooleanSupplier alive, First then, Runnable bad) {
+    who = d.getAddress(); why = -1; final long t0 = now(); sys.run();
+    h.postDelayed(new Runnable() { public void run() {
+      if (!alive.getAsBoolean()) return;
+      if (bonded(d)) { if (back != null) back.run(); h.postDelayed(() -> { if (alive.getAsBoolean()) then.on(true); }, 1500); return; }
+      if (now() - t0 > LONG && !bonding(d)) { why = -1; bad.run(); } else h.postDelayed(this, 500);
+    } }, 500);
+  }
   static String bad() {
+    if (why == -1) return "Плату так і не спаровано. Спробуйте ще раз: у налаштуваннях Bluetooth торкніться її назви й введіть 6 цифр з екрана плати.";
     String w = why == 1 ? "цифри не підійшли" : why == 2 || why == 8 ? "плата перервала спарювання" : why == 3 ? "вікно закрито без цифр" : why == 4 ? "плата зникла зі зв'язку" : why == 6 ? "вийшов час, на цифри є 30 секунд" : why == 7 ? "забагато спроб, перезапустіть плату кнопкою RST і зачекайте хвилину" : "PIN не підійшов або вікно закрито";
     return "Спарювання не вдалося: " + w + (why > 0 ? " (причина " + why + ")" : "") + ". Дивіться на екран саме цієї плати: цифри щоразу нові. Спробуйте ще раз.";
   }
-  static String ask(BluetoothDevice d) { String n = null; try { n = d.getName(); } catch (Exception ignored) {} return n == null || n.isEmpty() ? ASK : ASK.replace("з екрана плати", "з екрана плати «" + n + "»"); }
+  static String ask(BluetoothDevice d) { String n = null; try { n = d.getName(); } catch (Exception ignored) {} if (bySys() && !bonding(d) && !asking()) return SYS.replace("%s", n == null || n.isEmpty() ? "Meshtastic_…" : n); return n == null || n.isEmpty() ? ASK : ASK.replace("з екрана плати", "з екрана плати «" + n + "»"); }
   /** Саме LE: інакше деякі телефони пробують звичайний Bluetooth, якого плата не має. */
   static void create(BluetoothDevice d) { why = 0; try { if (Boolean.TRUE.equals(d.getClass().getMethod("createBond", int.class).invoke(d, BluetoothDevice.TRANSPORT_LE))) return; } catch (Throwable ignored) {} if (d.getBondState() == BluetoothDevice.BOND_NONE) d.createBond(); }
   static boolean bonded(BluetoothDevice d) { return d.getBondState() == BluetoothDevice.BOND_BONDED; }
@@ -64,7 +78,7 @@ final class BtPair {
    * Швидка відмова (цифр ще ніхто не міг увести) — можливо, плата без PIN: тоді then(false) пробує з'єднатися так.
    */
   static void first(BluetoothDevice d, Handler h, BooleanSupplier alive, First then, Runnable bad) {
-    if (bonded(d)) { then.on(true); return; } go(d, h, alive, then, bad, 0);
+    if (bonded(d)) { then.on(true); return; } if (bySys()) { viaSys(d, h, alive, then, bad); return; } here = false; go(d, h, alive, then, bad, 0);
   }
   private static void go(BluetoothDevice d, Handler h, BooleanSupplier alive, First then, Runnable bad, int n) {
     final long t0 = now();

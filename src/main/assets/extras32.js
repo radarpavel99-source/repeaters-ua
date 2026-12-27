@@ -148,6 +148,7 @@
   const gm = MENU.find(x => x[1].some(y => y[0] === 'mesh')); if (gm) gm[1].splice(gm[1].findIndex(y => y[0] === 'mesh') + 1, 0, ['lo', '⚡', 'Прошивки LoRa']); if (typeof DESC === 'object') DESC.lo = 'DongLoRa, RNode, APRS, MeshCom та інші для вашої плати';
   // плата забула спарювання: одна кнопка замість мандрів налаштуваннями телефона
   for (const [f, k] of [['meshState', 'mesh'], ['mcState', 'mc']]) window.addEventListener('DOMContentLoaded', () => { const p = window[f]; window[f] = (s, t) => { p(s, t); if (s === 0 && /забула спарювання/.test(t || '') && droid('btForget') && !document.hidden) setTimeout(() => { if (confirm(t + '\n\nЗабути старе спарювання й спарувати заново? Телефон знову спитає PIN: цифри будуть на екрані плати.')) Android.btForget(k); }, 50); }; });
+  if (typeof CHANGES === 'object') CHANGES['10.7.1'] = ['🔑 Нова плата: PIN вводиться в налаштуваннях Bluetooth телефона, де вікно не зникає, а далі застосунок під\'єднується сам'];
   if (typeof CHANGES === 'object') CHANGES['10.7'] = ['🟢 Meshtastic: «Поблизу онлайн» показує, хто поруч і який сигнал', '📌 Meshtastic: телефон підключається лише до однієї вибраної плати, замінити її можна кнопкою', '🔌 Meshtastic: підключити одну плату можна просто в «Чатах», видно причину, якщо не вдалося'];
   if (typeof CHANGES === 'object') CHANGES['10.6.1'] = ['✓ Meshtastic: підтвердження доставки доходить до телефона швидше, стан листа точніший'];
   if (typeof CHANGES === 'object') CHANGES['10.6'] = ['🟢 Meshtastic: у чатах видно, хто в мережі, навіть якщо вузол прихований'];
