@@ -87,6 +87,26 @@ public class MeshLink {
   }
   void stopScan() { try { if (sc != null && scb != null) sc.stopScan(scb); } catch (Exception ignored) {} scb = null; }
 
+  // ---------- відновлення зв'язку ----------
+  static int LIMIT = 20000, SEEK = 12000, BACK = 45000; ScanCallback skb; BluetoothLeScanner sks;
+  void unseek() { ScanCallback k = skb; skb = null; try { if (sks != null && k != null) sks.stopScan(k); } catch (Exception ignored) {} }
+  /** Спершу переконуємось, що плату чути, і лише тоді з'єднуємось: інакше Android може чекати на неї без кінця. */
+  void seek(String addr) {
+    unseek(); final int my = ++gen; on = true; cb.state(3, "Bluetooth: шукаю плату…"); final boolean[] hit = {false}, no = {false};
+    Runnable blind = () -> { if (gen != my || hit[0]) return; hit[0] = true; unseek(); if (!no[0]) cb.state(3, "Плату не чути. Перевірте, чи вона ввімкнена й поруч, чи не з'єднана з іншим телефоном або застосунком Meshtastic. Якщо все гаразд, натисніть на платі RST. Я під'єднаюсь, щойно вона озветься."); open(addr, true); };
+    try {
+      BluetoothAdapter ad = ((BluetoothManager) ctx.getSystemService(Context.BLUETOOTH_SERVICE)).getAdapter();
+      if (ad == null || !ad.isEnabled()) { cb.state(3, "Увімкніть Bluetooth на телефоні, далі я під'єднаюсь сам."); h().postDelayed(() -> { if (gen == my) seek(addr); }, 5000); return; }
+      sks = ad.getBluetoothLeScanner(); skb = new ScanCallback() {
+        @Override public void onScanResult(int t, ScanResult r) { h().post(() -> { if (gen != my || hit[0]) return; hit[0] = true; unseek(); h().postDelayed(() -> { if (gen == my) open(addr, false); }, 300); }); }
+        @Override public void onScanFailed(int e) { no[0] = true; h().post(blind); }
+      };
+      sks.startScan(java.util.Collections.singletonList(new ScanFilter.Builder().setDeviceAddress(addr).build()), new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), skb);
+    } catch (Exception e) { no[0] = true; h().post(blind); return; }
+    h().postDelayed(blind, SEEK);
+  }
+  /** Кнопка «почати заново»: стерти все, що зависло, і шукати плату з нуля. */
+  public void again() { String a = last; if (a == null) return; stop(); if (!BtPair.bonded(dev(a))) { ble(a); return; } last = a; had = true; lostN = 0; tries = 0; seek(a); }
   long healT; int tries, lostN; static int HANG = 20000; long t0; android.os.Handler h; boolean pairing;
   android.os.Handler h() { if (h == null) h = new android.os.Handler(ctx.getMainLooper()); return h; }
   BluetoothDevice dev(String a) { return ((BluetoothManager) ctx.getSystemService(Context.BLUETOOTH_SERVICE)).getAdapter().getRemoteDevice(a); }
@@ -117,7 +137,10 @@ public class MeshLink {
     BluetoothDevice dev = dev(addr); final boolean pre = BtPair.bonded(dev);
     if (!auto) cb.state(3, had ? "Bluetooth: відновлюю зв'язок…" : tries > 0 ? "Bluetooth: пробую ще раз…" : "Bluetooth: з'єднуюсь з " + addr + "… Якщо спитає PIN, він на екрані плати.");
     gatt = dev.connectGatt(ctx, auto, new BluetoothGattCallback() {
-      BluetoothGattDescriptor cccd; boolean lost, probe, fine;
+      BluetoothGattDescriptor cccd; boolean lost, probe, fine, link, asked;
+      /** Android не завжди каже, що з'єднатися не вийшло: рахуємо час самі. */
+      void limit() { h().postDelayed(() -> { if (gen != my || link || lost || pairing || fixing) return; if (BtPair.bonding(dev) || BtPair.asking()) { limit(); return; } BluetoothGatt g = gatt; if (g != null) try { g.disconnect(); } catch (Exception ignored) {} gone(8); }, auto ? lostN > 10 ? BACK * 6 : BACK : LIMIT); }
+      void look(BluetoothGatt g) { if (asked || gen != my || lost) return; asked = true; g.discoverServices(); }
       boolean fixing;
       /** Плата не впізнала телефон. Android міг уже сам відкрити вікно PIN — тоді чекаємо; інакше прибираємо мертве спарювання й робимо нове. */
       void stale(BluetoothGatt g) {
@@ -144,7 +167,7 @@ public class MeshLink {
       void arm(BluetoothGatt g) { cccd.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE); busyOp = true; g.writeDescriptor(cccd); }
       void gone(int st) {
         lost = true; cTo = cFrom = null; if (pairing) return; // вікно PIN ще відкрите: дочекаємось відповіді
-        if (had) { BluetoothGatt g = gatt; gatt = null; try { if (g != null) g.close(); } catch (Exception ignored) {} on = false; if (pre && BtPair.key(st)) { stale(null); return; } cb.state(3, "Bluetooth: зв'язок зник (код " + st + "), під'єднаюсь, щойно вузол з'явиться…"); lostN++; h().postDelayed(() -> { if (gen == my) open(last, lostN > 5); }, 2000); return; } // спершу швидко, далі — фонове очікування
+        if (had) { BluetoothGatt g = gatt; gatt = null; try { if (g != null) g.close(); } catch (Exception ignored) {} on = false; if (pre && BtPair.key(st)) { stale(null); return; } if (link) cb.state(3, "Bluetooth: зв'язок зник (код " + st + "), під'єднаюсь, щойно вузол з'явиться…"); lostN++; h().postDelayed(() -> { if (gen != my) return; if (lostN == 1) open(last, false); else seek(last); }, 2000); return; } // раз одразу, далі спершу шукаємо плату
         if (BtPair.bonding(dev) || BtPair.asking()) { pair(gatt); return; }
         if (pre && BtPair.key(st)) { stale(gatt); return; }
         if (tries < 3 && (st == 133 || st == 8 || st == 147 || !pre && BtPair.bonded(dev))) { retry(1500); return; }
@@ -152,10 +175,10 @@ public class MeshLink {
       }
       @Override public void onConnectionStateChange(BluetoothGatt g, int st, int ns) {
         if (gen != my) { try { g.close(); } catch (Exception ignored) {} return; }
-        if (ns == BluetoothProfile.STATE_CONNECTED) { watch(); if (!g.requestMtu(512)) g.discoverServices(); }
+        if (ns == BluetoothProfile.STATE_CONNECTED) { link = true; watch(); if (g.requestMtu(512)) h().postDelayed(() -> look(g), 3000); else look(g); } // відповіді на MTU може й не бути
         else if (ns == BluetoothProfile.STATE_DISCONNECTED) h().post(() -> { if (gen == my && !lost) gone(st); });
       }
-      @Override public void onMtuChanged(BluetoothGatt g, int mtu, int st) { g.discoverServices(); }
+      @Override public void onMtuChanged(BluetoothGatt g, int mtu, int st) { h().post(() -> look(g)); }
       @Override public void onServicesDiscovered(BluetoothGatt g, int st) {
         BluetoothGattService s = g.getService(SVC);
         if (s == null) { h().post(() -> { if (gen == my) end("Це не пристрій Meshtastic (немає служби). Якщо на платі MeshCore, відкрийте вкладку «MeshCore»."); }); return; }
@@ -170,9 +193,9 @@ public class MeshLink {
         if (st != 0) { h().post(() -> { if (gen != my || lost) return; if (pre && BtPair.key(st)) stale(g); else if (!BtPair.bonded(dev)) pair(g); else if (tries++ < 3) h().postDelayed(() -> { if (gen == my && !lost) arm(g); }, 800); else end("Bluetooth: плата відмовила (код " + st + ")."); }); return; }
         check(g);
       }
-      @Override public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic c, int st) { busyOp = false; reading = true; pump(); }
+      @Override public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic c, int st) { if (gen != my) return; opN++; busyOp = false; reading = true; pump(); }
       @Override public void onCharacteristicRead(BluetoothGatt g, BluetoothGattCharacteristic c, int st) {
-        if (gen != my) return; busyOp = false; byte[] v = c.getValue();
+        if (gen != my) return; opN++; busyOp = false; byte[] v = c.getValue();
         if (probe) {
           probe = false;
           if (st != 0) { h().post(() -> { if (gen != my || lost) return; if (pre && BtPair.key(st)) stale(g); else if (!BtPair.bonded(dev)) pair(g); else if (tries++ < 3) h().postDelayed(() -> { if (gen == my && !lost) check(g); }, 800); else end("Bluetooth: плата не віддає даних (код " + st + ")."); }); return; }
@@ -182,22 +205,29 @@ public class MeshLink {
         pump();
       }
       @Override public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic c) { fresh = true; reading = true; pump(); }
+      { limit(); kill = () -> { if (gen != my || lost) return; BluetoothGatt g = gatt; if (g != null) try { g.disconnect(); } catch (Exception ignored) {} gone(8); }; }
     });
   }
-  volatile boolean reading, fresh; static int POLL = 15000;
+  volatile int opN; int opWas, stuck; Runnable kill; volatile boolean reading, fresh; static int POLL = 15000;
   void ready() { had = true; cb.state(1, "Bluetooth"); reading = true; pump(); final int my = gen; h().postDelayed(() -> poll(my), POLL); }
   /** Деякі телефони гублять сповіщення Bluetooth: раз на 15 с перевіряємо пошту самі. */
-  void poll(int my) { if (gen != my) return; if (gatt != null && cFrom != null) { reading = true; pump(); } h().postDelayed(() -> poll(my), POLL); }
+  void poll(int my) {
+    if (gen != my) return;
+    // плата чи телефон не відповіли на запит: без цього черга стояла б вічно, а листи не доходили б до телефона
+    if (busyOp && opN == opWas) { if (++stuck >= 2) { stuck = 0; if (kill != null) kill.run(); return; } } else stuck = 0; opWas = opN;
+    if (gatt != null && cFrom != null) { reading = true; pump(); } h().postDelayed(() -> poll(my), POLL); }
   synchronized void pump() {
     if (!on || busyOp || gatt == null || cTo == null) return;
     byte[] w = q.poll();
-    if (w != null) { cTo.setValue(w); cTo.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT); busyOp = gatt.writeCharacteristic(cTo); if (!busyOp) q.add(w); return; }
-    if (reading && cFrom != null) busyOp = gatt.readCharacteristic(cFrom);
+    if (w != null) { cTo.setValue(w); cTo.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT); busyOp = gatt.writeCharacteristic(cTo); if (!busyOp) { q.add(w); soon(); } return; }
+    if (reading && cFrom != null) { busyOp = gatt.readCharacteristic(cFrom); if (!busyOp) soon(); }
   }
+  /** Телефон зайнятий іншою дією Bluetooth: пробуємо трохи згодом. */
+  void soon() { final int my = gen; h().postDelayed(() -> { if (gen == my) pump(); }, 500); }
 
   public void send(byte[] toRadio) { q.add(toRadio); if (gatt != null) pump(); }
   public void stop() {
-    boolean was = on || had; had = false; on = false; gen++; q.clear(); base = null;
+    unseek(); boolean was = on || had; had = false; on = false; gen++; q.clear(); base = null;
     BluetoothGatt g = gatt; gatt = null; cTo = cFrom = null;
     if (g != null) { try { g.disconnect(); g.close(); } catch (Exception ignored) {} }
     if (was) cb.state(0, "Meshtastic відключено.");

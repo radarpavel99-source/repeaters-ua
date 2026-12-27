@@ -1337,6 +1337,7 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void noteOpen() { runOnUiThread(() -> { try { startActivity(new Intent("android.settings.APP_NOTIFICATION_SETTINGS").putExtra("android.provider.extra.APP_PACKAGE", getPackageName())); } catch (Exception e) { js("alert('Відкрийте налаштування телефона → Застосунки → Репітери → Сповіщення й увімкніть їх.')"); } }); }
     @JavascriptInterface public void meshNote(String t, String x) { MeshService.note(MainActivity.this, t, x); }
     @JavascriptInterface public void meshScan() { runOnUiThread(() -> { if (blePerm()) { mesh().scan(); notePerm(); } }); }
+    @JavascriptInterface public void meshAgain() { runOnUiThread(() -> { if (blePerm()) { meshOn = false; mesh().again(); MeshService.begin(MainActivity.this); } }); }
     @JavascriptInterface public void meshRemove(String a) { runOnUiThread(() -> { if (blePerm()) mesh().remove(a, ok -> js("meshGone(" + JSONObject.quote(a) + "," + ok + ")")); else js("meshGone(" + JSONObject.quote(a) + ",false)"); }); }
     @JavascriptInterface public String meshKnown() { return mesh().known(); }
     @JavascriptInterface public String meshUp() { return MeshService.up ? MeshService.how : ""; }

@@ -82,15 +82,18 @@
     for (const c of X.chanList()) { const s = rd(c.raw), m = s[7] ? rd(g1(s, 7)) : c.i ? {} : {1: [32]}; if (g1(s, 5) || g1(s, 6) || locked() && g1(m, 1)) out.push([33, X.mk(c.i, c.i ? 2 : 1, locked() ? place(c.raw, 0) : c.raw)]); }
     return out;
   }
-  X.autoPlan = autoPlan;
+  X.autoPlan = autoPlan; const hexs = u => u instanceof Uint8Array ? btoa(String.fromCharCode(...u)) : String(u);
   const oc = X.onCfg; X.onCfg = () => {
     if (oc) oc(); if (!X.on() || !X.ready || !X.cfg[6]) return; const id = X.my(), s = seen[id] = seen[id] || {n: 0, t: 0};
     // щойно виданий дозвіл переживає перезапуск вузла після запису, але не наступне підключення
     if (!locked() && now() - (+localStorage.meshLocT || 0) > WAIT) { localStorage.meshLoc = 'lock'; render(); }
     if (now() - s.t > WAIT) s.n = 0; const p = autoPlan();
     if (!p.length) { if (s.n && s.say !== 1) { s.say = 1; X.tell('🔒 Готово: місце не передається, вихід в інтернет закрито.'); } return; }
+    // Кожен запис перезапускає плату й рве зв'язок: те, чого вона вже тричі не прийняла, сьогодні більше не пишемо
+    const sig = p.map(x => x[0] + ':' + hexs(x[1])).join(), T = J('meshTry', {}), z = T[id] && T[id].k === sig && now() - T[id].t < 864e5 ? T[id] : {k: sig, n: 0};
+    if (z.n >= 3) s.n = 3;
     if (s.n >= 3) { if (s.say !== 2) { s.say = 2; X.tell('⚠ Вузол не прийняв заборону місця чи MQTT. Натисніть «🔒 Увімкнути приватність» на вкладці «Вузол».'); } return; }
-    if (now() - s.t < 5000) { clearTimeout(s.w); s.w = setTimeout(() => X.my() === id && X.onCfg(), 5100); return; } s.n++; s.t = now(); s.say = 0; X.tell('🔒 Закриваю на платі місце, MQTT та інтернет. Вона може перезапуститися.'); X.apply(p, false);
+    if (now() - s.t < 5000) { clearTimeout(s.w); s.w = setTimeout(() => X.my() === id && X.onCfg(), 5100); return; } s.n++; s.t = now(); s.say = 0; z.n++; z.t = now(); T[id] = z; localStorage.meshTry = JSON.stringify(T); X.tell('🔒 Закриваю на платі місце, MQTT та інтернет. Вона може перезапуститися.'); X.apply(p, false);
   };
   X.tell = t => { let e = document.getElementById('xtell'); if (!e) { e = document.createElement('div'); e.id = 'xtell'; e.setAttribute('role', 'status'); e.style.cssText = 'position:fixed;left:14px;right:14px;bottom:24px;z-index:9999;background:#22313A;color:#E6EEF0;border:1px solid #5FD3B4;border-radius:14px;padding:12px 14px;font-size:15px;box-shadow:0 4px 16px #000'; e.onclick = () => e.remove(); document.body.append(e); } e.textContent = t; clearTimeout(X.tellT); X.tellT = setTimeout(() => e.remove(), 9000); };
 
