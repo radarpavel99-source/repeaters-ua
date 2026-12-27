@@ -24,12 +24,12 @@
     X.apply([...quiet(), [32, u], ...chOut([raw]), [34, W().b(6, lora).out()]], '🚀 Плату налаштовано: ' + RG[reg] + ', закрита група «' + g + '», місце й MQTT вимкнено.'); qt = 'join'; render();
   }
   /** Друга плата: ті самі канали й радіо з посилання групи. */
-  function join(u0) {
+  function join(u0, own) {
     if (!live()) return alert('Спершу підключіть плату'); let p; try { p = __ms.parse(u0); } catch (e) { return alert('❌ ' + (/atob/.test(e.message) ? 'Посилання пошкоджене' : e.message)); }
     const l = p.ch.filter(c => c.psk.length > 1), lo = p.lora ? rd(p.lora) : {}, reg = g1(lo, 7); if (!l.length) return alert('У посиланні лише відкриті канали, а чат тільки закритий'); if (!reg) return alert('У посиланні немає частотного діапазону');
-    const u = names(); if (!u) return; if (!confirm(`Канали цієї плати буде замінено на групу «${l.map(c => c.name || 'Основний').join(', ')}».\n\n${DIFF}`)) return; snapSave('перед приєднанням до групи'); L.meshLoc = 'lock';
-    const ch = {9: 1, 10: 0}; [1, 2, 3, 4, 5, 7, 8, 11, 14].forEach(n => ch[n] = g1(lo, n) ?? null);
-    X.apply([...quiet(), [32, u], ...chOut(l.map(c => c.raw)), [34, W().b(6, patch(X.cfg[6], ch)).out()]], '🚀 Плату додано до групи.'); render();
+    const u = own ? null : names(); if (!own && !u) return; if (!confirm(`${own ? '👥 Ця плата ще не з\'єднана з вашою першою.\n\n' : ''}Канали цієї плати буде замінено на групу «${l.map(c => c.name || 'Основний').join(', ')}».\n\n${DIFF}`)) return; snapSave('перед приєднанням до групи'); L.meshLoc = 'lock';
+    const ch = {9: 1, 10: 0}; [1, 2, 3, 4, 5, 7, 8, 11].forEach(n => ch[n] = g1(lo, n) ?? null); const fq = lo[14] ? flt(g1(lo, 14)) : 0;
+    X.apply([...quiet(), ...(u ? [[32, u]] : []), ...chOut(l.map(c => c.raw)), [34, W().b(6, X.fput(patch(X.cfg[6], ch), 14, fq)).out()]], own ? '🚀 Плату додано до групи. Після перезапуску телефон познайомить плати.' : '🚀 Плату додано до групи.'); render();
   }
   const qr = (el, u) => { try { const q = qrcode(0, 'L'); q.addData(u); q.make(); el.innerHTML = q.createSvgTag({cellSize: 4, margin: 8, scalable: true}); } catch (e) { el.textContent = 'Задовге посилання для QR'; } };
   const li = (ok, t, h) => `<div style="padding:7px 0;border-bottom:1px solid #22313A">${ok ? '✅' : '⚪'} ${t}${h ? `<div class="muted" style="font-size:13px">${h}</div>` : ''}</div>`;
@@ -47,9 +47,11 @@
   };
   /** Пам'ятаємо групу першої плати, щоб другу приєднати одним дотиком. */
   const keys = () => X.chanList().filter(c => c.psk.length > 1).map(c => c.psk.join()), gKeys = G => { try { return __ms.parse(G.u).ch.filter(c => c.psk.length > 1).map(c => c.psk.join()); } catch (e) { return []; } };
-  const foreign = () => { const G = J('meshGrp', null); if (!live() || !G || G.node === X.my()) return null; const g = gKeys(G), k = keys(); return g.length && !g.some(x => k.includes(x)) ? G : null; };
-  X.grpJoin = () => { qt = 'join'; X.go('qs'); };
-  X.grpCard = () => { const G = foreign(); return G ? `<div class="box" style="margin:10px 0;border:1px solid #5FD3B4"><b>👥 Ця плата ще не у вашій групі «${esc(G.n)}»</b><div class="muted" style="margin:4px 0 8px">Щоб плати чули одна одну, у них мають бути однакові канал і частота.</div><button class="btn pri" onclick="meshX.grpJoin()">🚀 Приєднати до групи</button></div>` : ''; };
+  const foreign = () => { const G = J('meshGrp', null); if (!live() || !G || G.node === X.my()) return null; const g = gKeys(G), k = keys(); if (!g.length) return null; if (!g.some(x => k.includes(x))) return G; try { const p = __ms.parse(G.u), c0 = X.chanList().find(c => c.i === 0) || {}; return p.lora && !X.rfSame(p.lora, p.ch[0].name, X.cfg[6], c0.name) ? {...G, rf: 1} : null; } catch (e) { return null; } };
+  X.foreign = foreign; X.grpJoin = () => { const G = J('meshGrp', null); if (G) join(G.u, 1); };
+  X.grpNew = reg => { snapSave('перед створенням групи'); L.meshLoc = 'lock'; delete L.meshGrpNo; const lora = patch(X.cfg[6], {1: 1, 2: 0, 7: reg, 8: 3, 9: 1, 104: 1, 105: null}), raw = X.place(W().b(2, crypto.getRandomValues(new Uint8Array(32))).s(3, 'Group').out(), 0);
+    L.meshGrp = JSON.stringify({u: __ms.link([{raw}], lora), n: 'Group', reg, t: Date.now(), node: X.my()}); X.apply([...quiet(), ...chOut([raw]), [34, W().b(6, lora).out()]], '🚀 Перша плата готова. Коли зв\'язок відновиться, підключіть другу.'); };
+  X.grpCard = () => { const G = foreign(); return G ? `<div class="box" style="margin:10px 0;border:1px solid #5FD3B4"><b>${G.rf ? '📡 Ця плата на іншій частоті, ніж група' : '👥 Ця плата ще не у вашій групі'} «${esc(G.n)}»</b><div class="muted" style="margin:4px 0 8px">Щоб плати чули одна одну, у них мають бути однакові канал і частота.</div><button class="btn pri" onclick="meshX.grpJoin()">🚀 Приєднати до групи</button></div>` : ''; };
   function keepGrp() { const G = J('meshGrp', null), l = live() ? X.chanList().filter(c => c.psk.length > 1) : []; if (!l.length || !X.val(6, 7) || L.meshGrpNo || G && G.node !== X.my()) return; const u = __ms.link(l, X.cfg[6]); if (!G || G.u !== u) L.meshGrp = JSON.stringify({u, n: l[0].name || 'Group', reg: X.val(6, 7), t: Date.now(), node: X.my()}); }
   // сторінка чекає на читання вузла
   const oc = X.onCfg; X.onCfg = () => { if (oc) oc(); keepGrp(); if (meshAt('qs') || meshAt('ant')) render(); };

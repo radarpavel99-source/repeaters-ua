@@ -162,14 +162,16 @@ public class MeshLink {
           if (st != 0) { h().post(() -> { if (gen != my || lost) return; if (pre && BtPair.key(st)) end(BtPair.STALE); else if (!BtPair.bonded(dev)) pair(g); else if (tries++ < 3) h().postDelayed(() -> { if (gen == my && !lost) check(g); }, 800); else end("Bluetooth: плата не віддає даних (код " + st + ")."); }); return; }
           if (v != null && v.length > 0) cb.pkt(v); good(); return;
         }
-        if (st == 0 && v != null && v.length > 0) { cb.pkt(v); reading = true; } else reading = false;
+        if (st == 0 && v != null && v.length > 0) { cb.pkt(v); reading = true; } else { reading = fresh; fresh = false; } // «є нове» могло прийти саме під час цього читання
         pump();
       }
-      @Override public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic c) { reading = true; pump(); }
+      @Override public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic c) { fresh = true; reading = true; pump(); }
     });
   }
-  volatile boolean reading;
-  void ready() { had = true; cb.state(1, "Bluetooth"); reading = true; pump(); }
+  volatile boolean reading, fresh; static int POLL = 15000;
+  void ready() { had = true; cb.state(1, "Bluetooth"); reading = true; pump(); final int my = gen; h().postDelayed(() -> poll(my), POLL); }
+  /** Деякі телефони гублять сповіщення Bluetooth: раз на 15 с перевіряємо пошту самі. */
+  void poll(int my) { if (gen != my) return; if (gatt != null && cFrom != null) { reading = true; pump(); } h().postDelayed(() -> poll(my), POLL); }
   synchronized void pump() {
     if (!on || busyOp || gatt == null || cTo == null) return;
     byte[] w = q.poll();

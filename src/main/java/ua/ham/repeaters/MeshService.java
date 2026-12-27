@@ -94,7 +94,7 @@ public class MeshService extends Service {
           if (da < 0) continue;
           int[] d = {da}; long port = 0; String txt = ""; int xa = 0, xb = 0; while (walk(u, d, db, g) > 0) { if (g.n == 1) port = g.v; if (g.n == 2 && g.t == 2) { xa = g.a; xb = g.b; } }
           if (port == 4) { String nm = longName(u, xa, xb); if (nm != null) names.put(from, nm); }
-          if ((port == 1 || port == 8) && from != my && !mq && (pki || ch < 8 && (closed(c) >> ch & 1) == 1)) { // лише закриті канали й не з MQTT
+          if ((port == 1 || port == 8) && from != my && !mq && (pki || to == my || ch < 8 && (closed(c) >> ch & 1) == 1)) { // лише закриті канали й не з MQTT
             String who = names.containsKey(from) ? names.get(from) : String.format("!%08x", from); if (port == 8) { int[] w = {xa}; String nm = ""; long ex = 0; while (walk(u, w, xb, g) > 0) { if (g.n == 6 && g.t == 2) nm = new String(u, g.a, g.b - g.a, StandardCharsets.UTF_8); if (g.n == 4) ex = g.v; } if (ex != 1) note(c, "📍 " + who, "Мітка на карті: " + nm); }
             else { if (ui == null) unread++; note(c, "🕸 " + who + (to == my ? " (особисто)" : ""), new String(u, xa, xb - xa, StandardCharsets.UTF_8)); } }
         }

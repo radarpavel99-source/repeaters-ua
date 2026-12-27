@@ -63,6 +63,7 @@
     // приватність: жоден запис не вмикає MQTT
     list = list.map(([n, v]) => { if (n === 33) { const c = rd(v); if (!c[2]) return [n, v]; const st = patch(g1(c, 2), {5: null, 6: null}); return [n, patch(v, {2: X.locLock() && g1(c, 3) ? X.place(st, 0) : st})]; }
       if (n === 34 && rd(v)[2] && X.locLock()) return [n, W().b(2, patch(g1(rd(v), 2), {2: null, 3: null, 4: null, 13: null})).out()]; // замок місця: GPS вузла лишається вимкненим
+      if (n === 34 && rd(v)[4]) return [n, W().b(4, X.noNet(g1(rd(v), 4))).out()]; // жоден запис не вмикає Wi-Fi плати
       if (n === 34 && rd(v)[6]) return [n, W().b(6, patch(g1(rd(v), 6), {104: 1, 105: null})).out()]; return [n, v]; });
     admin(64, 1); list.forEach(([n, v]) => admin(n, v)); admin(65, 1); drawn = false;
     if (note !== false) alert((note || 'Надіслано на вузол.') + ' Вузол може перезапуститися — зв\'язок відновиться за кілька секунд.');
@@ -92,7 +93,7 @@
       <button class="btn pri" id="sok" style="margin-top:14px">💾 Записати у вузол</button>
       <button class="btn" id="sfx" style="margin-top:8px;${X.locLock() ? 'display:none' : ''}">📍 Закріпити за вузлом координати телефона</button>
       <p class="muted">Координати бачать усі, хто має ключ каналу. Під час війни краще не передавати їх у відкритому каналі.</p>
-      <h3>Wi-Fi вузла</h3><label style="display:flex;gap:10px;align-items:center"><input type="checkbox" style="width:22px;height:22px;flex:0 0 auto" id="sfe" ${val(4, 1) ? 'checked' : ''}> Увімкнено</label><input id="sfn" placeholder="Назва мережі" value="${esc(str(g1(rd(cfg(4)), 3)))}"><input id="sfp" type="password" placeholder="Пароль (порожньо — не змінювати)" style="margin-top:8px"><button class="btn" id="sfo" style="margin-top:8px">💾 Записати Wi-Fi</button><p class="muted">Лише для плат на ESP32. Коли Wi-Fi увімкнено, Bluetooth на них вимикається: далі підключайтеся за IP або кабелем.</p>
+      ${X.netBox()}
       <h3>Канали</h3>${chans().map(c => `<div class="freq" style="margin-bottom:6px"><div><b>${esc(c.name || (c.i === 0 ? 'Основний' : 'Канал ' + c.i))}</b><div class="muted" style="font-size:13px">${c.i === 0 ? 'головний · ' : ''}${kind(c.psk)}</div></div><div style="display:flex;gap:6px"><button class="chip" data-ce="${c.i}">✎</button>${c.i ? `<button class="chip" data-cd="${c.i}">✕</button>` : ''}</div></div>`).join('')}
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px"><button class="btn pri" id="cad">➕ Канал групи</button><button class="btn" id="cqr">📱 QR і посилання</button></div>
       <div id="cbox"></div><h3>Приєднатися до групи</h3><p class="muted">Відскануйте QR групи камерою телефона, скопіюйте посилання meshtastic.org/e/… і вставте сюди.</p><input id="cin" placeholder="https://meshtastic.org/e/#…" value="${esc(localStorage.meshChLink || '')}"><button class="btn" id="cim" style="margin-top:8px">📥 Прочитати посилання</button></div>`;
@@ -107,7 +108,6 @@
       if (!L0.length) return alert('Нічого не змінено'); if (reg && reg !== val(6, 7) && !confirm('Антену до вузла прикручено? Після вибору регіону він почне передавати.')) return; apply(L0);
     };
     $('#sfx').onclick = () => { if (X.locLock()) return; if (!confirm(`Вузол вважатиме, що стоїть тут: ${me.lat.toFixed(5)}, ${me.lon.toFixed(5)}${me.approx ? '\n\n⚠ Це приблизне місце: GPS телефона вимкнено.' : ''}\nі повідомлятиме це мережі. Продовжити?`)) return; const q = v => Math.round(v * 1e7) >>> 0; admin(41, W().f32(1, q(me.lat)).f32(2, q(me.lon)).out()); alert('Надіслано.'); setTimeout(() => X.on() && X.reload(), 4000); };
-    $('#sfo').onclick = () => { const e = $('#sfe').checked, n = $('#sfn').value.trim(), p = $('#sfp').value; if (e && !n) return alert('Вкажіть назву мережі'); if (e && !confirm('Після запису Bluetooth вузла вимкнеться (на ESP32). Продовжити?')) return; const c = {1: e ? 1 : 0, 3: n}; if (p) c[4] = p; apply([[34, W().b(4, patch(cfg(4), c)).out()]]); };
     m.querySelectorAll('[data-ce]').forEach(b => b.onclick = () => edit(chan(+b.dataset.ce)));
     m.querySelectorAll('[data-cd]').forEach(b => b.onclick = () => {
       const i = +b.dataset.cd; if (!confirm(`Видалити канал «${chan(i).name}»? Без QR його ключ не відновити.`)) return;
