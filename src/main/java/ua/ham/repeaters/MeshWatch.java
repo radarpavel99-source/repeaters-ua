@@ -28,7 +28,7 @@ final class MeshWatch {
     Pb.F f = new Pb.F(), g = new Pb.F(); int[] p = {0};
     while (Pb.walk(u, p, u.length, f) > 0) {
       if (f.t != 2) continue; int[] q = {f.a};
-      if (f.n == 3) { while (Pb.walk(u, q, f.b, g) > 0) if (g.n == 1) my = g.v; }
+      if (f.n == 3) { long was = my; while (Pb.walk(u, q, f.b, g) > 0) if (g.n == 1) my = g.v; if (was != 0 && was != my) for (N n : nodes.values()) n.heard = 0; } // інша плата: почуте попередньою не рахуємо
       else if (f.n == 4) { // запис зі списку вузлів
         long num = 0, t = 0; int bat = -1; while (Pb.walk(u, q, f.b, g) > 0) { if (g.n == 1) num = g.v; else if (g.n == 5) t = g.v * 1000; else if (g.n == 6 && g.t == 2) { int[] d = {g.a}; Pb.F h = new Pb.F(); while (Pb.walk(u, d, g.b, h) > 0) if (h.n == 1 && h.t == 0) bat = (int) h.v; } }
         if (num != 0) { N n = node(num); if (t <= now && t > n.heard) n.heard = t; if (n.bat < 0) n.bat = bat; }
@@ -65,7 +65,7 @@ final class MeshWatch {
   synchronized String status(long now, int unread) {
     int k = 0; for (Map.Entry<Long, N> e : nodes.entrySet()) if (e.getKey() != my && now - e.getValue().heard < 900000L) k++;
     N m = nodes.get(my); String b = m == null || m.bat < 0 ? "" : m.bat > 100 ? "🔌 живлення · " : "🔋 " + m.bat + "% · ";
-    return b + "у мережі " + k + (unread > 0 ? " · непрочитаних " + unread : "");
+    return b + "інших у мережі " + k + (unread > 0 ? " · непрочитаних " + unread : "");
   }
   static String span(long ms) { long m = Math.max(1, ms / 60000); return m < 60 ? m + " хв" : m < 2880 ? m / 60 + " год" + (m % 60 > 0 && m < 600 ? " " + m % 60 + " хв" : "") : m / 1440 + " дн."; }
   static String dist(double d) { return d < 1 ? Math.round(d * 1000) + " м" : String.format(java.util.Locale.ROOT, "%.1f", d).replace('.', ',') + " км"; }

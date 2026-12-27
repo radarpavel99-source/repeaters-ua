@@ -114,7 +114,9 @@
   function user(n, u) { const o = nodes[n] = nodes[n] || {}; o.id = str(g1(u, 1)); o.long = str(g1(u, 2)); o.short = str(g1(u, 3)); o.hw = g1(u, 5) || 0; o.pk = u[8] && g1(u, 8).length === 32 ? 1 : 0; }
   function pos(n, p, rt) { const la = g1(p, 1), lo = g1(p, 2); if (la === undefined || lo === undefined || (!la && !lo)) return; const o = nodes[n] = nodes[n] || {}; o.lat = i32(la) / 1e7; o.lon = i32(lo) / 1e7; o.alt = i32(g1(p, 3) || 0); o.pb = g1(p, 23) || 0; const t = (g1(p, 4) || 0) * 1000 || rt || 0; if (X.onPos) X.onPos(n, o, t > 1.6e12 && t < Date.now() + 6e4 ? t : rt === undefined ? 0 : Date.now()); }
   function fromRadio(f) {
-    if (f[3]) { live.clear(); X.ready = false; X.mod = {}; X.ch = {}; X.cfg = {}; my = g1(rd(g1(f, 3)), 1) >>> 0; localStorage.meshMy = my; }
+    if (f[3]) { live.clear(); X.ready = false; X.mod = {}; X.ch = {}; X.cfg = {}; const was = my; my = g1(rd(g1(f, 3)), 1) >>> 0; localStorage.meshMy = my;
+      // Інша плата: що чула попередня, ця могла й не чути. Свіжі дані вона зараз надішле сама.
+      if (was && was !== my) for (const n in nodes) for (const k of ['heard', 'snr', 'rssi', 'hops', 'sigT', 'pf']) delete nodes[n][k]; }
     if (f[4]) {
       const ni = rd(g1(f, 4)), n = g1(ni, 1) >>> 0, o = nodes[n] = nodes[n] || {};
       if (ni[2] && n === my) X.own = g1(ni, 2).slice();
@@ -142,7 +144,7 @@
     if (X.onHear) X.onHear(p);
     if (!p[4]) { if (p[5] && X.onEnc) X.onEnc(p); return; } const d = rd(g1(p, 4)), port = g1(d, 1) || 0, pl = g1(d, 2) || new Uint8Array(0);
     const o = nodes[from] = nodes[from] || {}; 
-    if (!g1(p, 14)) o.heard = Date.now();
+    if (!g1(p, 14) && from !== my) o.heard = Date.now(); // своя плата «в мережі» не рахується
     // сигнал пакета через ретранслятор — це сигнал ретранслятора, а не автора: до вузла його не записуємо
     const hop = p[15] ? Math.max(0, g1(p, 15) - (g1(p, 9) || 0)) : null, sn = p[8] ? flt(g1(p, 8)) : undefined, rs = p[12] ? i32(g1(p, 12)) : undefined;
     if (!g1(p, 14) && from !== my) { if (hop !== null) o.hops = hop; if (!hop) { if (sn !== undefined) o.snr = sn; if (rs !== undefined) o.rssi = rs; if (sn !== undefined || rs !== undefined) o.sigT = Date.now(); } if (hop === 0 && sn !== undefined && X.onHear) X.onHear(from, sn, rs); }
@@ -150,15 +152,18 @@
     if (port === 1 && X.isClosed && !X.isClosed(ch) && !g1(p, 17)) { if (!X.chan(ch).role) return; if (to === my && from !== my) exch(from); } // відкрите показуємо з позначкою, але самі відкрито не пишемо
     if (port === 1) {
       const id = g1(p, 6), txt = str(pl), rt = (g1(p, 7) || 0) * 1000, rep = g1(d, 7), t = rt > 1.6e12 && rt < Date.now() + 6e4 ? rt : Date.now(); if (id && V().some(q => q.id === id && q.from === from)) return;
+      // Відправник не чує підтверджень плати й просить наше: у полі 5 — номер першої спроби. За ним упізнаємо й повтори.
+      const oi = to !== 0xffffffff && from !== my && g1(d, 5) || 0; if (oi && id) { if (Date.now() - t < 6e5 && dl.push([from, id, g1(p, 17) ? 1 : 0, ch]) > 20) dl.shift(); setTimeout(sendRead, 1500); if (V().some(q => q.from === from && (q.id === oi || q.oi === oi))) return; }
       if (to !== 0xffffffff && from !== my && txt.length > 6 && !g1(d, 8) && V().some(q => q.from === from && q.to === to && q.txt === txt && Math.abs(t - q.t) < 6e5)) { if (id && dl.push([from, id, g1(p, 17) ? 1 : 0, ch]) > 20) dl.shift(); setTimeout(sendRead, 1500); return; } // повтор, бо відправник не почув підтвердження плати: кажемо йому ще й самі
       if (g1(d, 8) && rep) { const m = V().find(q => q.id === rep); if (m) { m.rx = m.rx || {}; m.rx[from] = txt; } return; }
       if (X.onText) X.onText(from, txt, o, {to, ch, t});
-      const m = {me: my, from, to, ch, t, txt, id, snr: sn, rssi: rs}; if (rep) m.re = rep; if (X.isClosed && !X.isClosed(ch) && !g1(p, 17)) m.op = 1; if (g1(p, 15)) m.hop = g1(p, 15) - (g1(p, 9) || 0); if (from !== my && id && !m.op) m.nr = 1; if (from !== my && !seen(keyOf(m))) m.u = 1; msgs.push(m);
+      const m = {me: my, from, to, ch, t, txt, id, snr: sn, rssi: rs}; if (rep) m.re = rep; if (oi) m.oi = oi; if (rep && from !== my) { const r = V().find(q => q.mine && q.to === from && (q.id === rep || q.ids && q.ids.includes(rep))); if (r) { r.st = 'ok'; r.okT = r.okT || Date.now(); } } if (X.isClosed && !X.isClosed(ch) && !g1(p, 17)) m.op = 1; if (g1(p, 15)) m.hop = g1(p, 15) - (g1(p, 9) || 0); if (from !== my && id && !m.op) m.nr = 1; if (from !== my && !seen(keyOf(m))) m.u = 1; msgs.push(m);
       if (from !== my) { if (navigator.vibrate) navigator.vibrate(80); if (how === 'USB' && !m.op) { if (can('meshMsg')) Android.meshMsg(keyOf(m), '🕸 ' + nm(from) + (to === ALL ? ' (група)' : ''), txt); else if (can('meshNote')) Android.meshNote('🕸 ' + nm(from), txt); } }
     }
     else if (port === 256) { if (from !== my && (g1(p, 17) || !X.isClosed || X.isClosed(ch))) gotRead(from, pl, (g1(p, 7) || 0) * 1000); }
     else if (port === 5) { const id = g1(d, 6), er = g1(rd(pl), 3) || 0; if (id && !er && from !== my) for (const q of V()) if (q.rq && q.ri === id) { delete q.rq; delete q.ri; } if (chk && chk.id === id && (er || from === chk.n)) told(from === chk.n); if (ping && ping.id === id) pong(from === ping.n && !er ? 1 : er ? -1 : 0); const m = id && V().find(q => q.id === id || q.ids && q.ids.includes(id));
       // На текст із позначкою «потрібна відповідь» кожен вузол каналу відповідає кодом 8 «немає що відповісти»: отже, повідомлення він отримав
+      if (m && !er && m.to === from && nodes[from]) delete nodes[from].na;
       if (m && er === 8) { if (from !== my) { (m.got = m.got || {})[from] = Date.now(); m.st = 'ok'; } }
       else if (m) { if (er) { if (m.st !== 'ok') m.st = 'e' + er; } else if (m.st !== 'ok') m.st = from === my && m.to !== 0xffffffff ? 'rl' : 'ok'; if (m.st === 'ok' && !m.okT) m.okT = Date.now(); } if (m && m.pki && NOKEY.test(m.st || '')) exch(m.to); if (X.onAck) X.onAck(id, er, from, p); }
     else if (port === 71) { const q = rd(pl), a = g1(q, 1) || from; (q[4] || []).forEach(z => { const y = rd(z); if (y[1]) X.link(a, g1(y, 1), y[2] ? flt(g1(y, 2)) : null); }); }
@@ -172,10 +177,10 @@
   const bytes = t => new TextEncoder().encode(t).length, LIM = 200; let q = [], qT = null, last = 0;
   function pump() {
     clearTimeout(qT); qT = null; if (!q.length) return; const w = last + 2500 - Date.now(); if (w > 0) { qT = setTimeout(pump, w); return; }
-    const {m, react} = q.shift();
+    const {m, react} = q.shift(); if (!react && m.tr && m.st === 'ok') return pump(); // підтвердження надійшло, поки повтор чекав у черзі
     if (!on || !m.pki && X.isClosed && !X.isClosed(m.ch)) { if (m.id) m.st = on ? 'e6' : 'off'; }
     else {
-      const d = W().v(1, 1).s(2, m.txt); if (m.re) d.f32(7, m.re); if (react) d.f32(8, 1); else if (m.to === ALL && cfOn()) { d.v(3, 1); m.cf = 1; }
+      const d = W().v(1, 1).s(2, m.txt); if (!react && m.to !== ALL && (m.tr > 1 || (nodes[m.to] || {}).na)) d.f32(5, m.ids && m.ids[0] || m.id); if (m.re) d.f32(7, m.re); if (react) d.f32(8, 1); else if (m.to === ALL && cfOn()) { d.v(3, 1); m.cf = 1; }
       send(W().b(1, W().f32(2, m.to >>> 0).v(3, m.ch).b(4, d.out()).f32(6, m.id).v(10, 1).v(17, m.pki ? 1 : 0).out()).out()); last = Date.now(); m.at = last; delete m.st;
     }
     save(); upd(); if (q.length) pump();
@@ -186,21 +191,22 @@
   // ---------- «прочитано» ----------
   // У Meshtastic такої позначки немає, тож застосунок надсилає її сам: службовий пакет «RD1» + номери листів,
   // тільки авторові й тільки зашифровано. Інші застосунки його мовчки пропускають.
-  const rdOn = () => localStorage.meshRd !== '0', dl = []; let rdT = 0;
+  const rdOn = () => localStorage.meshRd !== '0', dl = []; let rdT = 0, dlT = null;
   /** Чекаємо підтвердження власного листа: в ефірі зараз краще мовчати, щоб його не заглушити. */
-  const due = () => V().slice(-30).some(m => m.mine && m.at && Date.now() - m.at < 3e4 && m.to !== ALL && m.st !== 'ok' && !/^e/.test(m.st || ''));
+  const due = () => V().slice(-30).some(m => m.mine && m.at && Date.now() - m.at < 3e4 && m.to !== ALL && !(nodes[m.to] || {}).na && m.st !== 'ok' && !/^e/.test(m.st || ''));
   function gotRead(from, u, rt) {
     const got = u[0] === 68 && u[1] === 76; if (u.length < 7 || u[2] !== 49 || !got && (u[0] !== 82 || u[1] !== 68)) return; const t = rt > 1.6e12 && rt < Date.now() + 6e4 ? rt : Date.now(), dv = new DataView(u.slice().buffer);
-    for (let k = 3; k + 4 <= u.length; k += 4) { const id = dv.getUint32(k, true), m = V().find(x => x.mine && (x.id === id || x.ids && x.ids.includes(id))); if (!m || m.to !== ALL && m.to !== from) continue; if (got) { if (m.to !== ALL) { m.okT = m.okT || t; m.st = 'ok'; } continue; } m.rb = m.rb || {}; m.rb[from] = m.rb[from] || t; if (m.to === ALL) { m.got = m.got || {}; m.got[from] = m.got[from] || t; } else m.okT = m.okT || t; m.st = 'ok'; }
+    for (let k = 3; k + 4 <= u.length; k += 4) { const id = dv.getUint32(k, true), m = V().find(x => x.mine && (x.id === id || x.ids && x.ids.includes(id))); if (!m || m.to !== ALL && m.to !== from) continue; if (m.to !== ALL && m.st !== 'ok' && nodes[from]) nodes[from].na = 1; // лист дійшов, а підтвердження плати ми не почули
+      if (got) { if (m.to !== ALL) { m.okT = m.okT || t; m.st = 'ok'; } continue; } m.rb = m.rb || {}; m.rb[from] = m.rb[from] || t; if (m.to === ALL) { m.got = m.got || {}; m.got[from] = m.got[from] || t; } else m.okT = m.okT || t; m.st = 'ok'; }
   }
   function markRead(L) { let z = false; for (const m of L) if (m.nr) { delete m.nr; z = true; if (rdOn() && Date.now() - m.t < 6048e5) m.rq = 1; } if (z) { save(); setTimeout(sendRead, 1500); } }
   function sendRead() {
-    if (!on || !X.ready || q.length || Date.now() - Math.max(last, rdT) < 2500 || due()) return;
+    if (!on || !X.ready || q.length || Date.now() - Math.max(last, rdT) < 2500 || !dl.length && due()) { if (dl.length && on) { clearTimeout(dlT); dlT = setTimeout(sendRead, 700); } return; }
     if (dl.length) { const [n, x, k, c] = dl.shift(), u = new Uint8Array(7); if (k ? pki(n) : X.isClosed && X.isClosed(c)) { u.set([68, 76, 49]); new DataView(u.buffer).setUint32(3, x, true); rdT = Date.now(); send(W().b(1, W().f32(2, n).v(3, k ? 0 : c).b(4, W().v(1, 256).b(2, u).out()).f32(6, newId()).v(10, 1).v(17, k).out()).out()); return; } }
     if (!rdOn()) return;
     const pr = !X.audit || !(X.audit() || [1]).length, can1 = m => pki(m.from) || pr && X.isClosed && X.isClosed(m.ch), L = V().filter(m => m.rq && !(m.ra && Date.now() - m.ra < 6e4) && can1(m)); if (!L.length) return;
     const f = L[0], pk = pki(f.from), S = L.filter(m => m.from === f.from && (pk || m.ch === f.ch)).slice(0, 40), u = new Uint8Array(3 + S.length * 4), dv = new DataView(u.buffer), id = newId(); u.set([82, 68, 49]);
-    S.forEach((m, k) => { dv.setUint32(3 + k * 4, m.id, true); m.ra = Date.now(); m.ri = id; if (++m.rq > 4) delete m.rq; }); rdT = Date.now();
+    S.forEach((m, k) => { dv.setUint32(3 + k * 4, m.id, true); m.ra = Date.now(); m.ri = id; if (++m.rq > ((nodes[f.from] || {}).na ? 2 : 4)) delete m.rq; }); rdT = Date.now();
     send(W().b(1, W().f32(2, f.from).v(3, pk ? 0 : f.ch).b(4, W().v(1, 256).b(2, u).out()).f32(6, id).v(10, 1).v(17, pk ? 1 : 0).out()).out()); save();
   }
   setInterval(sendRead, 5000);
@@ -242,7 +248,7 @@
   const ERR = {e1: 'немає маршруту', e2: 'відхилено', e3: 'час вийшов', e4: 'радіо вузла вимкнено', e5: 'ніхто не підтвердив', e6: 'немає такого каналу', e7: 'задовге', e8: 'немає відповіді', e9: 'ліміт часу передачі', e34: 'помилка шифрування', e35: 'немає ключа, обмінююся', e39: 'немає ключа, обмінююся', e38: 'зачасто', off: 'вузол відключено'};
   const bad = m => m.mine && !wait(m) && (/^(e|off)/.test(m.st || '') || !m.st && Date.now() - (m.at || m.t) > 12e4 || m.st === 'q' && !q.some(x => x.m === m));
   const RD = '#7FD8FF', rdN = m => Object.keys(m.rb || {}).length;
-  const stTxt = m => !m.mine ? '' : rdN(m) ? `<b style="color:${RD}">✓✓ ${m.to === ALL ? 'прочитали: ' + rdN(m) + (mem(m.ch).length > rdN(m) ? ' з ' + mem(m.ch).length : '') : 'прочитано ' + hm(Object.values(m.rb)[0])}</b>` : m.st === 'ok' ? m.to === ALL ? m.got ? `<b style="color:#5FD3B4">✓✓ дійшло: ${Object.keys(m.got).length}${mem(m.ch).length > Object.keys(m.got).length ? ' з ' + mem(m.ch).length : ''}</b>` : m.cf ? '✓ передано, чекаю підтверджень' : '✓ передано в мережу' : '<b style="color:#5FD3B4">✓✓ доставлено</b>' : m.st === 'rl' ? '✓ передано, чекаю отримувача' : m.st === 'q' && !bad(m) ? '🕓 у черзі' : bad(m) ? '⚠ ' + (ERR[m.st] || (m.st && m.st !== 'q' ? 'помилка ' + m.st.slice(1) : 'не підтверджено')) : m.tr ? `🕓 спроба ${m.tr} з ${TRY}` : m.air === m.id ? '✓ передано, чекаю підтвердження' : '🕓 надсилаю';
+  const stTxt = m => !m.mine ? '' : rdN(m) ? `<b style="color:${RD}">✓✓ ${m.to === ALL ? 'прочитали: ' + rdN(m) + (mem(m.ch).length > rdN(m) ? ' з ' + mem(m.ch).length : '') : 'прочитано ' + hm(Object.values(m.rb)[0])}</b>` : m.st === 'ok' ? m.to === ALL ? m.got ? `<b style="color:#5FD3B4">✓✓ дійшло: ${Object.keys(m.got).length}${mem(m.ch).length > Object.keys(m.got).length ? ' з ' + mem(m.ch).length : ''}</b>` : m.cf ? '✓ передано, чекаю підтверджень' : '✓ передано в мережу' : '<b style="color:#5FD3B4">✓✓ доставлено</b>' : m.st === 'rl' ? '✓ передано, чекаю отримувача' : m.st === 'q' && !bad(m) ? '🕓 у черзі' : bad(m) && m.to !== ALL && /^(e[358])?$/.test(m.st || '') ? '✓ передано · без підтвердження' : bad(m) ? '⚠ ' + (ERR[m.st] || (m.st && m.st !== 'q' ? 'помилка ' + m.st.slice(1) : 'не підтверджено')) : m.tr ? `🕓 спроба ${m.tr} з ${TRY}` : m.air === m.id ? '✓ передано, чекаю підтвердження' : '🕓 надсилаю';
   // ---------- сигнал словами ----------
   // Відстань точно з сигналу не видно: стіни й антена важать не менше. Тому лише приблизно і лише для вузла, чутого напряму.
   const LIMS = {5: -2.5, 6: -5, 7: -7.5, 8: -10, 9: -12.5, 10: -15, 11: -17.5, 12: -20}, SG = [['на межі', 'дуже далеко або за перешкодами', '#ff7a6b'], ['слабкий', 'далеко', '#F2A65A'], ['середній', 'не дуже далеко', '#F2C15A'], ['сильний', 'близько', '#3ddc84'], ['дуже сильний', 'зовсім поруч', '#3ddc84']];
@@ -317,7 +323,7 @@
   }
   // ---------- список чатів ----------
   function fillList() {
-    const e = document.getElementById('mcl'); if (!e) return; const s2 = $('#mst2'); if (s2) s2.textContent = on ? X.ready ? `🟢 ${nm(my)}${X.rfNow && X.rfNow() ? ' · ' + X.rfNow() : ''} · у мережі ${active()} 🔄` : '🟡 Читаю налаштування плати…' : lk ? /^Шукаю пристрої/.test(lkm) ? '🔎 Шукаю плату…' : '🟡 Під\'єднуюсь…' : '⚪ Не підключено'; const keys = closedCh(); if (keys.length && !keys.includes(String(chSel))) chSel = +keys[0];
+    const e = document.getElementById('mcl'); if (!e) return; const s2 = $('#mst2'); if (s2) s2.textContent = on ? X.ready ? `🟢 ${nm(my)}${X.rfNow && X.rfNow() ? ' · ' + X.rfNow() : ''} · інших у мережі ${active()} 🔄` : '🟡 Читаю налаштування плати…' : lk ? /^Шукаю пристрої/.test(lkm) ? '🔎 Шукаю плату…' : '🟡 Під\'єднуюсь…' : '⚪ Не підключено'; const keys = closedCh(); if (keys.length && !keys.includes(String(chSel))) chSel = +keys[0];
     const L = new Map(keys.map(k => ['c' + k, null])); for (const m of V()) { const k = keyOf(m); if (k[0] === 'c' && on && X.ready && !keys.includes(k.slice(1)) && !m.op) continue; L.set(k, m); }
     for (const [n] of stab('cht', Object.entries(nodes).filter(([n, o]) => +n !== my && (o.long || o.heard)).sort((a, b) => (b[1].heard || 0) - (a[1].heard || 0)).slice(0, 40), x => x[0])) if (!L.has('d' + n)) L.set('d' + n, null);
     const f = find.toLowerCase(), hits = f ? V().filter(m => m.txt.toLowerCase().includes(f)).slice(-40).reverse() : null;
@@ -333,7 +339,7 @@
     const e = document.getElementById('mls'); if (!e) return; const n = dmN(conv), o = nodes[n] || {}; let ch = false; if (!document.hidden) for (const m of V()) if (m.u && keyOf(m) === conv) { delete m.u; ch = true; } if (ch) { save(); badge(); } if (!document.hidden) markRead(V().filter(m => m.nr && keyOf(m) === conv));
     const pg = ping && ping.n === n ? ping.id ? ' · перевіряю…' : Date.now() - ping.at < 6e4 ? ping.r === 1 ? ' · ✓ відповів' : ' · ✗ не відповів' : '' : '';
     const dt = document.querySelector('.mhd .mpr'); if (dt && n) dt.style.background = PC[pres(n)];
-    $('#mhs').innerHTML = (on ? '' : (lk ? '🟡 під\'єднуюсь · ' : '⚪ мій вузол не підключено · ')) + (n ? `${presTxt(n)}${pg}${sig(n, 1) ? ' · ' + sig(n, 1) : ''} · ${o.pk ? '🔐 особисте' : X.isClosed && X.isClosed(chSel) ? '⚠ без особистого ключа: прочитає й група' : '🔑 ще немає ключа'}` : isOp(conv) ? '🔓 відкритий: лише читання' : `🔒 закритий · у мережі ${active()}`);
+    $('#mhs').innerHTML = (on ? '' : (lk ? '🟡 під\'єднуюсь · ' : '⚪ мій вузол не підключено · ')) + (n ? `${presTxt(n)}${pg}${sig(n, 1) ? ' · ' + sig(n, 1) : ''} · ${o.pk ? '🔐 особисте' : X.isClosed && X.isClosed(chSel) ? '⚠ без особистого ключа: прочитає й група' : '🔑 ще немає ключа'}` : isOp(conv) ? '🔓 відкритий: лише читання' : `🔒 закритий · інших у мережі ${active()}`);
     const hb = $('#mht'), lm = V().filter(m => m.mine && keyOf(m) === conv).pop(); if (hb) { const t = !on || !X.ready ? '' : !X.val(6, 7) ? '📡 На платі не вибрано частоту, тому вона мовчить.' : isOp(conv) ? '🔓 Це відкритий канал: його читає будь-хто, тому писати сюди застосунок не дає. Відповісти особисто можна дотиком до повідомлення, а для спільного чату створіть закриту групу.' : lm && bad(lm) && n ? `Плата «${esc(nm(n))}» не відповіла. Вона ввімкнена, з антеною й на тій самій частоті? Після зміни групи обидві плати мають бути в одній групі.` : ''; if (hb.dataset.t !== t) { hb.dataset.t = t; hb.innerHTML = t ? `<div class="box" style="margin:0 8px 6px;font-size:14px">${t}<button class="chip" style="margin-top:6px;display:block">🚀 Налаштувати плати</button></div>` : ''; const z = hb.querySelector('button'); if (z) z.onclick = () => { conv = ''; X.go('qs'); }; } }
     const L = V().filter(m => keyOf(m) === conv), cut = Math.max(0, L.length - 300); let pd = '', pf = null, pt = 0;
     const h = L.slice(jump ? 0 : cut).map(m => {
@@ -349,7 +355,7 @@
   function sheet(m) {
     if (!m) return; const s = document.createElement('div'); s.className = 'msh'; const mine = isMe(m), can = on && m.id && X.isClosed;
     const G = m.got || {}, no = mine && m.to === ALL && m.cf ? mem(m.ch).filter(n => !G[n]) : [];
-    const way = !mine ? '' : `<div class="box" id="mway" style="margin:0 0 10px"><div>✓ Надіслано <span class="muted">${hm(m.t)}</span></div>${m.to === ALL ? '' : `<div>${m.st === 'ok' ? `<span style="color:#5FD3B4">✓✓</span> Доставлено на плату <span class="muted">${m.okT ? hm(m.okT) : ''}</span>` : '<span class="muted">○ Ще не доставлено</span>'}</div>`}${rdN(m) ? Object.entries(m.rb).map(([n, t]) => `<div><span style="color:${RD}">✓✓</span> ${m.to === ALL ? 'Прочитано: ' + esc(nm(+n)) : 'Прочитано'} <span class="muted">${hm(t)}</span></div>`).join('') : '<div class="muted">○ Позначки «прочитано» ще немає. Її надсилає лише застосунок «Репітери» 10.3 або новіший.</div>'}</div>`;
+    const way = !mine ? '' : `<div class="box" id="mway" style="margin:0 0 10px"><div>✓ Надіслано <span class="muted">${hm(m.t)}</span></div>${m.to === ALL ? '' : `<div>${m.st === 'ok' ? `<span style="color:#5FD3B4">✓✓</span> Доставлено на плату <span class="muted">${m.okT ? hm(m.okT) : ''}</span>` : bad(m) ? '<span class="muted">○ Підтвердження не надійшло. Лист міг дійти: якщо плати в різних групах, листи проходять, а підтвердження ні. Зберіть обидві в одну групу: «🚀 Старт» → «Друга плата, та сама група».</span>' : '<span class="muted">○ Ще не доставлено</span>'}</div>`}${rdN(m) ? Object.entries(m.rb).map(([n, t]) => `<div><span style="color:${RD}">✓✓</span> ${m.to === ALL ? 'Прочитано: ' + esc(nm(+n)) : 'Прочитано'} <span class="muted">${hm(t)}</span></div>`).join('') : '<div class="muted">○ Позначки «прочитано» ще немає. Її надсилає лише застосунок «Репітери» 10.3 або новіший.</div>'}</div>`;
     s.innerHTML = `<div style="max-height:85vh;overflow-y:auto">${way}${mine && m.cf ? `<div class="box" style="margin:0 0 10px"><b>${Object.keys(G).length ? '✓✓ Дійшло до вузлів' : 'Підтверджень ще немає'}</b>${Object.entries(G).map(([n, t]) => `<div>✓ ${esc(nm(+n))} <span class="muted">${hm(t)}</span></div>`).join('')}${no.length ? `<div class="muted" style="margin-top:6px">Не підтвердили: ${no.map(n => esc(nm(n))).join(', ')}</div>` : ''}</div>` : ''}${no.length && on ? `<button class="btn pri" data-a="mis" style="margin-bottom:8px">↻ Надіслати їм особисто (${no.length})</button>` : ''}${can ? `<div style="display:flex;justify-content:space-between;margin-bottom:10px">${['👍', '❤️', '😂', '👌', '❓', '🙏'].map(x => `<button class="chip" style="font-size:22px;height:46px;padding:0 11px" data-e="${x}">${x}</button>`).join('')}</div>` : ''}${m.id ? '<button class="btn" data-a="re" style="margin-bottom:8px">↩ Відповісти</button>' : ''}<button class="btn" data-a="fw" style="margin-bottom:8px">↪ Переслати: у групу чи чат</button><button class="btn" data-a="cp" style="margin-bottom:8px">📋 Копіювати</button>${bad(m) ? '<button class="btn pri" data-a="rs" style="margin-bottom:8px">↻ Надіслати ще раз</button>' : ''}${!mine && keyOf(m)[0] === 'c' ? '<button class="btn" data-a="dm" style="margin-bottom:8px">✉ Написати особисто</button>' : ''}<button class="btn" data-a="rm">🗑 Видалити в себе</button><p class="muted" style="margin:10px 0 0">${new Date(m.t).toLocaleString('uk')}${mine ? ' · ' + stTxt(m) : (m.hop ? '' : level(m.snr, m.rssi) !== null ? ' · сигнал ' + sigW(level(m.snr, m.rssi), 1) : '') + (m.snr !== undefined ? ' · SNR ' + (+m.snr).toFixed(1) + ' дБ' : '') + (m.rssi ? ' · ' + m.rssi + ' дБм' : '') + (m.hop !== undefined ? m.hop ? ' · стрибків: ' + m.hop : ' · напряму' : '')}</p></div>`;
     s.onclick = v => { const b = v.target.closest('button'); if (!b && v.target !== s) return; s.remove(); if (!b) return; const a = b.dataset.a;
       if (b.dataset.e) { const T = conv[0] === 'c' ? ALL : dmN(conv); if (!may(T)) return; const x = b.dataset.e; m.rx = {...m.rx, [my]: x}; q.push({m: {to: T, ch: pki(T) ? 0 : chSel, pki: pki(T), txt: x, re: m.id, id: newId()}, react: 1}); save(); pump(); upd(); }
