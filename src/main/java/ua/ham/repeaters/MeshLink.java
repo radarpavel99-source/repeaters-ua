@@ -105,6 +105,13 @@ public class MeshLink {
   }
   /** Телефон пам'ятає плату, а вона його — ні: забути й спарувати заново. */
   public void forget() { String a = last; if (a == null) return; stop(); final int my = gen; BtPair.forget(dev(a), h(), () -> { if (gen == my) ble(a); }, () -> cb.state(0, "Не вдалося. Видаліть плату в налаштуваннях Bluetooth телефона й спробуйте знову.")); }
+  /** Прибрати плату з телефона зовсім: відключити й стерти спарювання. Інших пристроїв не чіпає. */
+  public void remove(String a, java.util.function.Consumer<Boolean> done) {
+    try { if (a.equals(last)) { stop(); last = null; } healT = 0; BluetoothDevice d = dev(a);
+      if (d.getBondState() == BluetoothDevice.BOND_NONE) { done.accept(true); return; }
+      BtPair.forget(d, h(), () -> done.accept(true), () -> done.accept(false));
+    } catch (Exception e) { done.accept(false); }
+  }
   void open(String addr, boolean auto) {
     stopScan(); last = addr; BtPair.who = addr; on = true; final int my = ++gen; busyOp = false; reading = false; pairing = false;
     BluetoothDevice dev = dev(addr); final boolean pre = BtPair.bonded(dev);

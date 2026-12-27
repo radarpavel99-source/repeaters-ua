@@ -36,6 +36,30 @@
   X.hideBox = () => { const r = X.val(1, 1); return `<label style="display:flex;gap:10px;align-items:center;margin:10px 0"><input type="checkbox" id="phk" style="width:22px;height:22px;flex:0 0 auto" ${X.hideOn() ? 'checked' : ''}> <b>🥷 Прихований вузол</b></label><p class="muted">Плата бачить інших, але сама себе не оголошує: ні імені, ні заряду, ні місця. ${r === 8 ? '✅ Зараз прихована. ' : r ? 'Зараз вибрано іншу роль, тому не діє. ' : ''}${closed() ? 'Ім\'я знають лише ваші плати.' : '⚠ Канал на платі відкритий: на прямий запит вона ще може назвати себе. Створіть закриту групу.'} Коли ви пишете, в ефірі видно сам сигнал і номер вузла, але не текст.</p>`; };
   X.bindHide = () => { const e = document.getElementById('phk'); if (e) e.onchange = () => { L.meshHide = e.checked ? '1' : '0'; const r = X.val(1, 1); if (e.checked ? !r : r === 8) X.apply([[34, W().b(1, patch(X.cfg[1], {1: e.checked ? 8 : 0})).out()]], e.checked ? '🥷 Вузол приховано.' : 'Вузол знову оголошує себе.'); else render(); }; };
 
+  // ---------- мої пристрої: видалити й підключити заново ----------
+  const tail = n => (/_([0-9a-f]{4})$/i.exec(n || '') || [])[1], esc4 = s => String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';');
+  const recs = name => { const t = tail(name); return t ? Object.keys(mine()).filter(id => hex(+id).toLowerCase().endsWith(t.toLowerCase())) : []; };
+  let busy = '';
+  X.devs = box => {
+    if (!box) return; const k = X.known(), used = new Set(k.flatMap(x => recs(x[1]))), rest = Object.entries(mine()).filter(([id]) => !used.has(id));
+    const row = (key, n, d) => `<div class="freq"><div><b>${esc4(n)}</b><div class="muted" style="font-size:12px">${d}</div></div><button class="chip" data-dvx="${esc4(key)}" data-dvn="${esc4(n)}">${busy === key ? '⏳' : '🗑 Видалити'}</button></div>`;
+    const h = k.length + rest.length ? '<h3 style="margin:14px 0 4px">Мої пристрої</h3>' + k.map(x => row(x[0], x[1], X.isUp(x[0]) ? '🟢 підключено' : 'спарована з телефоном')).join('') + rest.map(([id, o]) => row('#' + id, o.n, X.on() && +id === X.my() ? '🟢 підключено' : 'збережена, без спарювання')).join('') + '<div class="muted" style="font-size:13px">Плата не підключається або питає PIN? Видаліть її й додайте заново. Листування й налаштування на платі залишаться.</div>' : '';
+    if (box.dvh === h && box.innerHTML) return; box.dvh = h; box.innerHTML = h; box.querySelectorAll('[data-dvx]').forEach(b => b.onclick = () => X.rmDev(b.dataset.dvx, b.dataset.dvn));
+  };
+  const wipe = ids => { const m = mine(); for (const id of ids) { delete m[id]; for (const q of [sent, air]) for (const k in q) if (k.split('>').includes(String(id))) delete q[k]; } L.meshMine = JSON.stringify(m); };
+  X.rmDev = (key, n) => {
+    if (busy || !confirm(`Видалити «${n}» з телефона?\n\nСпарювання буде стерто. Листування й налаштування на самій платі залишаться.`)) return;
+    if (key[0] === '#') { wipe([key.slice(1)]); return X.redraw(); }
+    if (!window.Android || !Android.meshRemove) return alert('Видаліть плату в налаштуваннях Bluetooth.'); busy = key; X.undial(key); X.rmName = n; X.redraw(); Android.meshRemove(key);
+  };
+  window.meshGone = (a, good) => {
+    busy = ''; if (!good) { X.redraw(); return alert('Телефон не дав видалити плату. Відкрийте налаштування Bluetooth телефона, натисніть «Забути» біля неї й поверніться сюди.'); }
+    wipe(recs(X.rmName)); if (L.meshLast === a) delete L.meshLast; L.meshNot = (L.meshNot || '').replace(a + ' ', ''); X.redraw();
+    if (confirm('✅ Плату видалено.\n\nПідключити заново? Увімкніть її поруч: я пошукаю, виберіть її в списку й введіть 6 цифр з екрана.')) { X.go('con'); if (window.Android && Android.meshScan) Android.meshScan(); }
+  };
+  /** Вузол зникає і з телефона, і з пам'яті плати; коли він знову озветься, з'явиться сам. */
+  X.rmNode = n => { if (!confirm(`Видалити вузол «${X.nm(n)}» зі списку?\n\nЛистування залишиться. Якщо вузол знову озветься, він з'явиться сам.`)) return; if (live()) X.send(W().b(1, W().f32(2, X.my()).b(4, W().v(1, 6).b(2, W().v(38, n).out()).out()).f32(6, X.newId()).v(10, 1).out()).out()); wipe([n]); X.dropNode(n); };
+
   const oc = X.onCfg, asked = {}; X.onCfg = () => {
     if (oc) oc(); if (!live()) return; keep(); if (X.autoPlan().length) return; const id = X.my(), G = X.foreign && X.foreign();
     if (G) { if (!asked[id]) { asked[id] = 1; setTimeout(() => { if (X.on() && X.my() === id && X.foreign()) X.grpJoin(); }, 700); } return; }

@@ -50,7 +50,7 @@
   const known = () => { try { return can('meshKnown') ? JSON.parse(Android.meshKnown()).filter(k => !/^meshcore/i.test(k[1]) && !(localStorage.meshNot || '').includes(k[0])) : []; } catch (e) { return []; } };
   const mine = () => { const k = known(); return k.find(x => x[0] === localStorage.meshLast) || (k.length === 1 ? k[0] : null); };
   const mcOn = () => !!(window.__mc && __mc.state().on);
-  const dial = a => { trying = a; rlog = []; byHand = false; lk = 1; autoT = Date.now(); lkm = 'Під\'єднуюсь до плати…'; Android.meshBle(a); };
+  const dial = a => { trying = a; localStorage.meshNot = (localStorage.meshNot || '').replace(a + ' ', ''); rlog = []; byHand = false; lk = 1; autoT = Date.now(); lkm = 'Під\'єднуюсь до плати…'; Android.meshBle(a); };
   /** Стан беремо зі служби, якщо сторінка його проґавила; інакше під'єднуємось до своєї плати. */
   function wake() {
     if (on || !window.Android) return; if (can('meshUp')) { const h = Android.meshUp(); if (h) return window.meshState(1, h); }
@@ -236,13 +236,14 @@
     $('#mgo').textContent = on ? '⏹ Відключити' : lk ? '⏹ Скасувати' : '🔌 USB';
     const kn = known().filter(k => !found[k[0]]).map(k => [k[0], {n: k[1], r: null}]), fl = kn.concat(Object.entries(found)).sort((a, b) => b[1].r - a[1].r);
     $('#mfound').innerHTML = on ? '' : fl.map(([a, o]) => `<div class="freq"><div><b>${esc(o.n || 'Meshtastic')}</b><div class="muted" style="font-size:12px">${o.r === null ? 'спарована з телефоном' : a + ' · ' + o.r + ' дБм'}</div></div><button class="chip" data-mbl="${a}">Підключити</button></div>`).join(''); act();
+    if (X.devs) X.devs($('#mdv'));
     if (X.banner) $('#mpv').innerHTML = X.banner(); document.querySelectorAll('[data-pvf]').forEach(b => b.onclick = () => X.fixPriv());
     const nl = Object.entries(nodes).filter(([n]) => +n !== my).sort((a, b) => (b[1].heard || 0) - (a[1].heard || 0));
     $('#mnodes').innerHTML = nl.length ? nl.map(([n, o]) => {
       const d = o.lat ? dist(me, {lat: o.lat, lon: o.lon}) : null;
-      return `<div class="freq"><div><span style="color:${PC[pres(n)]}">●</span> <b>${esc(o.long || hex(+n))}</b> <span class="muted">${esc(o.short || '')}</span><div class="muted" style="font-size:12px">${ago(o.heard)}${o.snr !== undefined ? ' · SNR ' + (+o.snr).toFixed(1) : ''}${o.hops !== undefined ? ' · стрибків ' + o.hops : ''}${o.bat ? ' · 🔋' + (o.bat > 100 ? 'живлення' : o.bat + '%') : ''}${d !== null ? ' · ' + (d < 10 ? d.toFixed(1) : Math.round(d)) + ' км ' + dirName(az(me, {lat: o.lat, lon: o.lon})) : ''}</div></div><div style="display:flex;gap:6px"><button class="chip" data-mtr="${n}" title="Маршрут">🧭</button><button class="chip" data-mdm="${n}">✉</button></div></div>`;
+      return `<div class="freq"><div><span style="color:${PC[pres(n)]}">●</span> <b>${esc(o.long || hex(+n))}</b> <span class="muted">${esc(o.short || '')}</span><div class="muted" style="font-size:12px">${ago(o.heard)}${o.snr !== undefined ? ' · SNR ' + (+o.snr).toFixed(1) : ''}${o.hops !== undefined ? ' · стрибків ' + o.hops : ''}${o.bat ? ' · 🔋' + (o.bat > 100 ? 'живлення' : o.bat + '%') : ''}${d !== null ? ' · ' + (d < 10 ? d.toFixed(1) : Math.round(d)) + ' км ' + dirName(az(me, {lat: o.lat, lon: o.lon})) : ''}</div></div><div style="display:flex;gap:6px"><button class="chip" data-mtr="${n}" title="Маршрут">🧭</button><button class="chip" data-mdm="${n}">✉</button><button class="chip" data-mrn="${n}" aria-label="Видалити вузол">🗑</button></div></div>`;
     }).join('') : '<div class="muted">Вузлів ще немає</div>';
-    document.querySelectorAll('[data-mdm]').forEach(b => b.onclick = () => openConv('d' + b.dataset.mdm)); document.querySelectorAll('[data-mtr]').forEach(b => b.onclick = () => X.trace && X.trace(+b.dataset.mtr));
+    document.querySelectorAll('[data-mdm]').forEach(b => b.onclick = () => openConv('d' + b.dataset.mdm)); document.querySelectorAll('[data-mrn]').forEach(b => b.onclick = () => X.rmNode && X.rmNode(+b.dataset.mrn)); document.querySelectorAll('[data-mtr]').forEach(b => b.onclick = () => X.trace && X.trace(+b.dataset.mtr));
     $('#mlog').textContent = logTxt.slice(-1500);
   }
   // ---------- список чатів ----------
@@ -307,6 +308,9 @@
   /** Лише домашня мережа: 10.x, 172.16–31.x, 192.168.x, 169.254.x, *.local. */
   const lan = a => { const h = a.replace(/^https?:\/\//, '').replace(/[/:].*$/, '').toLowerCase(), p = h.split('.').map(Number); return /^[a-z0-9-]+\.local$/.test(h) || /^\d+(\.\d+){3}$/.test(h) && p.every(x => x < 256) && (p[0] === 10 || p[0] === 192 && p[1] === 168 || p[0] === 172 && p[1] > 15 && p[1] < 32 || p[0] === 169 && p[1] === 254); };
   X.lan = lan; X.setUser = (n, u) => { user(n, rd(u)); save(); upd(); };
+  X.known = known; X.dropNode = n => { delete nodes[n]; save(); upd(); }; X.redraw = () => upd();
+  X.isUp = a => on && /^Bluetooth/.test(how) && a === trying;
+  X.undial = a => { byHand = true; if (a === trying) { trying = ''; lk = 0; } delete found[a]; };
   X.drop = () => { byHand = true; lk = 0; if (window.Android && Android.meshStop) Android.meshStop(); found = {}; upd(); };
   function renderMesh(m) {
     wake();
@@ -324,7 +328,7 @@
       <div class="box" id="mst" style="margin:10px 0"></div>
       <div class="row" style="padding-left:0;padding-right:0"><button class="btn pri" id="mgo"></button><button class="btn" id="mbt">📶 Bluetooth</button></div>
       <div class="row" style="padding-left:0;padding-right:0"><input id="mip" placeholder="IP вузла для Wi-Fi, напр. 192.168.1.50" value="${esc(localStorage.meshIp || '')}" style="flex:1;min-width:0;width:auto"><button class="btn" id="mwf" style="flex:0 0 auto;width:auto;padding:0 18px">🌐 Wi-Fi</button></div>
-      <div id="mfound"></div><div id="mpv"></div>
+      <div id="mfound"></div><div id="mdv"></div><div id="mpv"></div>
       <div class="muted">🔌 USB-кабель через OTG. 📶 Bluetooth: введіть 6 цифр з екрана плати, щоразу вони нові. Без екрана: 123456. 🌐 Wi-Fi: лише домашня мережа. Застосунок сам Wi-Fi на платі не вмикає: так вона не має виходу в інтернет.</div>
       <label style="display:flex;gap:10px;align-items:center;margin:10px 0"><input type="checkbox" style="width:22px;height:22px;flex:0 0 auto" id="mbg" ${!window.Android || !Android.meshBg || Android.meshBg() ? 'checked' : ''}> Тримати зв'язок і сповіщати, коли застосунок згорнуто</label>
       <h3 style="margin:14px 0 4px">Вузли мережі</h3><div id="mnodes" class="list"></div>
