@@ -9,7 +9,7 @@
   const f32 = v => { const d = new DataView(new ArrayBuffer(4)); d.setFloat32(0, v); return d.getUint32(0); };
   /** Записує дробове поле: звичайний patch уміє лише цілі. */
   const fput = (u, n, v) => { const b = patch(u, {[n]: null}); return v ? new Uint8Array([...b, ...W().f32(n, f32(v)).out()]) : b; };
-  X.fput = fput;
+  X.fput = fput; X.rfReg = u => of(u).reg;
   const of = u => { const c = rd(u || Z), n = (k, d = 0) => { const v = g1(c, k); return v === undefined ? d : v; }; return {pre: n(1), mode: n(2), bw: n(3), sf: n(4), cr: n(5), off: c[6] ? flt(g1(c, 6)) : 0, reg: n(7), hop: n(8, 3), tx: n(9), pw: n(10) | 0, slot: n(11), duty: n(12), boost: n(13), ovr: c[14] ? flt(g1(c, 14)) : 0}; };
   /** Повторює розрахунок прошивки. name — назва основного каналу. */
   function calc(s, name) {
@@ -44,13 +44,17 @@
     if (!live()) { m.insertAdjacentHTML('beforeend', `<div class="form"><div class="box"><b>${X.on() ? '🟡 Читаю налаштування плати…' : '⚪ Плату не підключено'}</b><div class="muted">Частоту видно, коли плата на зв'язку.</div></div></div>`); return; }
     const now = of(X.cfg[6]), key = JSON.stringify(now); if (!st || forId !== X.my() || base !== key) { st = {...now}; forId = X.my(); base = key; }
     const c = calc(st, cname()), ch = JSON.stringify(st) !== key, r = RG[st.reg];
-    m.insertAdjacentHTML('beforeend', `<div class="form" style="padding-top:0">${card(now, 'Плата «' + esc(X.nm(X.my())) + '» зараз працює на')}
+    // своя частота: межі з урахуванням смуги, щоб сигнал не виліз за регіон
+    const h2 = (c ? c.bw : 125) / 2000, flo = r ? Math.ceil((r[1] + h2) * 1000 - 1e-6) / 1000 : 0, fhi = r ? Math.floor((r[2] - h2) * 1000 + 1e-6) / 1000 : 0, fval = t => { const v = +String(t).trim().replace(',', '.'); return v > 0 ? v : 0; }, fok = v => v >= flo - 1e-6 && v <= fhi + 1e-6;
+    const fsay = t => { const v = fval(t); return !String(t).trim() ? 'Зараз частоту вибирає плата сама, за назвою каналу.' : !v || !fok(v) ? `<b style="color:#F2A65A">Можна від ${mhz(flo)} до ${mhz(fhi)} МГц</b>` : `Сигнал займе ${mhz(v - h2)} – ${mhz(v + h2)} МГц`; };
+    m.insertAdjacentHTML('beforeend', `<div class="form" style="padding-top:0">${c && r && fhi >= flo ? `<div class="box" style="margin:0 0 12px;border:1px solid #5FD3B4"><b>🎚 Своя частота передачі, МГц</b><div class="muted" style="font-size:13px">Зараз плата на ${mhz(calc(now, cname()) ? calc(now, cname()).f : c.f)}</div><div style="display:grid;grid-template-columns:56px 1fr 56px;gap:8px;margin:10px 0 6px"><button class="btn" id="rf0" aria-label="нижче на 25 кГц">−</button><input id="rfo" inputmode="decimal" style="text-align:center;font-size:22px" placeholder="${mhz(c.f)}" value="${st.ovr ? mhz(st.ovr) : ''}"><button class="btn" id="rf1" aria-label="вище на 25 кГц">+</button></div>
+        <div class="muted" style="font-size:13px" id="rfe">${fsay(st.ovr ? mhz(st.ovr) : '')}</div><div class="muted" style="font-size:13px">Дозволено ${mhz(flo)} – ${mhz(fhi)} · крок кнопок 25 кГц · приймає на тій самій частоті</div><button class="btn pri" id="rfq" style="margin-top:10px">💾 Поставити цю частоту</button>${st.ovr ? '<button class="btn" id="rfa" style="margin-top:8px">↩ Автоматично, за назвою каналу</button>' : ''}</div>` : ''}${card(now, 'Плата «' + esc(X.nm(X.my())) + '» зараз працює на')}
       ${ch ? `<div style="border-left:3px solid #F2C15A;padding-left:10px">${card(st, '✏️ Після запису буде')}</div>` : ''}
-      <h3>⚙️ Змінити</h3><label>Регіон</label>${sel('rfg', [[0, 'не вибрано — плата мовчить'], ...[14, 2, 15, 3, 1, 4, 5, 6, 7, 8, 10, 11, 12, 22, 23, 24].map(k => [k, `${RG[k][0]} · ${RG[k][1]}–${RG[k][2]} МГц`])], st.reg)}
+      
+      <h3>⚙️ Інші налаштування радіо</h3><label>Регіон</label>${sel('rfg', [[0, 'не вибрано — плата мовчить'], ...[14, 2, 15, 3, 1, 4, 5, 6, 7, 8, 10, 11, 12, 22, 23, 24].map(k => [k, `${RG[k][0]} · ${RG[k][1]}–${RG[k][2]} МГц`])], st.reg)}
       <label>Режим — однаковий на всіх платах групи</label>${sel('rfm', [...[0, 7, 1, 9, 3, 4, 5, 6, 8].map(k => [k, `${PR[k][0]} — ${PR[k][4]} (${PR[k][1]} кГц, SF${PR[k][2]})`]), [99, 'Власні параметри…']], st.pre ? st.mode : 99)}
       ${st.pre ? '' : `<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px"><div><label>Смуга, кГц</label>${sel('rfb', [[31, '31,25'], [62, '62,5'], [125, '125'], [250, '250'], [500, '500']], st.bw)}</div><div><label>SF</label>${sel('rfs', [7, 8, 9, 10, 11, 12].map(k => [k, 'SF' + k]), st.sf)}</div><div><label>CR</label>${sel('rfc', [5, 6, 7, 8].map(k => [k, '4/' + k]), st.cr)}</div></div><p class="muted">Більший SF — далі, але повільніше. Вужча смуга — теж далі, але плати мають точно збігатися за частотою.</p>`}
       ${c && !st.ovr ? `<label>Частотний слот</label>${sel('rfn', [[0, 'Сам, за назвою каналу'], ...Array.from({length: Math.min(c.n, 200)}, (_, k) => [k + 1, `${k + 1} — ${mhz(c.at(k))} МГц`])], st.slot)}` : ''}
-      <label>Власна частота, МГц (порожньо — за слотом)</label><input id="rfo" inputmode="decimal" placeholder="${r ? 'напр. ' + mhz((r[1] + r[2]) / 2) : ''}" value="${st.ovr ? mhz(st.ovr) : ''}">
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div><label>Стрибків</label>${sel('rfh', [1, 2, 3, 4, 5, 6, 7].map(k => [k, k + (k === 3 ? ' — стандарт' : '')]), st.hop)}</div><div><label>Потужність, дБм</label><input id="rfp" type="number" min="0" max="${r ? r[4] : 30}" value="${st.pw}"></div></div><p class="muted">0 — найбільша дозволена${r ? `: ${r[4]} дБм (${Math.round(10 ** (r[4] / 10))} мВт)` : ''}.</p>
       ${chk('rft', st.tx, 'Передавач увімкнено')}${chk('rfx', st.boost, 'Підсилений прийом (плати з SX1262, як Heltec V3)')}${r && r[3] < 100 ? chk('rfd', st.duty, `Зняти обмеження часу передачі ${r[3]} %. Лише якщо дозволяє ваша ліцензія`) : ''}
       <button class="btn pri" id="rfw" style="margin-top:10px" ${ch ? '' : 'disabled'}>💾 Записати у плату</button>${ch ? '<button class="btn" id="rfz" style="margin-top:8px">↩ Скасувати зміни</button>' : ''}
@@ -60,13 +64,20 @@
     on('rfm', e => { const v = +e.value; st.slot = 0; if (v === 99) { const p = PR[st.mode] || PR[0]; st.pre = 0; st.bw = p[1]; st.sf = p[2]; st.cr = p[3]; } else { st.pre = 1; st.mode = v; st.bw = now.pre ? now.bw : 0; st.sf = now.pre ? now.sf : 0; st.cr = now.pre ? now.cr : 0; } });
     on('rfb', e => { st.bw = +e.value; st.slot = 0; }); on('rfs', e => st.sf = +e.value); on('rfc', e => st.cr = +e.value); on('rfn', e => st.slot = +e.value); on('rfh', e => st.hop = +e.value); on('rfp', num('pw', 0, r ? r[4] : 30));
     on('rft', e => st.tx = e.checked ? 1 : 0); on('rfx', e => st.boost = e.checked ? 1 : 0); on('rfd', e => st.duty = e.checked ? 1 : 0);
-    on('rfo', e => { const t = e.value.trim().replace(',', '.'); if (!t) { st.ovr = 0; return; } const v = +t; if (!r) return alert('Спершу виберіть регіон'); const h = (c ? c.bw : 125) / 2000; if (!(v >= r[1] + h - 1e-6 && v <= r[2] - h + 1e-6)) return alert(`Для регіону «${r[0]}» із цією смугою частота має бути від ${mhz(r[1] + h)} до ${mhz(r[2] - h)} МГц.`); st.ovr = v; });
+const fr = $$('rfo'); if (fr) { // друкуємо без перемальовування, щоб дотик до кнопки не губився
+      const see = () => { const v = fval(fr.value), e = $$('rfe'); st.ovr = v && fok(v) ? v : 0; e.innerHTML = fsay(fr.value); $$('rfw').disabled = JSON.stringify(st) === key; };
+      fr.oninput = see; fr.onchange = () => { see(); setTimeout(() => { if ($$('rfo') === fr && document.activeElement !== fr) render(); }, 400); };
+      const step = d => { const n = Math.round(((fval(fr.value) || c.f) + d) * 1000) / 1000; st.ovr = Math.min(fhi, Math.max(flo, n)); render(); }; $$('rf0').onclick = () => step(-.025); $$('rf1').onclick = () => step(.025);
+      if ($$('rfa')) $$('rfa').onclick = () => { st.ovr = 0; render(); };
+      $$('rfq').onclick = () => { const v = fval(fr.value); if (!v || !fok(v)) return alert(`Введіть частоту від ${mhz(flo)} до ${mhz(fhi)} МГц.`); st.ovr = v; if (JSON.stringify(st) === key) return X.tell ? X.tell('Плата вже на цій частоті.') : 0; $$('rfw').disabled = false; $$('rfw').onclick(); };
+    }
     if ($$('rfz')) $$('rfz').onclick = () => { st = null; render(); };
     $$('rfw').onclick = () => {
       const a = calc(now, cname()), b = calc(st, cname()); if (!st.reg && !confirm('Без регіону плата замовкне. Записати?')) return;
       const mv = b && (!a || Math.abs(a.f - b.f) > .002 || a.bw !== b.bw || a.sf !== b.sf);
-      if (mv && !confirm(`Плата перейде на ${mhz(b.f)} МГц (${b.bw} кГц, SF${b.sf}).\n\nІнші плати перестануть її чути, доки не отримають такі самі налаштування.\n\nАнтену прикручено, і вона на ${b.r[1] < 500 ? '433' : b.r[1] < 900 ? '868' : '915'} МГц? Без антени можна спалити передавач.`)) return;
-      const u = build(); st = null; X.apply([[34, W().b(6, u).out()]], b ? '📡 Записано: ' + mhz(b.f) + ' МГц.' : 'Записано.');
+      if (mv && !confirm(`Плата перейде на ${mhz(b.f)} МГц (${b.bw} кГц, SF${b.sf}).\n\nІнші плати чутимуть її, лише коли теж перейдуть. Потім я запитаю, чи перевести й другу.\n\nАнтену прикручено, і вона на ${b.r[1] < 500 ? '433' : b.r[1] < 900 ? '868' : '915'} МГц? Без антени можна спалити передавач.`)) return;
+      const u = build(); st = null;
+      if (mv) X.moveTo(u); else X.apply([[34, W().b(6, u).out()]], b ? '📡 Записано: ' + mhz(b.f) + ' МГц.' : 'Записано.');
     };
   };
   const oc = X.onCfg; X.onCfg = () => { if (oc) oc(); if (X.isOpenPage() && localStorage.meshSub === 'rf') render(); };

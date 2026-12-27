@@ -8,7 +8,7 @@
   // Вузол називає себе раз на 3 години, а на запит відповідає раз на 12. Тому не чекаємо ефіру:
   // телефон пам'ятає ім'я й відкритий ключ кожної своєї плати та заносить їх в інші (add_contact).
   const sent = {}, air = {};
-  function keep() { if (!X.own || !g1(rd(X.own), 8)) return; const m = mine(), u = b64(X.own), id = X.my(); if (!m[id] || m[id].u !== u) { m[id] = {u, n: str(g1(rd(X.own), 2)) || hex(id), t: now()}; const k = Object.keys(m); if (k.length > 12) delete m[k.sort((a, b) => m[a].t - m[b].t)[0]]; L.meshMine = JSON.stringify(m); } }
+  function keep() { if (!X.own || !g1(rd(X.own), 8)) return; const m = mine(), u = b64(X.own), id = X.my(); if (!m[id] || m[id].u !== u) { m[id] = {u, n: str(g1(rd(X.own), 2)) || hex(id), t: now(), f: (m[id] || {}).f}; const k = Object.keys(m); if (k.length > 12) delete m[k.sort((a, b) => m[a].t - m[b].t)[0]]; L.meshMine = JSON.stringify(m); } }
   /** Знайомить плату, що на зв'язку, з рештою моїх. */
   function meet() {
     const id = X.my(), fresh = []; for (const [n, o] of others()) {
@@ -18,7 +18,7 @@
     }
     return fresh;
   }
-  const admin = (n, v) => W().b(1, W().f32(2, X.my()).b(4, W().v(1, 6).b(2, W().b(n, v).out()).out()).f32(6, X.newId()).v(10, 1).out()).out();
+  const admin = (n, v) => W().b(1, W().f32(2, X.my()).b(4, W().v(1, 6).b(2, (v instanceof Uint8Array ? W().b(n, v) : W().v(n, v)).out()).out()).f32(6, X.newId()).v(10, 1).out()).out();
 
   // ---------- картка «з'єднати дві плати» ----------
   X.pairCard = () => {
@@ -42,11 +42,14 @@
   const recs = name => { const t = tail(name); return t ? Object.keys(mine()).filter(id => hex(+id).toLowerCase().endsWith(t.toLowerCase())) : []; };
   let busy = '';
   X.devName = x => { const id = recs(x[1])[0]; return id && X.on() && +id === X.my() ? mine()[id].n : X.alias(id || x[0]) || (id ? mine()[id].n : x[1]); };
+  /** Частота, на якій плата працювала, коли телефон бачив її востаннє. */
+  const keepHz = () => { const m = mine(), id = X.my(), f = X.rfNow(); if (m[id] && f && m[id].f !== f && !(X.sweeping && X.sweeping())) { m[id].f = f; L.meshMine = JSON.stringify(m); } };
+  X.devHz = n => { const id = recs(n)[0]; return id ? mine()[id].f || '' : ''; };
   X.devs = box => {
     if (!box) return; const k = X.known(), used = new Set(k.flatMap(x => recs(x[1]))), rest = Object.entries(mine()).filter(([id]) => !used.has(id));
     const name = X.devName;
     const row = (key, n, d) => `<div class="freq"><div><b>${esc4(n)}</b><div class="muted" style="font-size:12px">${d}</div></div><div style="display:flex;gap:6px"><button class="chip" data-dvw="${esc4(key)}" aria-label="Перейменувати">✏️</button><button class="chip" data-dvx="${esc4(key)}" data-dvn="${esc4(n)}">${busy === key ? '⏳' : '🗑 Видалити'}</button></div></div>`;
-    const h = k.length + rest.length ? '<h3 style="margin:14px 0 4px">Мої пристрої</h3>' + k.map(x => row(x[0], name(x), (X.isUp(x[0]) ? '🟢 підключено' : 'спарована з телефоном') + (name(x) !== x[1] ? ' · ' + esc4(x[1]) : ''))).join('') + rest.map(([id, o]) => row('#' + id, X.on() && +id === X.my() ? o.n : X.alias(id) || o.n, X.on() && +id === X.my() ? '🟢 підключено' : 'збережена, без спарювання')).join('') + '<div class="muted" style="font-size:13px">Плата не підключається або питає PIN? Видаліть її й додайте заново. Листування й налаштування на платі залишаться.</div>' : '';
+    const h = k.length + rest.length ? '<h3 style="margin:14px 0 4px">Мої пристрої</h3>' + k.map(x => row(x[0], name(x), (X.isUp(x[0]) ? '🟢 підключено' : 'спарована з телефоном') + (X.devHz(x[1]) ? ' · 📡 ' + X.devHz(x[1]) : '') + (name(x) !== x[1] ? ' · ' + esc4(x[1]) : ''))).join('') + rest.map(([id, o]) => row('#' + id, X.on() && +id === X.my() ? o.n : X.alias(id) || o.n, X.on() && +id === X.my() ? '🟢 підключено' : 'збережена, без спарювання')).join('') + '<div class="muted" style="font-size:13px">Плата не підключається або питає PIN? Видаліть її й додайте заново. Листування й налаштування на платі залишаться.</div>' : '';
     if (box.dvh === h && box.innerHTML) return; box.dvh = h; box.innerHTML = h; box.querySelectorAll('[data-dvw]').forEach(b => b.onclick = () => { const q = b.dataset.dvw, x = k.find(y => y[0] === q); X.rename(q[0] === '#' ? q.slice(1) : X.isUp(q) ? X.my() : recs(x[1])[0] || q, x ? name(x) : ''); }); box.querySelectorAll('[data-dvx]').forEach(b => b.onclick = () => X.rmDev(b.dataset.dvx, b.dataset.dvn));
   };
   const wipe = ids => { const m = mine(); for (const id of ids) { delete m[id]; for (const q of [sent, air]) for (const k in q) if (k.split('>').includes(String(id))) delete q[k]; } L.meshMine = JSON.stringify(m); };
@@ -82,11 +85,13 @@
   function announce() { const id = X.my(); if (+L.meshAnn !== id || !closed() || !X.val(6, 7)) return; delete L.meshAnn; setTimeout(() => { if (X.on() && X.my() === id && X.own && closed()) X.send(W().b(1, W().f32(2, 0xffffffff).b(4, W().v(1, 4).b(2, X.own).out()).f32(6, X.newId()).out()).out()); }, 2500); }
 
   /** Вузол зникає і з телефона, і з пам'яті плати; коли він знову озветься, з'явиться сам. */
+  /** Весь список вузлів: із плати по одному, бо повне скидання бази обірвало б зв'язок. */
+  X.dropAll = () => { const l = Object.keys(nodes).map(Number).filter(n => n !== X.my()); if (live()) for (const n of l.slice(0, 100)) X.send(admin(38, n)); wipe(Object.keys(mine()).filter(n => +n !== X.my())); for (const n of l) delete nodes[n]; if (window.__near) for (const n in __near) delete __near[n]; L.meshLinks = '{}'; X.upd(); };
   X.rmNode = n => { if (!confirm(`Видалити вузол «${X.nm(n)}» зі списку?\n\nЛистування залишиться. Якщо вузол знову озветься, він з'явиться сам.`)) return; if (live()) X.send(W().b(1, W().f32(2, X.my()).b(4, W().v(1, 6).b(2, W().v(38, n).out()).out()).f32(6, X.newId()).v(10, 1).out()).out()); wipe([n]); X.dropNode(n); };
 
   const oc = X.onCfg, asked = {}; X.onCfg = () => {
-    if (oc) oc(); if (!live()) return; keep(); if (X.autoPlan().length) return; const id = X.my(), G = X.foreign && X.foreign();
-    if (G) { if (!asked[id]) { asked[id] = 1; setTimeout(() => { if (X.on() && X.my() === id && X.foreign()) X.grpJoin(); }, 700); } return; }
+    if (oc) oc(); if (!live()) return; keep(); keepHz(); if (X.autoPlan().length) return; const id = X.my(), G = X.foreign && X.foreign();
+    if (G) { if (asked[id] !== G.u) { asked[id] = G.u; setTimeout(() => { if (X.on() && X.my() === id && X.foreign()) X.grpJoin(); }, 700); } return; }
     announce(); const f = meet(); if (f.length && closed()) X.tell(`✅ Плати знайомі: «${str(g1(rd(X.own), 2)) || hex(id)}» і ${f.map(n => '«' + n + '»').join(', ')}. Відкрийте «Чати» й пишіть.`);
   };
 })();
