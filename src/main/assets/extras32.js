@@ -148,6 +148,7 @@
   const gm = MENU.find(x => x[1].some(y => y[0] === 'mesh')); if (gm) gm[1].splice(gm[1].findIndex(y => y[0] === 'mesh') + 1, 0, ['lo', '⚡', 'Прошивки LoRa']); if (typeof DESC === 'object') DESC.lo = 'DongLoRa, RNode, APRS, MeshCom та інші для вашої плати';
   // плата забула спарювання: одна кнопка замість мандрів налаштуваннями телефона
   for (const [f, k] of [['meshState', 'mesh'], ['mcState', 'mc']]) window.addEventListener('DOMContentLoaded', () => { const p = window[f]; window[f] = (s, t) => { p(s, t); if (s === 0 && /забула спарювання/.test(t || '') && droid('btForget') && !document.hidden) setTimeout(() => { if (confirm(t + '\n\nЗабути старе спарювання й спарувати заново? Телефон знову спитає PIN: цифри будуть на екрані плати.')) Android.btForget(k); }, 50); }; });
+  if (typeof CHANGES === 'object') CHANGES['10.6'] = ['🟢 Meshtastic: у чатах видно, хто в мережі, навіть якщо вузол прихований'];
   if (typeof CHANGES === 'object') CHANGES['10.5'] = ['✏️ Meshtastic: плату й будь-який вузол можна перейменувати'];
   if (typeof CHANGES === 'object') CHANGES['10.4'] = ['📶 Meshtastic: сигнал словами — видно, чи далеко вузол', '🔄 Meshtastic: зв\'язок телефона з платою більше не зависає на «відновлюю», видно причину і є кнопка «Почати заново»'];
   if (typeof CHANGES === 'object') CHANGES['10.3'] = ['👁 Meshtastic: видно, чи доставлено повідомлення і чи прочитано', '🔔 Сповіщення показують текст повідомлення, навіть коли відкрито іншу вкладку'];

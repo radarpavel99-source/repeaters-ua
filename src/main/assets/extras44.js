@@ -25,7 +25,7 @@
     if (!live()) return ''; const o = others(), G = J('meshGrp', null), box = (t, d, b, f) => `<div class="box" style="margin:10px 0;border:1px solid #5FD3B4"><b>${t}</b><div class="muted" style="margin:4px 0 8px">${d}</div><button class="btn pri" onclick="meshX.${f}()">${b}</button></div>`;
     if (X.foreign && X.foreign()) return '';
     if (!closed()) return box('🔗 З\'єднати дві плати · крок 1 з 2', (X.val(6, 7) ? '' : '📡 Частоту не вибрано: плата мовчить.<br>') + 'Плати чують одна одну, коли в них однакові частота й закритий канал. Застосунок створить їх сам. Чужі не бачитимуть ані імені, ані повідомлень.', '🚀 Налаштувати цю плату', 'pairNew');
-    if (!o.length && G) return box('🔗 З\'єднати дві плати · крок 2 з 2', `Ця плата готова: ${X.rfNow()}. Тепер увімкніть другу й підключіть до неї телефон, решту застосунок зробить сам.`, '📶 Підключити другу плату', 'pairNext'); return '';
+    if (!o.length && G && !X.linked()) return box('🔗 З\'єднати дві плати · крок 2 з 2', `Ця плата готова: ${X.rfNow()}. Тепер увімкніть другу й підключіть до неї телефон, решту застосунок зробить сам.`, '📶 Підключити другу плату', 'pairNext'); return '';
   };
   X.pairNew = () => { const v = X.val(6, 7), r = v || 14; if (!confirm(`Плата отримає закриту групу «Group» з новим ключем на ${v ? 'своєму діапазоні' : '433 МГц (Україна)'}.\n\nАнтену прикручено, і вона на ${[14, 2, 22, 23].includes(r) ? '433' : [15, 3].includes(r) ? '868' : 'цей'} ${[14, 2, 22, 23, 15, 3].includes(r) ? 'МГц' : 'діапазон'}? Без антени можна спалити передавач.`)) return; X.grpNew(r); };
   X.pairNext = () => { X.drop(); X.go('con'); setTimeout(() => { if (window.Android && Android.meshScan) Android.meshScan(); }, 600); };
