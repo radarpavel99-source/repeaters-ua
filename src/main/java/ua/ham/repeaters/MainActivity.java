@@ -1331,12 +1331,16 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void meshTick() { MeshService.watch.tick(System.currentTimeMillis(), MeshService.out(MainActivity.this)); MeshService.status(MainActivity.this, false); }
     @JavascriptInterface public void meshUnread(int n) { MeshService.unread = n; MeshService.status(MainActivity.this, true); }
     @JavascriptInterface public void meshLinkState(boolean on) { MeshService.linkState(MainActivity.this, on); }
+    @JavascriptInterface public void meshMsg(String key, String t, String x) { MeshService.msg(MainActivity.this, key, t, x); }
+    @JavascriptInterface public void meshSeen(String key) { MeshService.seen(MainActivity.this, key); }
+    @JavascriptInterface public boolean noteOk() { return MeshService.canNote(MainActivity.this); }
+    @JavascriptInterface public void noteOpen() { runOnUiThread(() -> { try { startActivity(new Intent("android.settings.APP_NOTIFICATION_SETTINGS").putExtra("android.provider.extra.APP_PACKAGE", getPackageName())); } catch (Exception e) { js("alert('Відкрийте налаштування телефона → Застосунки → Репітери → Сповіщення й увімкніть їх.')"); } }); }
     @JavascriptInterface public void meshNote(String t, String x) { MeshService.note(MainActivity.this, t, x); }
     @JavascriptInterface public void meshScan() { runOnUiThread(() -> { if (blePerm()) { mesh().scan(); notePerm(); } }); }
     @JavascriptInterface public void meshRemove(String a) { runOnUiThread(() -> { if (blePerm()) mesh().remove(a, ok -> js("meshGone(" + JSONObject.quote(a) + "," + ok + ")")); else js("meshGone(" + JSONObject.quote(a) + ",false)"); }); }
     @JavascriptInterface public String meshKnown() { return mesh().known(); }
     @JavascriptInterface public String meshUp() { return MeshService.up ? MeshService.how : ""; }
-    @JavascriptInterface public void meshBle(String addr) { runOnUiThread(() -> { if (blePerm()) { meshOn = false; mesh().ble(addr); MeshService.begin(MainActivity.this); } }); }
+    @JavascriptInterface public void meshBle(String addr) { runOnUiThread(() -> { if (blePerm()) { meshOn = false; mesh().ble(addr); MeshService.begin(MainActivity.this); notePerm(); } }); }
     @JavascriptInterface public void screenStart() { radio("screen", null, 0, false, 2); }
     @JavascriptInterface public void screenStop() { scrOn = false; }
     @JavascriptInterface public void rssiStart() { radio("rssi", null, 0, false, 2); }

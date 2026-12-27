@@ -80,6 +80,28 @@ public class MeshService extends Service {
     } catch (Exception ignored) {}
   }
 
+  // ---------- сповіщення про лист: текст видно одразу, листи однієї розмови складаються разом ----------
+  /** Розмова, відкрита на екрані: «d» + вузол або «c» + канал. Про неї не сповіщаємо, про решту — навіть коли застосунок відкрито. */
+  static volatile String seen = "";
+  static final HashMap<String, LinkedList<String>> talk = new HashMap<>(); static final HashMap<String, Long> heardT = new HashMap<>();
+  static int talkId(String key) { return 6000 + (key.hashCode() & 0xffff); }
+  static synchronized void msg(Context c, String key, String title, String text) {
+    long t = System.currentTimeMillis(); String k = key + title + text; Long was = heardT.put(k, t); if (heardT.size() > 200) { heardT.clear(); heardT.put(k, t); }
+    if (was != null && text.length() > 6 && t - was < 600000) return; // повтор, бо відправник не почув підтвердження
+    if (visible && key.equals(seen)) return;
+    LinkedList<String> l = talk.get(key); if (l == null) talk.put(key, l = new LinkedList<>()); l.add(key.startsWith("c") ? title + ": " + text : text); if (l.size() > 7) l.removeFirst();
+    StringBuilder b = new StringBuilder(); for (String x : l) b.append(b.length() > 0 ? "\n" : "").append(x);
+    try {
+      Notification n = nb(c, CH_MSG).setSmallIcon(android.R.drawable.stat_notify_chat).setContentTitle(l.size() > 1 ? title + " · " + l.size() : title).setContentText(text).setStyle(new Notification.BigTextStyle().bigText(b.toString())).setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(open(c)).build();
+      c.getSystemService(NotificationManager.class).notify(talkId(key), n);
+    } catch (Exception ignored) {}
+  }
+  static synchronized void seen(Context c, String key) { seen = key; if (!key.isEmpty() && talk.remove(key) != null) try { c.getSystemService(NotificationManager.class).cancel(talkId(key)); } catch (Exception ignored) {} }
+  /** Чи дозволено телефоном показувати наші сповіщення. */
+  static boolean canNote(Context c) {
+    try { nb(c, CH_MSG); NotificationManager m = c.getSystemService(NotificationManager.class); if (!m.areNotificationsEnabled()) return false; return Build.VERSION.SDK_INT < 26 || m.getNotificationChannel(CH_MSG).getImportance() != NotificationManager.IMPORTANCE_NONE; } catch (Exception e) { return true; }
+  }
+
   // ---------- мінімальний розбір FromRadio: лише імена й тексти ----------
   static void peek(Context c, byte[] u) {
     try {
@@ -92,11 +114,11 @@ public class MeshService extends Service {
         else if (f.n == 2) {
           long from = 0, to = 0, ch = 0; boolean pki = false, mq = false; int da = -1, db = 0; while (walk(u, q, e, g) > 0) { if (g.n == 1) from = g.v; if (g.n == 2) to = g.v; if (g.n == 3 && g.t == 0) ch = g.v; if (g.n == 14) mq = g.v != 0; if (g.n == 17) pki = g.v != 0; if (g.n == 4 && g.t == 2) { da = g.a; db = g.b; } }
           if (da < 0) continue;
-          int[] d = {da}; long port = 0; String txt = ""; int xa = 0, xb = 0; while (walk(u, d, db, g) > 0) { if (g.n == 1) port = g.v; if (g.n == 2 && g.t == 2) { xa = g.a; xb = g.b; } }
+          int[] d = {da}; long port = 0; boolean emo = false; int xa = 0, xb = 0; while (walk(u, d, db, g) > 0) { if (g.n == 1) port = g.v; if (g.n == 8) emo = g.v != 0; if (g.n == 2 && g.t == 2) { xa = g.a; xb = g.b; } }
           if (port == 4) { String nm = longName(u, xa, xb); if (nm != null) names.put(from, nm); }
           if ((port == 1 || port == 8) && from != my && !mq && (pki || to == my || ch < 8 && (closed(c) >> ch & 1) == 1)) { // лише закриті канали й не з MQTT
             String who = names.containsKey(from) ? names.get(from) : String.format("!%08x", from); if (port == 8) { int[] w = {xa}; String nm = ""; long ex = 0; while (walk(u, w, xb, g) > 0) { if (g.n == 6 && g.t == 2) nm = new String(u, g.a, g.b - g.a, StandardCharsets.UTF_8); if (g.n == 4) ex = g.v; } if (ex != 1) note(c, "📍 " + who, "Мітка на карті: " + nm); }
-            else { if (ui == null) unread++; note(c, "🕸 " + who + (to == my ? " (особисто)" : ""), new String(u, xa, xb - xa, StandardCharsets.UTF_8)); } }
+            else { if (ui == null) unread++; String x = new String(u, xa, xb - xa, StandardCharsets.UTF_8); msg(c, to == my ? "d" + from : "c" + ch, "🕸 " + who + (to == my ? "" : " (група)"), emo ? "Реакція: " + x : x); } }
         }
       }
     } catch (Exception ignored) {}
