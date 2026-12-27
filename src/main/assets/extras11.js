@@ -29,7 +29,7 @@
     }; };
 
   // ---------- стан ----------
-  let on = false, buf = new Uint8Array(0), my = +localStorage.meshMy || 0, fw = '', cfgId = 0, hb = null, logTxt = '';
+  let cutL = false, on = false, buf = new Uint8Array(0), my = +localStorage.meshMy || 0, fw = '', cfgId = 0, hb = null, logTxt = '';
   const nodes = JSON.parse(localStorage.meshNodes || '{}'), chans = {};
   let msgs = JSON.parse(localStorage.meshMsgs || '[]'), chSel = +(localStorage.meshCh || 0);
   // Одним телефоном можна по черзі підключати дві плати: кожна має своє листування.
@@ -61,14 +61,16 @@
   }
   X0.wake = wake;
   /** Чому чат не працює і що натиснути. */
-  const off = () => { const k = mine(); return mcOn() ? ['🔀 Зараз підключено плату MeshCore', 'Її чат — на вкладці «MeshCore» вгорі. Meshtastic і MeshCore одне одного не чують.', ''] : lk ? ['🟡 Під\'єднуюсь…', esc(lkm), can('meshAgain') && /^Bluetooth|^Плату не чути/.test(lkm) ? '🔄 Почати заново' : can('meshAgain') && /^📲/.test(lkm) ? '⚙ Відкрити налаштування Bluetooth' : ''] : ['⚪ Застосунок не підключено до плати', k ? 'Телефон плату пам\'ятає, лишилося під\'єднатися.' + why() : 'Спарювання в налаштуваннях телефона не досить: підключіть плату тут.' + why(), k ? '🔌 Під\'єднатися до ' + bn(k) : 'Підключити']; };
+  const off = () => { const k = mine(); return mcOn() ? ['🔀 Зараз підключено плату MeshCore', 'Її чат — на вкладці «MeshCore» вгорі. Meshtastic і MeshCore одне одного не чують.', ''] : lk && /^Шукаю пристрої/.test(lkm) ? ['🔎 Шукаю плату поруч…', 'Це триває 10 секунд. Знайдена плата з\'явиться нижче, торкніться її.', ''] : lk ? ['🟡 Під\'єднуюсь…', esc(lkm), can('meshAgain') && /^Bluetooth|^Плату не чути/.test(lkm) ? '🔄 Почати заново' : can('meshAgain') && /^📲/.test(lkm) ? '⚙ Відкрити налаштування Bluetooth' : ''] : ['⚪ Застосунок не підключено до плати', k ? 'Телефон плату пам\'ятає, лишилося під\'єднатися.' + why() : 'Спарювання в налаштуваннях телефона не досить: підключіть плату тут.' + why(), k ? '🔌 Під\'єднатися до ' + bn(k) : 'Підключити']; };
   const why = () => lkm && !/відключено\.?$|^Bluetooth$|^USB$/.test(lkm) ? '<br><b style="color:#F2A65A">' + esc(lkm) + '</b>' : '', bn = k => X.devName ? X.devName(k) : k[1];
   /** Вибір однієї плати просто в чатах: знайомі, щойно знайдені та пошук нової. */
   const hz = n => { const f = X.devHz && X.devHz(n); return f ? '📡 ' + f : ''; };
   let other = false; const herePin = () => /^📲/.test(lkm) && can('meshHere') && trying ? '<button class="btn" id="pkh" style="margin-top:8px">🔑 Не виходить? Ввести PIN тут</button>' : '';
   const pick = () => { if (on || mcOn() || !can('meshScan')) return ''; const M = mine(); if (M && !other) return `<div class="box" style="margin:0 0 4px"><b>📌 Моя плата: ${esc(bn(M))}</b><div class="muted" style="font-size:13px;margin:4px 0 0">Телефон підключається тільки до неї. Не виходить? Відключіть її в іншому телефоні, закрийте застосунок Meshtastic і натисніть на платі RST.</div>${lk ? '<button class="btn" id="pkc" style="margin-top:8px">⏹ Скасувати</button>' : ''}<button class="btn" id="pko" style="margin-top:8px">🔁 Замінити на іншу плату</button></div>`; const K = known(), F = Object.entries(found).filter(([a]) => !K.some(k => k[0] === a)), sc = lk && /^Шукаю пристрої/.test(lkm), b = (a, n, d) => `<button class="btn" data-pk="${esc(a)}" style="margin-top:8px">${lk && !sc && a === trying ? '⏳ ' : '🔌 '}${esc(n)}${d ? ` <span class="muted">${d}</span>` : ''}</button>`;
     return `<div class="box" style="margin:0 0 4px"><b>Яку плату підключити?</b>${herePin()}${K.map(k => b(k[0], bn(k), hz(k[1]))).join('')}${F.map(([a, o]) => b(a, o.n || 'Meshtastic', hz(o.n) || 'нова · частоту покажу після під\'єднання')).join('')}<button class="btn" id="pks" style="margin-top:8px">${sc ? '🔎 Шукаю…' : '➕ Знайти нову плату'}</button>${lk ? '<button class="btn" id="pkc" style="margin-top:8px">⏹ Скасувати</button>' : ''}<p class="muted" style="font-size:13px;margin:10px 0 0">Досить однієї: далі телефон підключатиметься тільки до неї. Не підключається? Відключіть її в іншому телефоні й закрийте застосунок Meshtastic, натисніть на платі RST. Знову питає PIN — <a href="#" id="pkd" style="color:#7fd8ff">видаліть її й додайте заново</a>.</p></div>`; };
-  const bindPick = e => { const o = e.querySelector('#pko'); if (o) o.onclick = () => { other = true; byHand = true; if (lk) { lk = 0; Android.meshStop(); } lkm = ''; upd(); }; e.querySelectorAll('[data-pk]').forEach(b => b.onclick = () => { dial(b.dataset.pk); upd(); }); const p = e.querySelector('#pkh'); if (p) p.onclick = () => { const a = trying; Android.meshHere(a); trying = a; }; const s = e.querySelector('#pks'), c = e.querySelector('#pkc'), d = e.querySelector('#pkd'); if (s) s.onclick = () => { if (on || lk) Android.meshStop(); byHand = true; lk = 0; trying = ''; found = {}; rlog = []; Android.meshScan(); }; if (c) c.onclick = () => { byHand = true; lk = 0; lkm = ''; Android.meshStop(); lkm = ''; upd(); }; if (d) d.onclick = v => { v.preventDefault(); X.go('con'); }; };
+  /** Шукаємо нову плату в «Чатах»: там видно і хід пошуку, і знайдене. */
+  const hunt = () => { if (on || lk) Android.meshStop(); other = true; byHand = true; lk = 0; trying = ''; found = {}; rlog = []; lkm = ''; Android.meshScan(); };
+  const bindPick = e => { const o = e.querySelector('#pko'); if (o) o.onclick = () => { other = true; byHand = true; if (lk) { lk = 0; Android.meshStop(); } lkm = ''; upd(); }; e.querySelectorAll('[data-pk]').forEach(b => b.onclick = () => { dial(b.dataset.pk); upd(); }); const p = e.querySelector('#pkh'); if (p) p.onclick = () => { const a = trying; Android.meshHere(a); trying = a; }; const s = e.querySelector('#pks'), c = e.querySelector('#pkc'), d = e.querySelector('#pkd'); if (s) s.onclick = hunt; if (c) c.onclick = () => { byHand = true; lk = 0; lkm = ''; Android.meshStop(); lkm = ''; upd(); }; if (d) d.onclick = v => { v.preventDefault(); X.go('con'); }; };
   window.meshFound = function (a, n, r) { found[a] = {n, r}; upd(); };
   window.meshPkt = function (s) { const a = atob(s), u = new Uint8Array(a.length); for (let k = 0; k < a.length; k++) u[k] = a.charCodeAt(k); try { fromRadio(rd(u)); } catch (e) {} upd(); };
   window.meshState = function (s, m) {
@@ -77,8 +79,9 @@
     if (s === 0 && trying && /^Це не пристрій Meshtastic/.test(m || '')) localStorage.meshNot = (localStorage.meshNot || '') + trying + ' ';
     if (s === 0) autoT = Date.now(); // не хапати першу плату, коли людина підключає другу
     if (s === 1) { byHand = false; if (/^Bluetooth/.test(m || '') && trying) localStorage.meshLast = trying; other = false; }
-    if (s === 2 || s === 3) return upd();
-    const was = on; on = s === 1; if (on) how = m || ''; if ((how === 'USB' || !on) && window.Android && Android.meshLinkState) Android.meshLinkState(on);
+    // Плата перезапускалася чи зникала: після повернення налаштування треба прочитати знову, інакше лишилися б старі або обірвані.
+    if (s === 3 && on) cutL = true; if (s === 2 || s === 3) return upd();
+    const was = on && !cutL; if (cutL && s === 1) { X.ready = false; buf = new Uint8Array(0); } cutL = false; on = s === 1; if (on) how = m || ''; if ((how === 'USB' || !on) && window.Android && Android.meshLinkState) Android.meshLinkState(on);
     if (on && !was) {
       cfgId = (Math.random() * 0xfffffff) | 1;
       setTimeout(() => send(W().v(3, cfgId).out()), 300);
@@ -125,7 +128,7 @@
     if (f[5]) { const c = rd(g1(f, 5)); for (const k in c) X.cfg[k] = g1(c, k).slice(); }
     if (f[9]) { const c = rd(g1(f, 9)); for (const k in c) X.mod[k] = g1(c, k).slice(); }
     if (f[10]) X.ch[g1(rd(g1(f, 10)), 1) || 0] = g1(f, 10).slice();
-    if (f[7]) { for (const k in chans) if (!live.has(+k)) delete chans[k]; X.ready = true; const h = hold; hold = []; h.forEach(packet); if (X.mask) X.mask(); if (X.onCfg) X.onCfg(); }
+    if (f[7]) { for (const k in chans) if (!live.has(+k)) delete chans[k]; X.ready = true; X.rdAt = Date.now(); const h = hold; hold = []; h.forEach(packet); if (X.mask) X.mask(); if (X.onCfg) X.onCfg(); }
     if (f[11]) { const s = rd(g1(f, 11)), id = g1(s, 4), m = id && !g1(s, 1) && V().find(x => x.mine && x.id === id); if (m) m.air = id; } // плата взяла лист і передає
     if (f[13]) fw = str(g1(rd(g1(f, 13)), 1));
     // поки каналів не прочитано, не відомо, з якого каналу лист: притримуємо, а не викидаємо
@@ -308,7 +311,7 @@
   }
   // ---------- список чатів ----------
   function fillList() {
-    const e = document.getElementById('mcl'); if (!e) return; const s2 = $('#mst2'); if (s2) s2.textContent = on ? X.ready ? `🟢 ${nm(my)}${X.rfNow && X.rfNow() ? ' · ' + X.rfNow() : ''} · у мережі ${active()} 🔄` : '🟡 Читаю налаштування плати…' : lk ? '🟡 Під\'єднуюсь…' : '⚪ Не підключено'; const keys = closedCh(); if (keys.length && !keys.includes(String(chSel))) chSel = +keys[0];
+    const e = document.getElementById('mcl'); if (!e) return; const s2 = $('#mst2'); if (s2) s2.textContent = on ? X.ready ? `🟢 ${nm(my)}${X.rfNow && X.rfNow() ? ' · ' + X.rfNow() : ''} · у мережі ${active()} 🔄` : '🟡 Читаю налаштування плати…' : lk ? /^Шукаю пристрої/.test(lkm) ? '🔎 Шукаю плату…' : '🟡 Під\'єднуюсь…' : '⚪ Не підключено'; const keys = closedCh(); if (keys.length && !keys.includes(String(chSel))) chSel = +keys[0];
     const L = new Map(keys.map(k => ['c' + k, null])); for (const m of V()) { const k = keyOf(m); if (k[0] === 'c' && on && X.ready && !keys.includes(k.slice(1)) && !m.op) continue; L.set(k, m); }
     for (const [n] of Object.entries(nodes).filter(([n, o]) => +n !== my && (o.long || o.heard)).sort((a, b) => (b[1].heard || 0) - (a[1].heard || 0)).slice(0, 40)) if (!L.has('d' + n)) L.set('d' + n, null);
     const f = find.toLowerCase(), hits = f ? V().filter(m => m.txt.toLowerCase().includes(f)).slice(-40).reverse() : null;
@@ -371,7 +374,7 @@
   const bindSubs = m => m.querySelectorAll('[data-msb]').forEach(b => b.onclick = () => { sub = b.dataset.msb; localStorage.meshSub = sub; render(); });
   /** Лише домашня мережа: 10.x, 172.16–31.x, 192.168.x, 169.254.x, *.local. */
   const lan = a => { const h = a.replace(/^https?:\/\//, '').replace(/[/:].*$/, '').toLowerCase(), p = h.split('.').map(Number); return /^[a-z0-9-]+\.local$/.test(h) || /^\d+(\.\d+){3}$/.test(h) && p.every(x => x < 256) && (p[0] === 10 || p[0] === 192 && p[1] === 168 || p[0] === 172 && p[1] > 15 && p[1] < 32 || p[0] === 169 && p[1] === 254); };
-  X.title = title; X.dial = dial;
+  X.hunt = () => { conv = ''; X.go('chat'); hunt(); window.scrollTo(0, 0); }; X.linkUp = () => on && !cutL; X.title = title; X.dial = dial;
   /** Надіслати в чат k: «c0» — група, «d…» — особисто. */
   X.sendTo = (k, x) => { if (!on || !X.ready) { alert('Спершу підключіть плату.'); return false; } const p = split(x); if (p.length > 5) { alert('Задовге: скоротіть текст.'); return false; } if (k[0] === 'c') { chSel = +k.slice(1); localStorage.meshCh = chSel; } for (const t of p) if (!sendText(t, k[0] === 'c' ? ALL : dmN(k), false)) return false; return true; };
   /** Стерти листи, для яких f(m) істинна. gone і keep: видалений канал і номери тих, що лишились, — вони зсуваються. */

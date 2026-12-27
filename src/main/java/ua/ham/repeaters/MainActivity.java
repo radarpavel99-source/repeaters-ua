@@ -72,6 +72,9 @@ public class MainActivity extends Activity {
       }
     });
     web.setWebChromeClient(new WebChromeClient() {
+      @Override public boolean onJsAlert(WebView v, String u, String m, android.webkit.JsResult r) { Ask.show(MainActivity.this, m, true, null, x -> r.confirm(), r::cancel); return true; }
+      @Override public boolean onJsConfirm(WebView v, String u, String m, android.webkit.JsResult r) { Ask.show(MainActivity.this, m, false, null, x -> r.confirm(), r::cancel); return true; }
+      @Override public boolean onJsPrompt(WebView v, String u, String m, String d, android.webkit.JsPromptResult r) { Ask.show(MainActivity.this, m, false, d == null ? "" : d, r::confirm, r::cancel); return true; }
       @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
         if (fileCb != null) fileCb.onReceiveValue(null);
         fileCb = cb;

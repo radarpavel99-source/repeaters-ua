@@ -61,7 +61,8 @@
   window.meshGone = (a, good) => {
     busy = ''; if (!good) { X.upd(); return alert('Телефон не дав видалити плату. Відкрийте налаштування Bluetooth телефона, натисніть «Забути» біля неї й поверніться сюди.'); }
     wipe(recs(X.rmName)); if (L.meshLast === a) L.meshLast = '-'; L.meshNot = (L.meshNot || '').replace(a + ' ', ''); X.upd();
-    if (confirm('✅ Плату видалено.\n\nПідключити заново? Увімкніть її поруч: я пошукаю, виберіть її в списку й введіть 6 цифр з екрана.')) { X.go('con'); if (window.Android && Android.meshScan) Android.meshScan(); }
+if (X.on() || !(window.Android && Android.meshScan)) return X.tell('✅ Плату видалено з телефона.');
+    if (confirm('✅ Плату видалено з телефона.\n\nШукати її, щоб підключити знову?\n\nПлата має бути ввімкнена й поруч. Пошук ви побачите на екрані.')) X.hunt(); else X.tell('Добре. Підключити плату можна будь-коли: «Чати» → «➕ Знайти нову плату».');
   };
   // ---------- перейменування ----------
   const len = t => new TextEncoder().encode(t).length, cut = (t, n) => { let o = ''; for (const c of t) { if (len(o + c) > n) break; o += c; } return o; };
