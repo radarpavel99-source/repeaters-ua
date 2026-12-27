@@ -50,7 +50,7 @@
   const known = () => { try { return can('meshKnown') ? JSON.parse(Android.meshKnown()).filter(k => !/^meshcore/i.test(k[1]) && !(localStorage.meshNot || '').includes(k[0])) : []; } catch (e) { return []; } };
   const mine = () => { const k = known(); return k.find(x => x[0] === localStorage.meshLast) || (k.length === 1 ? k[0] : null); };
   const mcOn = () => !!(window.__mc && __mc.state().on);
-  const dial = a => { trying = a; rlog = []; byHand = false; lk = 1; lkm = 'Під\'єднуюсь до плати…'; Android.meshBle(a); };
+  const dial = a => { trying = a; rlog = []; byHand = false; lk = 1; autoT = Date.now(); lkm = 'Під\'єднуюсь до плати…'; Android.meshBle(a); };
   /** Стан беремо зі служби, якщо сторінка його проґавила; інакше під'єднуємось до своєї плати. */
   function wake() {
     if (on || !window.Android) return; if (can('meshUp')) { const h = Android.meshUp(); if (h) return window.meshState(1, h); }
@@ -65,6 +65,7 @@
     if (m) { rlog.push(m); const L = document.getElementById('rlog'); if (L) L.textContent = rlog.join('\n'); }
     lk = s === 3 ? 1 : s === 2 ? lk : 0; if (m) lkm = m; if (s === 3) on = false;
     if (s === 0 && trying && /^Це не пристрій Meshtastic/.test(m || '')) localStorage.meshNot = (localStorage.meshNot || '') + trying + ' ';
+    if (s === 0) autoT = Date.now(); // не хапати першу плату, коли людина підключає другу
     if (s === 1) { byHand = false; if (/^Bluetooth/.test(m || '') && trying) localStorage.meshLast = trying; }
     if (s === 2 || s === 3) return upd();
     const was = on; on = s === 1; if (on) how = m || ''; if ((how === 'USB' || !on) && window.Android && Android.meshLinkState) Android.meshLinkState(on);

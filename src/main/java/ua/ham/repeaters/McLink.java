@@ -29,23 +29,31 @@ public class McLink {
   }
   void stopScan() { try { if (sc != null && scb != null) sc.stopScan(scb); } catch (Exception ignored) {} scb = null; }
 
-  String last; long t0; boolean first;
-  public void ble(String addr) { if (!on && (gatt != null || first) && addr.equals(last) && System.currentTimeMillis() - t0 < 60000) return; stop(); tries = 0; t0 = System.currentTimeMillis(); stopScan(); last = addr; first = true; final int my = ++gen; BluetoothDevice d = ad().getRemoteDevice(addr);
-    if (!BtPair.bonded(d)) cb.state(3, BtPair.ASK);
-    BtPair.first(d, h, () -> gen == my, ok -> { first = false; open(addr); }, () -> { first = false; gen++; cb.state(0, BtPair.BAD); });
+  String last; long t0, healT; boolean first;
+  public void ble(String addr) { if (!on && (gatt != null || first) && addr.equals(last) && System.currentTimeMillis() - t0 < 60000) return; BtPair.listen(ctx); stop(); tries = 0; t0 = System.currentTimeMillis(); stopScan(); last = addr; first = true; final int my = ++gen; BluetoothDevice d = ad().getRemoteDevice(addr);
+    if (!BtPair.bonded(d)) cb.state(3, BtPair.ask(d));
+    BtPair.first(d, h, () -> gen == my, ok -> { first = false; open(addr); }, () -> { first = false; gen++; cb.state(0, BtPair.bad()); });
   }
   public void forget() { String a = last; if (a == null) return; stop(); final int my = gen; BtPair.forget(ad().getRemoteDevice(a), h, () -> { if (gen == my) ble(a); }, () -> cb.state(0, "Не вдалося. Видаліть плату в налаштуваннях Bluetooth телефона й спробуйте знову.")); }
   void open(String addr) {
     stopScan(); final int my = ++gen; synchronized (this) { busy = false; } cb.state(3, tries == 0 ? "Bluetooth: з'єднуюсь… Якщо спитає PIN, він на екрані плати." : "Bluetooth: пробую ще раз…");
-    last = addr; final BluetoothDevice dev = ad().getRemoteDevice(addr); final boolean pre = BtPair.bonded(dev);
+    last = addr; BtPair.who = addr; final BluetoothDevice dev = ad().getRemoteDevice(addr); final boolean pre = BtPair.bonded(dev);
     gatt = dev.connectGatt(ctx, false, new BluetoothGattCallback() {
       BluetoothGattDescriptor cccd; int auth; boolean pairing, lost;
       void end(String m) { gen++; on = false; pairing = false; out = null; q.clear(); BluetoothGatt g = gatt; gatt = null; if (g != null) { try { g.disconnect(); g.close(); } catch (Exception ignored) {} } cb.state(0, m); }
       void pair(BluetoothGatt g) {
-        if (pairing) return; pairing = true; cb.state(3, BtPair.ASK);
-        BtPair.await(dev, h, () -> gen == my, ok -> { if (!ok) { end(BtPair.BAD); return; } pairing = false; if (lost) again(0); else h.postDelayed(() -> { if (gen == my && !lost) arm(g); }, 600); });
+        if (pairing) return; pairing = true; cb.state(3, BtPair.ask(dev));
+        BtPair.await(dev, h, () -> gen == my, ok -> { if (!ok) { end(BtPair.bad()); return; } pairing = false; if (lost) again(0); else h.postDelayed(() -> { if (gen == my && !lost) arm(g); }, 600); });
       }
-      void gone(int st) { lost = true; if (pairing) return; if (!on && BtPair.bonding(dev)) pair(gatt); else if (pre && BtPair.key(st)) end(BtPair.STALE); else again(st); }
+      boolean fixing;
+      /** Плата не впізнала телефон. Android міг уже сам відкрити вікно PIN — тоді чекаємо; інакше прибираємо мертве спарювання й робимо нове. */
+      void stale(BluetoothGatt g) {
+        if (fixing || pairing) return; fixing = true;
+        h.postDelayed(() -> { fixing = false; if (gen != my || pairing) return; if (BtPair.bonding(dev) || BtPair.asking()) { pair(g); return; }
+          if (BtPair.now() - healT < 120000 && healT > 0 || !BtPair.ui.getAsBoolean()) { end(BtPair.STALE); return; } healT = BtPair.now();
+          on = false; gen++; out = null; q.clear(); { BluetoothGatt z = gatt; gatt = null; if (z != null) try { z.disconnect(); z.close(); } catch (Exception ignored) {} } cb.state(3, "Плата забула цей телефон, спаровую заново…"); final int w = gen; BtPair.forget(dev, h, () -> { if (gen == w) ble(addr); }, () -> { if (gen == w) cb.state(0, BtPair.STALE); }); }, 1500);
+      }
+      void gone(int st) { lost = true; if (pairing) return; if (!on && (BtPair.bonding(dev) || BtPair.asking())) pair(gatt); else if (pre && BtPair.key(st)) stale(gatt); else again(st); }
       void again(int code) {
         gen++; on = false; out = null; BluetoothGatt g = gatt; gatt = null; if (g != null) { try { g.close(); } catch (Exception ignored) {} }
         // перше парування часто розриває зв'язок уже після введення PIN
@@ -66,7 +74,7 @@ public class McLink {
       void arm(BluetoothGatt g) { cccd.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE); g.writeDescriptor(cccd); }
       @Override public void onDescriptorWrite(BluetoothGatt g, BluetoothGattDescriptor d, int st) {
         if (gen != my) return;
-        if (st != 0) { h.post(() -> { if (gen != my || lost) return; if (pre && BtPair.key(st)) end(BtPair.STALE); else if (!BtPair.bonded(dev)) pair(g); else if (auth++ < 3) h.postDelayed(() -> { if (gen == my && !lost) arm(g); }, 800); else end("Bluetooth: плата відмовила (код " + st + ")."); }); return; } // чекаємо, доки введуть PIN
+        if (st != 0) { h.post(() -> { if (gen != my || lost) return; if (pre && BtPair.key(st)) stale(g); else if (!BtPair.bonded(dev)) pair(g); else if (auth++ < 3) h.postDelayed(() -> { if (gen == my && !lost) arm(g); }, 800); else end("Bluetooth: плата відмовила (код " + st + ")."); }); return; } // чекаємо, доки введуть PIN
         tries = 0; on = true; cb.state(1, "Bluetooth"); pump();
       }
       @Override public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic c) { byte[] v = c.getValue(); if (gen == my && v != null) cb.rx(v, v.length); }

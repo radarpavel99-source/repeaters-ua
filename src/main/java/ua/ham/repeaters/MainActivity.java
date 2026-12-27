@@ -50,7 +50,7 @@ public class MainActivity extends Activity {
 
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b);
-    web = new WebView(this); MeshService.ui = null;
+    web = new WebView(this); MeshService.ui = null; BtPair.ui = () -> MeshService.visible;
     WebSettings s = web.getSettings();
     s.setJavaScriptEnabled(true);
     s.setDomStorageEnabled(true);
