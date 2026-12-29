@@ -1,0 +1,58 @@
+name: Multi UA
+# Мультипрошивка українською для Heltec V3 на 433 МГц: меню запуску, Meshtastic, MeshCore, RNode, сканер.
+# Збирається з гілки multi-ua, щоб не випускати разом нову версію застосунку. Коди закріплено на перевірених версіях.
+on:
+  push:
+    branches: [multi-ua]
+    paths: ['.github/workflows/multi-ua.yml', 'tools/multi-ua/**', 'tools/mesh-ua/uk.py']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: multi-ua
+env: { V: '1', MT: v2.7.26.54e0d8d, MC: 0ec908371c9e3e6c9244edff323990cfcf794a88, RN: 56775c51b60a6190242e324c210997dcc7637e53 }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: true
+      matrix:
+        part: [menu, skaner, meshtas, meshcore, rnode]
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: own, sparse-checkout: tools }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -q platformio
+      - name: Build
+        run: |
+          U="$PWD/own/tools/multi-ua"; O="$PWD/out"; mkdir -p "$O"
+          case "${{ matrix.part }}" in
+            menu) cd "$U/loader"; pio run; B=.pio/build/menu; cp $B/bootloader.bin "$O/boot.bin"; cp $B/partitions.bin "$O/table.bin"; cp $B/firmware.bin "$O/menu.bin";;
+            skaner) cd "$U/scan"; pio run; cp .pio/build/skaner/firmware.bin "$O/skaner.bin";;
+            meshtas) git clone -q --depth 1 --recurse-submodules --shallow-submodules --branch "$MT" https://github.com/meshtastic/firmware fw
+              python3 own/tools/mesh-ua/uk.py fw; python3 "$U/patch.py" mt fw; cd fw
+              PLATFORMIO_BUILD_FLAGS='-DOLED_UA -DMESHTASTIC_EXCLUDE_MQTT=1' pio run -e heltec-v3
+              F=$(ls .pio/build/heltec-v3/*.factory.bin); cp "${F%.factory.bin}.bin" "$O/meshtas.bin";;
+            meshcore) git clone -q https://github.com/meshcore-dev/MeshCore fw; git -C fw checkout -q "$MC"; python3 "$U/patch.py" mc fw; cd fw
+              pio run -e Heltec_v3_companion_radio_ble; cp .pio/build/Heltec_v3_companion_radio_ble/firmware.bin "$O/meshcore.bin";;
+            rnode) git clone -q https://github.com/markqvist/RNode_Firmware fw; git -C fw checkout -q "$RN"; python3 "$U/patch.py" rn fw; cd fw
+              pio run; cp .pio/build/rnode/firmware.bin "$O/rnode.bin";;
+          esac
+          ls -la "$O"
+      - uses: actions/upload-artifact@v4
+        with: { name: 'mu-${{ matrix.part }}', path: out }
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: own, sparse-checkout: tools/multi-ua }
+      - uses: actions/download-artifact@v4
+        with: { path: in, merge-multiple: true }
+      - env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
+        run: |
+          python3 own/tools/multi-ua/merge.py "out/multi-ua-heltec-v3-$V" boot=in/boot.bin table=in/table.bin menu=in/menu.bin meshtas=in/meshtas.bin meshcore=in/meshcore.bin rnode=in/rnode.bin skaner=in/skaner.bin
+          cd out; sha256sum * > SHA256SUMS.txt; R="multi-ua-$V"
+          printf '%s\n' "Heltec V3, 433 МГц: Meshtastic, MeshCore, RNode і сканер на одній платі. Меню на екрані під час запуску: PRG коротко — далі, довго — пуск." "" "-merged.bin — начисто, адреса 0x0. -head.bin (0x0) і -apps.bin (0xE000) — поверх Meshtastic, його налаштування лишаються; їх записує застосунок «Репітери»." "На справжній платі ці файли не перевірено. Спершу зробіть копію своєї прошивки." "" "Код і зміни: https://github.com/$GH_REPO/tree/multi-ua/tools/multi-ua" "Meshtastic $MT (GPL-3.0): https://github.com/meshtastic/firmware" "MeshCore $MC (MIT): https://github.com/meshcore-dev/MeshCore" "RNode Firmware $RN (GPL-3.0): https://github.com/markqvist/RNode_Firmware" > ../notes.txt
+          if gh release view "$R" >/dev/null 2>&1; then gh release upload "$R" * --clobber; else gh release create "$R" * --target multi-ua --latest=false --title "Мультипрошивка українською, Heltec V3, випуск $V" --notes-file ../notes.txt; fi

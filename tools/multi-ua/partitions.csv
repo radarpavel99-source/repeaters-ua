@@ -1,0 +1,14 @@
+# Розкладка 8 МБ. nvs, spiffs і coredump стоять там само, де в офіційному Meshtastic для Heltec V3, тому його налаштування переживають перехід.
+nvs,      data, nvs,      0x9000,   0x5000
+otadata,  data, ota,      0xe000,   0x2000
+menu,     app,  factory,  0x10000,  0x70000
+meshtas,  app,  ota_0,    0x80000,  0x210000
+meshcore, app,  ota_1,    0x290000, 0x160000
+rnode,    app,  ota_2,    0x3F0000, 0x120000
+skaner,   app,  ota_3,    0x510000, 0x80000
+fs_mc,    data, spiffs,   0x590000, 0xC0000
+nvs_mc,   data, nvs,      0x650000, 0x6000
+nvs_rn,   data, nvs,      0x656000, 0x6000
+nvs_menu, data, nvs,      0x65C000, 0x4000
+spiffs,   data, spiffs,   0x670000, 0x180000
+coredump, data, coredump, 0x7F0000, 0x10000
