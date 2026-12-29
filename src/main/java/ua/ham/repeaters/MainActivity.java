@@ -1146,6 +1146,12 @@ public class MainActivity extends Activity {
       for (File f : calFiles()) if (f.getName().equals(n)) try { shareCopy(f, "application/octet-stream"); } catch (Exception e) { updMsg("Не вдалося підготувати файл: " + e.getMessage()); }
     }
     @JavascriptInterface public void calDel(String n) { for (File f : calFiles()) if (f.getName().equals(n)) f.delete(); }
+    /** Сам файл програми, як його встановлено. Дані застосунку лежать окремо й сюди не входять. */
+    @JavascriptInterface public void shareApp() {
+      new Thread(() -> { try { File d = new File(getCacheDir(), "share"); d.mkdirs(); String n = "Repeaters-" + appVersion() + ".apk"; Files.copy(new File(getApplicationInfo().sourceDir).toPath(), new File(d, n).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        runOnUiThread(() -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("application/vnd.android.package-archive").putExtra(Intent.EXTRA_STREAM, ShareProvider.uriFor(n)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Передати програму")));
+      } catch (Exception e) { js("alert(" + JSONObject.quote("Не вдалося підготувати файл: " + e.getMessage()) + ")"); } }).start();
+    }
     void shareCopy(File f, String mime) throws Exception {
       File d = new File(getCacheDir(), "share"); d.mkdirs(); Files.copy(f.toPath(), new File(d, f.getName()).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
       runOnUiThread(() -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, ShareProvider.uriFor(f.getName())).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Зберегти або надіслати")));
