@@ -148,7 +148,7 @@ public class MeshService extends Service {
           if (port == 4) { String nm = longName(u, xa, xb); if (nm != null) names.put(from, nm); }
           if ((port == 1 || port == 8 || port == 10) && from != my && !mq && (pki || to == my || ch < 8 && (closed(c) >> ch & 1) == 1)) { // лише закриті канали й не з MQTT
             String who = who(c, from); if (port == 8) { int[] w = {xa}; String nm = ""; long ex = 0; while (walk(u, w, xb, g) > 0) { if (g.n == 6 && g.t == 2) nm = new String(u, g.a, g.b - g.a, StandardCharsets.UTF_8); if (g.n == 4) ex = g.v; } if (ex != 1) note(c, "📍 " + who, "Мітка на карті: " + nm); }
-            else { boolean again = src != 0 && !first(from + "/" + src); if (src == 0) first(from + "/" + id); if (src != 0 && id != 0 && ui == null && pki && to == my) got(from, id); if (again) continue; if (ui == null) unread++; String x = new String(u, xa, xb - xa, StandardCharsets.UTF_8); if (port == 10) x = sensor(x); msg(c, to == my ? "d" + from : "c" + ch, "🕸 " + who + (to == my ? "" : " (група)"), emo ? "Реакція: " + x : x, hs > hl ? "🔁 через ретранслятор" : sig(c, rs, sn, hn)); } }
+            else { boolean again = src != 0 && !first(from + "/" + src); if (src == 0) first(from + "/" + id); if (src != 0 && id != 0 && ui == null && pki && to == my) got(from, id); if (again) continue; if (ui == null) unread++; String x = new String(u, xa, xb - xa, StandardCharsets.UTF_8); if (port == 10) x = sensor(x); else x = x.replace("\u0007", ""); msg(c, to == my ? "d" + from : "c" + ch, "🕸 " + who + (to == my ? "" : " (група)"), emo ? "Реакція: " + x : x, hs > hl ? "🔁 через ретранслятор" : sig(c, rs, sn, hn)); } }
         }
       }
     } catch (Exception ignored) {}

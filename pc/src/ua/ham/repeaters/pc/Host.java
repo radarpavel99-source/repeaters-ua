@@ -117,10 +117,11 @@ public class Host {
   static boolean alive() { return System.currentTimeMillis() - seen < 5000; }
   static Field fld(String c, String n) throws ReflectiveOperationException { Field f = Class.forName("ua.ham.repeaters." + c).getDeclaredField(n); f.setAccessible(true); return f; }
   static boolean mesh() { if (Boolean.getBoolean("repeaters.mesh")) return true; try { return fld("MeshService", "up").getBoolean(null) || fld("MainActivity", "meshOn").getBoolean(activity); } catch (ReflectiveOperationException e) { log(e); return false; } }
+  static boolean alerts() { try { return fld("AlertService", "live").getBoolean(null); } catch (ReflectiveOperationException e) { return false; } }
   /** Вікно закрито. Якщо за мить воно не повернулося, плату далі веде та сама сторінка без вікна. */
   static void gone(int g) {
     focus = false; if (hid || !Tray.stay()) return; Thread t = new Thread(() -> { try { Thread.sleep(2000); } catch (InterruptedException e) { return; } if (g != gen || quit) return;
-      ui(() -> { activity.show(false); try { fld("MeshService", "ui").set(null, null); } catch (ReflectiveOperationException e) { log(e); } }); boolean m = mesh(); log("працюю у фоні" + (m ? ", плата на зв'язку" : "")); if (!told) { told = true; Tray.pop("Репітери працюють у фоні", m ? "Повідомлення з плати з'являтимуться тут." : "Плату не підключено.", "Вийти: значок біля годинника, права кнопка миші", () -> openWin(null)); }
+      ui(() -> { activity.show(false); try { fld("MeshService", "ui").set(null, null); } catch (ReflectiveOperationException e) { log(e); } }); boolean m = mesh(), al = alerts(); log("працюю у фоні" + (m ? ", плата на зв'язку" : "")); if (!told) { told = true; Tray.pop("Репітери працюють у фоні", m ? "Повідомлення з плати з'являтимуться тут." : al ? "Тривоги з'являтимуться тут." : "Плату не підключено.", "Вийти: значок біля годинника, права кнопка миші", () -> openWin(null)); }
       if (m) synchronized (WL) { if (g != gen || quit) return; leave(4000); hid = true; launch("&bg", "--headless=new"); } }, "bg"); t.setDaemon(true); t.start();
   }
   /** Чекаємо, доки попередній браузер звільнить свою теку: інакше новий запуск віддасть адресу йому. */

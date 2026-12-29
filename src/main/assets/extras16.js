@@ -126,7 +126,7 @@
     if (!rt) return; if (wait) { R.push({...wait.p, ok: 0, snr: null}); wait = null; sr(); }
     if (!X.on() || !X.isClosed(X.ch0())) return rngUi('Немає зв\'язку з вузлом');
     if (me.approx) return rngUi('Чекаю GPS телефона…');
-    const id = X.rnd(); wait = {id, p: {t: now(), lat: +me.lat.toFixed(5), lon: +me.lon.toFixed(5), n: tgt}};
+    const id = X.rnd(); wait = {id, p: {t: now(), lat: +me.lat.toFixed(5), lon: +me.lon.toFixed(5), n: tgt, ...(localStorage.meshRl ? {a: localStorage.meshRl} : {})}};
     X.send(W().b(1, W().f32(2, tgt).v(3, X.ch0()).b(4, W().v(1, 256).s(2, 'range').out()).f32(6, id).v(10, 1).out()).out()); rngUi('Чекаю відповідь…');
   }
   X.onAck = (id, er, from, p) => {
@@ -138,6 +138,8 @@
   function rngUi(s) {
     const e = document.getElementById('rgs'); if (!e) return; const L = R.filter(p => !tgt || p.n === tgt), ok = L.filter(p => p.ok), T = nodes[tgt] && nodes[tgt].lat ? nodes[tgt] : null, far = T && ok.length ? Math.max(...ok.map(p => dist(p, T))) : null;
     e.innerHTML = `${rt ? '🔴 ' + esc(s || 'Триває') : 'Зупинено'}<br>Точок: ${L.length}, зі зв'язком: ${ok.length}${L.length ? ' (' + Math.round(ok.length / L.length * 100) + ' %)' : ''}${far !== null ? `<br>Найдалі зі зв'язком: <b>${far.toFixed(2)} км</b>` : ''}`;
+    const G = {}; L.forEach(p => (G[p.a || 'без назви'] = G[p.a || 'без назви'] || []).push(p)); const gb = document.getElementById('rgb');
+    if (gb) gb.innerHTML = Object.keys(G).length < 2 ? '' : `<div class="box" style="margin:10px 0"><b>Порівняння</b><table style="width:100%;border-collapse:collapse;margin-top:6px;font-size:14px"><tr class="muted"><td>Антена</td><td>зв'язок</td><td>сигнал</td><td>найдалі</td></tr>${Object.entries(G).map(([k, l]) => { const o = l.filter(p => p.ok), s = o.map(p => p.snr).filter(x => x !== null && x !== undefined).sort((a, b) => a - b), md = s.length ? (s[(s.length - 1) >> 1] + s[s.length >> 1]) / 2 : null; return `<tr><td>${esc(k)}</td><td>${Math.round(o.length / l.length * 100)} % з ${l.length}</td><td>${md === null ? '—' : md.toFixed(1).replace('.', ',').replace('-', '−') + ' дБ'}</td><td>${T && o.length ? Math.max(...o.map(p => dist(p, T))).toFixed(2).replace('.', ',') + ' км' : '—'}</td></tr>`; }).join('')}</table><p class="muted" style="margin:6px 0 0">Щоб порівняння було чесним, пройдіть з кожною антеною той самий шлях. Сигнал — посередині, більше число краще.</p></div>`;
     if (!rmap) return; if (rlay) rlay.remove(); rlay = L_(L, T).addTo(rmap);
   }
   const L_ = (l, T) => { const g = window.L.layerGroup(l.map(p => window.L.circleMarker([p.lat, p.lon], {radius: 7, color: '#0E1417', weight: 1, fillColor: rc(p), fillOpacity: .9}).bindPopup(`${new Date(p.t).toLocaleString('uk')}<br>${p.ok ? 'є зв\'язок' + (p.snr !== null ? ', SNR ' + p.snr.toFixed(1) : '') + (p.hop ? ', стрибків: ' + p.hop : p.hop === 0 ? ', напряму' : '') : 'немає зв\'язку'}${T ? '<br>' + dist(p, T).toFixed(2) + ' км' : ''}`))); if (T) window.L.marker([T.lat, T.lon]).bindTooltip(nm(tgt)).addTo(g); window.L.circleMarker([me.lat, me.lon], {radius: 7, color: '#fff', fillColor: '#4DA3FF', fillOpacity: 1}).addTo(g); return g; };
@@ -146,11 +148,12 @@
     m.insertAdjacentHTML('beforeend', `<div class="form"><p class="muted">Залиште один вузол удома, з другим ідіть або їдьте. Застосунок щоразу питає домашній вузол і позначає на карті, де він відповів. Екран має бути ввімкнений.</p>
       <label>Вузол, який відповідає</label><select id="rgn">${ns.map(n => `<option value="${n}" ${+n === tgt ? 'selected' : ''}>${esc(nm(+n))}</option>`).join('') || '<option value="0">вузлів ще не чути</option>'}</select>
       <label>Питати кожні</label><select id="rgi">${[[30, '30 секунд'], [60, '1 хвилину'], [120, '2 хвилини'], [300, '5 хвилин']].map(([v, n]) => `<option value="${v}" ${v === step ? 'selected' : ''}>${n}</option>`).join('')}</select>
-      <button class="btn pri" id="rgo" style="margin-top:12px">${rt ? '⏹ Зупинити' : '▶ Почати'}</button><div class="box" id="rgs" style="margin:10px 0"></div></div>
+      <label>Антена або місце, щоб потім порівняти</label><input id="rgl" maxlength="24" placeholder="наприклад: нова на 433" value="${esc(localStorage.meshRl || '')}">
+      <button class="btn pri" id="rgo" style="margin-top:12px">${rt ? '⏹ Зупинити' : '▶ Почати'}</button><div class="box" id="rgs" style="margin:10px 0"></div><div id="rgb"></div></div>
       <div id="rgm" style="height:46vh;margin:0 16px;border-radius:14px;overflow:hidden"></div>
       <div class="form"><p class="muted"><span style="color:#5FD3B4">●</span> добре <span style="color:#F2C15A">●</span> слабше <span style="color:#F2A65A">●</span> на межі <span style="color:#F25F5C">●</span> немає. SNR показує, як ваш вузол чує відповідь (або останній ретранслятор).</p><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn" id="rgx">📤 Таблиця CSV</button><button class="btn" id="rgc">🗑 Очистити</button></div></div>`);
     if (rmap) try { rmap.remove(); } catch (e) {} rlay = null; rmap = window.L.map('rgm', {zoomControl: false}).setView([me.lat, me.lon], 14); X.base(rmap); rngUi();
-    $('#rgn').onchange = e => { tgt = +e.target.value; localStorage.meshRt = tgt; rngUi(); }; $('#rgi').onchange = e => { step = +e.target.value; localStorage.meshRs = step; if (rt) { clearInterval(rt); rt = setInterval(ping, step * 1000); } };
+    $('#rgl').onchange = e => { localStorage.meshRl = e.target.value.trim(); }; $('#rgn').onchange = e => { tgt = +e.target.value; localStorage.meshRt = tgt; rngUi(); }; $('#rgi').onchange = e => { step = +e.target.value; localStorage.meshRs = step; if (rt) { clearInterval(rt); rt = setInterval(ping, step * 1000); } };
     $('#rgo').onclick = () => { if (rt) stop(); else { if (!X.on()) return alert('Спершу підключіть вузол'); if (!tgt) return alert('Немає вузла, який відповідав би'); if (!X.guard()) return; if (window.Android && Android.keepOn) Android.keepOn(true); rt = setInterval(ping, step * 1000); ping(); } $('#rgo').textContent = rt ? '⏹ Зупинити' : '▶ Почати'; rngUi(); };
     $('#rgx').onclick = () => { if (!R.length) return alert('Точок ще немає'); const t = 'time,lat,lon,node,ok,snr,hops\n' + R.map(p => [new Date(p.t).toISOString(), p.lat, p.lon, hex(p.n), p.ok, p.snr ?? '', p.hop ?? ''].join(',')).join('\n'); if (window.Android && Android.shareFile) Android.shareFile('mesh_range.csv', t); else shareTxt('CSV', t); };
     $('#rgc').onclick = () => { if (confirm('Видалити всі точки тесту?')) { R = []; sr(); rngUi(); } };

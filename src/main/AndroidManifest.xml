@@ -20,6 +20,7 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
   <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
   <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/>
   <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
   <application android:usesCleartextTraffic="true" android:label="Репітери" android:theme="@style/App" android:icon="@mipmap/ic_launcher">
@@ -37,6 +38,10 @@
     </receiver>
     <service android:name=".SdrService" android:exported="false" android:foregroundServiceType="connectedDevice"/>
     <service android:name=".MeshService" android:exported="false" android:foregroundServiceType="connectedDevice"/>
+    <service android:name=".AlertService" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Сповіщення про повітряну тривогу у вибраних районах"/></service>
+    <receiver android:name=".AlertService$Boot" android:exported="false">
+      <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>
+    </receiver>
     <receiver android:name=".CheckIn" android:exported="false"/>
     <receiver android:name=".PassAlarm" android:exported="false">
       <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter>

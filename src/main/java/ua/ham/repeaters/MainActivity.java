@@ -100,7 +100,7 @@ public class MainActivity extends Activity {
     String t0 = getIntent() != null ? getIntent().getStringExtra("tab") : null;
     web.loadUrl("file:///android_asset/index.html" + (t0 != null ? "#" + t0 + (getIntent().getStringExtra("chat") != null ? "=" + getIntent().getStringExtra("chat") : "") : ""));
     tts = new android.speech.tts.TextToSpeech(this, st -> { if (st == android.speech.tts.TextToSpeech.SUCCESS) tts.setLanguage(new java.util.Locale("uk", "UA")); });
-    Reminders.createChannel(this);
+    Reminders.createChannel(this); if (AlertService.want(this)) AlertService.begin(this);
   }
 
   @Override public void onRequestPermissionsResult(int c, String[] p, int[] r) {
@@ -210,7 +210,7 @@ public class MainActivity extends Activity {
   void meshOff() { meshOn = false; }
   @Override protected void onResume() { super.onResume(); MeshService.visible = true; }
   @Override protected void onPause() { MeshService.visible = false; super.onPause(); }
-  @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if (sdrPlugIn(i)) { if (sdrK.want) sdrK.plugged(); else js("sdrPlug()"); } if (i.getStringExtra("air") != null) { AirAlarm.pending = ""; js("airFire(" + JSONObject.quote(i.getStringExtra("air")) + ")"); } if ("mesh".equals(i.getStringExtra("tab"))) js("openMesh(" + (i.getStringExtra("chat") == null ? "" : JSONObject.quote(i.getStringExtra("chat"))) + ")"); }
+  @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if (sdrPlugIn(i)) { if (sdrK.want) sdrK.plugged(); else js("sdrPlug()"); } if (i.getStringExtra("air") != null) { AirAlarm.pending = ""; js("airFire(" + JSONObject.quote(i.getStringExtra("air")) + ")"); } if ("al".equals(i.getStringExtra("tab"))) js("openAl()"); if ("mesh".equals(i.getStringExtra("tab"))) js("openMesh(" + (i.getStringExtra("chat") == null ? "" : JSONObject.quote(i.getStringExtra("chat"))) + ")"); }
   @Override protected void onDestroy() {
     if (live == this) live = null;
     if (MeshService.ui == this) MeshService.ui = null;
@@ -1359,6 +1359,11 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void meshSeen(String key) { MeshService.seen(MainActivity.this, key); }
     @JavascriptInterface public boolean noteOk() { return MeshService.canNote(MainActivity.this); }
     @JavascriptInterface public void noteOpen() { runOnUiThread(() -> { try { startActivity(new Intent("android.settings.APP_NOTIFICATION_SETTINGS").putExtra("android.provider.extra.APP_PACKAGE", getPackageName())); } catch (Exception e) { js("alert('Відкрийте налаштування телефона → Застосунки → Репітери → Сповіщення й увімкніть їх.')"); } }); }
+    @JavascriptInterface public void alertCfg(String s) { runOnUiThread(() -> { AlertService.config(MainActivity.this, s); if (AlertService.want(MainActivity.this)) notePerm(); }); }
+    @JavascriptInterface public String alertState() { return AlertService.state(); }
+    @JavascriptInterface public void alertTest(boolean red) { AlertService.tell(MainActivity.this, red ? "red" : "yel", "ПЕРЕВІРКА, тривоги немає", "Так звучатиме " + (red ? "червоний" : "жовтий") + " рівень.", "Це перевірка. Тривоги немає.", null); }
+    @JavascriptInterface public boolean alertBat() { try { return Build.VERSION.SDK_INT < 23 || ((android.os.PowerManager) getSystemService(Context.POWER_SERVICE)).isIgnoringBatteryOptimizations(getPackageName()); } catch (Throwable e) { return true; } }
+    @JavascriptInterface public void alertBatOpen() { runOnUiThread(() -> { try { startActivity(new Intent("android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS")); } catch (Exception e) { js("alert('Відкрийте налаштування батареї вручну')"); } }); }
     @JavascriptInterface public void meshNote(String t, String x) { MeshService.note(MainActivity.this, t, x); }
     @JavascriptInterface public void meshScan() { runOnUiThread(() -> { if (blePerm()) { mesh().scan(); notePerm(); } }); }
     @JavascriptInterface public void meshAgain() { runOnUiThread(() -> { if (blePerm()) { meshOn = false; mesh().again(); MeshService.begin(MainActivity.this); } }); }
