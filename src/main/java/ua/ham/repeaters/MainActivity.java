@@ -1057,6 +1057,11 @@ public class MainActivity extends Activity {
     }
     @JavascriptInterface public void radioRestore() { radio("restore", null, 0, false, 2); }
     /** Друк або збереження в PDF через системний діалог. */
+    /** Квадрат карти з пам'яті (або з мережі, якщо його ще немає) для плану на друк. */
+    @JavascriptInterface public String tileB64(int z, int x, int y) {
+      WebResourceResponse r = tile(Uri.parse("https://tile.openstreetmap.org/" + z + "/" + x + "/" + y + ".png")); if (r == null || r.getData() == null) return "";
+      try (java.io.InputStream in = r.getData()) { java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); byte[] b = new byte[8192]; int n; while ((n = in.read(b)) > 0) o.write(b, 0, n); return android.util.Base64.encodeToString(o.toByteArray(), android.util.Base64.NO_WRAP); } catch (Exception e) { return ""; }
+    }
     @JavascriptInterface public void printHtml(String title, String html) {
       runOnUiThread(() -> {
         WebView pw = new WebView(MainActivity.this);
@@ -1187,7 +1192,7 @@ public class MainActivity extends Activity {
         boolean wav = safe.endsWith(".wav"), jpg = safe.endsWith(".jpg"), png = (wav || jpg || safe.endsWith(".png")) && text.startsWith("data:");
         Files.write(new File(dir, safe).toPath(), png ? android.util.Base64.decode(text.substring(text.indexOf(',') + 1), 0) : text.getBytes("UTF-8"));
         runOnUiThread(() -> {
-          Intent i = new Intent(Intent.ACTION_SEND).setType(wav ? "audio/wav" : jpg ? "image/jpeg" : png ? "image/png" : safe.endsWith(".json") ? "application/json" : "text/plain")
+          Intent i = new Intent(Intent.ACTION_SEND).setType(wav ? "audio/wav" : jpg ? "image/jpeg" : png ? "image/png" : safe.endsWith(".json") ? "application/json" : safe.endsWith(".kml") ? "application/vnd.google-earth.kml+xml" : "text/plain")
               .putExtra(Intent.EXTRA_STREAM, ShareProvider.uriFor(safe)).putExtra(Intent.EXTRA_SUBJECT, safe).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
           startActivity(Intent.createChooser(i, wav ? "Надіслати запис" : png ? "Зберегти картинку" : "Зберегти копію"));
         });

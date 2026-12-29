@@ -158,7 +158,7 @@
   }
   function packet(p) {
     const from = g1(p, 1) >>> 0, to = g1(p, 2) >>> 0, ch = g1(p, 3) || 0;
-    if (X.onHear) X.onHear(p);
+    if (X.onPkt) X.onPkt(p);
     if (!p[4]) { if (p[5] && X.onEnc) X.onEnc(p); return; } const d = rd(g1(p, 4)), p0 = g1(d, 1) || 0, sns = p0 === 10, port = sns ? 1 : p0, pl = g1(d, 2) || new Uint8Array(0);
     const o = nodes[from] = nodes[from] || {}; 
     if (!g1(p, 14) && from !== my) o.heard = Date.now(); // своя плата «в мережі» не рахується

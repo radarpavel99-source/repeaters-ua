@@ -6,7 +6,7 @@
   X.sweeping = () => !!S;
 
   // Частоту чутого пакета знаємо напевно: плата приймає лише на своїй.
-  X.onHear = p => {
+  X.onPkt = p => {
     const n = g1(p, 1) >>> 0; if (!n || n === X.my() || g1(p, 14) || !p[8] && !p[12] || !X.ready) return; const f = X.rfNow(), hop = p[15] ? Math.max(0, g1(p, 15) - (g1(p, 9) || 0)) : 0;
     if (f) { const F = J('meshHz', {}); F[n] = [f, now()]; const k = Object.keys(F); if (k.length > 200) delete F[k.sort((a, b) => F[a][1] - F[b][1])[0]]; L.meshHz = JSON.stringify(F); }
     if (S && S.st === 'on' && S.id === X.my()) { const h = S.hit[S.i] = S.hit[S.i] || {}; h[n] = {t: now(), hop, ...(hop ? {} : {s: p[8] ? flt(g1(p, 8)) : undefined, r: p[12] ? i32(g1(p, 12)) : undefined})}; put(); }
