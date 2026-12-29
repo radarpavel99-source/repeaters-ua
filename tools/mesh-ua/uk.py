@@ -121,6 +121,49 @@ def widths(src):
     return n
 
 
+def opened(src):
+    """Новий лист одразу відкривається на екрані текстом, а не віконцем «Новий лист від…». Заглушені канали й тривоги — як були."""
+    def one(f, a, b):
+        p = src / f; t = p.read_text(encoding='utf8')
+        if t.count(a) != 1: sys.exit(f'Код прошивки змінився: {f}: {a[:60]}')
+        p.write_text(t.replace(a, b), encoding='utf8')
+    one('graphics/Screen.cpp', 'void Screen::showSimpleBanner(const char *message, uint32_t durationMs)\n', '''void Screen::openMessages()
+{
+    if (!ui || !showingNormalScreen || NotificationRenderer::current_notification_type == notificationTypeEnum::text_input)
+        return;
+    ui->switchToFrame(framesetInfo.positions.textMessage);
+    setFastFramerate();
+}
+
+void Screen::showSimpleBanner(const char *message, uint32_t durationMs)
+''')
+    b = '    void showSimpleBanner(const char *message, uint32_t durationMs = 0)'
+    one('graphics/Screen.h', b + ' {}', '    void openMessages() {}\n' + b + ' {}')
+    one('graphics/Screen.h', b + ';', '    void openMessages(); // показати розмову, у яку прийшов лист\n' + b + ';')
+    one('graphics/draw/MessageRenderer.cpp', '''            word += ch;
+            std::string test = line + word;
+''', '''            word += ch;
+            if ((static_cast<uint8_t>(messageBuf[i + 1]) & 0xC0) == 0x80)
+                continue; // літера ще не вся: ширину половини міряти не можна
+            std::string test = line + word;
+''')
+    one('graphics/draw/MessageRenderer.cpp', '        screen->showSimpleBanner(banner, inThread ? 1000 : 3000);', '''        if (isAlert || currentResolution == ScreenResolution::UltraLow)
+            screen->showSimpleBanner(banner, inThread ? 1000 : 3000);''')
+    one('graphics/draw/MessageRenderer.cpp', '''        setThreadFor(sm, packet);
+    }
+
+    // Reset scroll for a clean start
+    resetScrollState();
+''', '''        setThreadFor(sm, packet);
+    }
+
+    // Reset scroll for a clean start
+    resetScrollState();
+    if (packet.from != 0 && currentResolution != ScreenResolution::UltraLow)
+        screen->openMessages();
+''')
+
+
 def patch(root, check=print):
     src, bad = pathlib.Path(root) / 'src', []
     for f, d in T.items():
@@ -175,6 +218,7 @@ static std::string uaCut(const std::string &t)
         p.write_text(s, encoding='utf8')
     n = widths(src)
     if n < 80: bad.append(f'ширину рядків виправлено лише {n} разів')
+    if not bad: opened(src)
     if bad: sys.exit('Код прошивки змінився:\n' + '\n'.join(bad))
 
 
