@@ -39,3 +39,24 @@ esp_err_t __wrap_nvs_flash_deinit(void) { return nvs_flash_deinit_partition(MULT
 esp_err_t __wrap_nvs_open(const char *ns, nvs_open_mode_t m, nvs_handle_t *h) { return nvs_open_from_partition(MULTI_NVS, ns, m, h); }
 }
 #endif
+
+#ifdef MULTI_PRIV
+// Приватність MeshCore. Не записано нічого — отже, увімкнена.
+static int8_t priv_ = -1;
+bool multiPriv()
+{
+    if (priv_ < 0) {
+        uint8_t open = 0; nvs_handle_t h;
+        if (nvs_open("multi", NVS_READONLY, &h) == ESP_OK) { nvs_get_u8(h, "open", &open); nvs_close(h); priv_ = open != 1; }
+        else return true; // сховище ще не відкрите або порожнє
+    }
+    return priv_;
+}
+void multiPrivSet(bool on)
+{
+    nvs_handle_t h;
+    if (nvs_open("multi", NVS_READWRITE, &h) != ESP_OK) return;
+    if (nvs_set_u8(h, "open", on ? 0 : 1) == ESP_OK && nvs_commit(h) == ESP_OK) priv_ = on;
+    nvs_close(h);
+}
+#endif

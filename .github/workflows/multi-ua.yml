@@ -9,7 +9,7 @@ on:
 permissions:
   contents: write
 concurrency: multi-ua
-env: { V: '1', MT: v2.7.26.54e0d8d, MC: 0ec908371c9e3e6c9244edff323990cfcf794a88, RN: 56775c51b60a6190242e324c210997dcc7637e53 }
+env: { V: '2', MT: v2.7.26.54e0d8d, MC: 0ec908371c9e3e6c9244edff323990cfcf794a88, RN: 56775c51b60a6190242e324c210997dcc7637e53 }
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -32,7 +32,8 @@ jobs:
             skaner) cd "$U/scan"; pio run; cp .pio/build/skaner/firmware.bin "$O/skaner.bin";;
             meshtas) git clone -q --depth 1 --recurse-submodules --shallow-submodules --branch "$MT" https://github.com/meshtastic/firmware fw
               python3 own/tools/mesh-ua/uk.py fw; python3 "$U/patch.py" mt fw; cd fw
-              PLATFORMIO_BUILD_FLAGS='-DOLED_UA -DMESHTASTIC_EXCLUDE_MQTT=1' pio run -e heltec-v3
+              # приватність одразу після запису начисто: плата прихована, місця не дає, пакети з інтернету відкидає; усе змінюється в застосунку
+              PLATFORMIO_BUILD_FLAGS='-DOLED_UA -DMESHTASTIC_EXCLUDE_MQTT=1 -DUSERPREFS_CONFIG_DEVICE_ROLE=meshtastic_Config_DeviceConfig_Role_CLIENT_HIDDEN -DUSERPREFS_CONFIG_LORA_IGNORE_MQTT=true -DUSERPREFS_CONFIG_SMART_POSITION_ENABLED=false -DUSERPREFS_CONFIG_GPS_MODE=meshtastic_Config_PositionConfig_GpsMode_DISABLED -DUSERPREFS_CHANNEL_0_PRECISION=0' pio run -e heltec-v3
               F=$(ls .pio/build/heltec-v3/*.factory.bin); cp "${F%.factory.bin}.bin" "$O/meshtas.bin";;
             meshcore) git clone -q https://github.com/meshcore-dev/MeshCore fw; git -C fw checkout -q "$MC"; python3 "$U/patch.py" mc fw; cd fw
               pio run -e Heltec_v3_companion_radio_ble; cp .pio/build/Heltec_v3_companion_radio_ble/firmware.bin "$O/meshcore.bin";;

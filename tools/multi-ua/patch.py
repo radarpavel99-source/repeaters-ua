@@ -65,6 +65,46 @@ void SSD1306Display::drawTextEllipsized(int x, int y, int max_width, const char*
 }'''))
     sub('platformio.ini', ('LORA_FREQ=869.618', 'LORA_FREQ=433.650'), ('LORA_BW=62.5', 'LORA_BW=250'), ('LORA_SF=8', 'LORA_SF=11'))  # плата на 433 МГц: перша передача має бути у своєму діапазоні
     U = 'src/helpers/ui/companion-new/UITask.cpp'
+    # Приватність: увімкнена з першого запуску, знімається на екрані плати або командою 0x70 із застосунку «Репітери»
+    shutil.copy(H / 'common/multi_priv.h', D / 'src/helpers/ui/multi_priv.h')
+    M = 'examples/companion_radio/MyMesh.cpp'
+    sub(M, ('  } else if (cmd_frame[0] == CMD_SEND_SELF_ADVERT) {\n    mesh::Packet* pkt;\n', """  } else if (cmd_frame[0] == 0x70) { // 0x70 — стан, 0x70 0/1 — зняти чи ввімкнути приватність
+    if (len >= 2) multiPrivSet(cmd_frame[1] != 0);
+    out_frame[0] = 0x70; out_frame[1] = multiPriv();
+    _serial->writeFrame(out_frame, 2);
+  } else if (cmd_frame[0] == CMD_SEND_SELF_ADVERT && multiPriv()) {
+    writeErrFrame(ERR_CODE_BAD_STATE); // плата себе не оголошує
+  } else if (cmd_frame[0] == CMD_SEND_SELF_ADVERT) {
+    mesh::Packet* pkt;
+"""),
+        ('if (_prefs.advert_loc_policy == ADVERT_LOC_NONE) {', 'if (multiPriv() || _prefs.advert_loc_policy == ADVERT_LOC_NONE) {', 2),
+        ('  if (data[0] == REQ_TYPE_GET_TELEMETRY_DATA) {', '  if (multiPriv()) return 0; // на запити про заряд, датчики й місце не відповідає\n  if (data[0] == REQ_TYPE_GET_TELEMETRY_DATA) {'),
+        ('  return _prefs.isRepeatEn();\n', '  return _prefs.isRepeatEn() && !multiPriv();\n'),
+        ('  addChannel("Public", PUBLIC_GROUP_PSK);', '  if (!multiPriv()) addChannel("Public", PUBLIC_GROUP_PSK);'))
+    s = (D / M).read_text(); i = s.index('#include'); (D / M).write_text(s[:i] + '#include "helpers/ui/multi_priv.h"\n' + s[i:])
+    sub('examples/companion_radio/main.cpp', ('  bluetooth_interface.begin(', '  static char anon[8]; // назва плати в ефір Bluetooth не йде\n  if (multiPriv()) { prefix = BLE_NAME_PREFIX; mesh::Utils::toHex(anon, the_mesh.self_id.pub_key, 2); ble_name = anon; }\n  bluetooth_interface.begin('))
+    s = (D / 'examples/companion_radio/main.cpp').read_text(); (D / 'examples/companion_radio/main.cpp').write_text('#include "helpers/ui/multi_priv.h"\n' + s)
+    s = (D / U).read_text(); (D / U).write_text('#include "../multi_priv.h"\n' + s)
+    sub(U, ('    ADVERT,\n', '    ADVERT,\n    PRIV,\n'),
+        ('    } else if (_page == HomePage::ADVERT) {\n', """    } else if (_page == HomePage::PRIV) {
+      display.setColor(UIColor::secondary_txt);
+      display.drawTextCentered(display.width() / 2, 20, multiPriv() ? "Приватність: так" : "Приватність: НІ");
+      display.drawTextCentered(display.width() / 2, 32, multiPriv() ? "Плата не називається" : "Можна назватися");
+      display.drawTextCentered(display.width() / 2, 64 - 11, multiPriv() ? "Зняти: " PRESS_LABEL : "Увімкн.: " PRESS_LABEL);
+    } else if (_page == HomePage::ADVERT) {
+"""),
+        ('    if (c == KEY_ENTER && _page == HomePage::ADVERT) {\n', """    if (c == KEY_ENTER && _page == HomePage::PRIV) {
+      multiPrivSet(!multiPriv());
+      _task->showAlert(multiPriv() ? "Приватно" : "Приватність знято", 1500);
+      return true;
+    }
+    if (c == KEY_ENTER && _page == HomePage::ADVERT && multiPriv()) {
+      _task->showAlert("Приватність: ні", 1500);
+      return true;
+    }
+    if (c == KEY_ENTER && _page == HomePage::ADVERT) {
+"""),
+        ('if (_node_prefs->advert_loc_policy == ADVERT_LOC_NONE) {', 'if (multiPriv() || _node_prefs->advert_loc_policy == ADVERT_LOC_NONE) {'))
     sub(U, ('PRESS_LABEL "long press"', 'PRESS_LABEL "тримайте"'), ('"%luh"', '"%luг"', 2), ('"%lum"', '"%luхв"', 2), ('"%lus"', '"%luс"', 2), ('"%ds"', '"%dс"', 2), ('"%dm"', '"%dхв"', 2), ('"%dh"', '"%dг"', 2),
         ('"%02d/%02d/%02d"', '"%02d.%02d.%02d"'), ('"%02d/%02d/%d"', '"%02d.%02d.%d"'), ('"--/--/--"', '"--.--.--"'), ('"--/--/----"', '"--.--.----"'),
         ('"MSG:%d"', '"Листів:%d"'), ('"< Connected >"', '"< Під\'єднано >"', 3), ('"Pin:%lu"', '"PIN:%lu"', 2), ('"Unread Msg: %d"', '"Нових: %d"'), ('"MSG: %d"', '"Нові:%d"'),
@@ -76,7 +116,7 @@ void SSD1306Display::drawTextEllipsized(int x, int y, int max_width, const char*
         ('"Advert sent!"', '"Надіслано"'), ('"Advert failed.."', '"Не вийшло"'), ('"(D) %s:"', '"(прямо) %s:"'), ('"Unread: %d"', '"Нові: %d"'), ('"Low Battery."', '"Батарея сіла"'), ('"Shutting Down!"', '"Вимикаюсь"'),
         ('"GPS: Enabled" : "GPS: Disabled"', '"GPS увімкнено" : "GPS вимкнено"'), ('"Buzzer: OFF" : "Buzzer: ON"', '"Звук вимкнено" : "Звук увімкнено"'))
     p = D / 'variants/heltec_v3/platformio.ini'; s = p.read_text(); i = s.index('[env:Heltec_v3_companion_radio_ble]'); j = s.index('[env:', i + 5); b = s[i:j]
-    for a, c in (('  -D ENABLE_WIFI_INTERFACE\n', f'  -D UI_MSG_PREVIEW_SIZE=168\n  -D MULTI_NVS=\'"nvs_mc"\'\n  -D MULTI_MAC=4\n  {WRAP}\n'), ('  +<helpers/wifi/*.cpp>\n', ''), ('build_flags =', f'board_build.partitions = {CSV}\nboard_build.app_partition_name = meshcore\nbuild_flags =')):
+    for a, c in (('  -D ENABLE_WIFI_INTERFACE\n', f'  -D UI_MSG_PREVIEW_SIZE=168\n  -D MULTI_NVS=\'"nvs_mc"\'\n  -D MULTI_MAC=4\n  -D MULTI_PRIV\n  {WRAP}\n'), ('  +<helpers/wifi/*.cpp>\n', ''), ('build_flags =', f'board_build.partitions = {CSV}\nboard_build.app_partition_name = meshcore\nbuild_flags =')):
         assert b.count(a) == 1, a; b = b.replace(a, c)
     p.write_text(s[:i] + b + s[j:])
 elif K == 'rn':
