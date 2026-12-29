@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
-concurrency: pc
+concurrency: { group: pc, cancel-in-progress: true }
 jobs:
   jar:
     runs-on: ubuntu-latest
@@ -59,7 +59,7 @@ jobs:
           $r = 'Repeaters-PC-check.txt'; "Repeaters ${{ needs.jar.outputs.ver }}, $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm')) UTC" | Set-Content $r
           Copy-Item in/Repeaters-PC.jar .; Get-ChildItem Repeaters-PC-Setup.exe, Repeaters-PC-Setup.msi, Repeaters-PC-portable.zip, Repeaters-PC.jar | ForEach-Object { "SHA-256 $((Get-FileHash $_).Hash.ToLower())  $($_.Name)" } | Add-Content $r
           Set-Service WinDefend -StartupType Automatic -ErrorAction SilentlyContinue; Start-Service WinDefend -ErrorAction SilentlyContinue
-          (Get-MpPreference -ErrorAction SilentlyContinue).ExclusionPath | Where-Object { $_ } | ForEach-Object { Remove-MpPreference -ExclusionPath $_ -ErrorAction SilentlyContinue }
+          $ex = @((Get-MpPreference -ErrorAction SilentlyContinue).ExclusionPath | Where-Object { $_ }); $ex | ForEach-Object { Remove-MpPreference -ExclusionPath $_ -ErrorAction SilentlyContinue }
           $m = (Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform\*\MpCmdRun.exe" -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1).FullName; if (!$m) { $m = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" }
           if (!(Test-Path $m)) { 'Microsoft Defender: not available' | Add-Content $r; Get-Content $r; exit 0 }
           & $m -SignatureUpdate | Out-Host
@@ -67,7 +67,7 @@ jobs:
           Copy-Item Repeaters-PC-Setup.exe, Repeaters-PC-Setup.msi, Repeaters-PC-portable.zip, Repeaters-PC.jar scan/; Copy-Item out/Repeaters scan/app -Recurse
           & $m -Scan -ScanType 3 -File "$PWD\ctl" -DisableRemediation | Out-Host; $c = $LASTEXITCODE
           & $m -Scan -ScanType 3 -File "$PWD\scan" -DisableRemediation | Out-Host; $s = $LASTEXITCODE
-          $v = (Get-MpComputerStatus -ErrorAction SilentlyContinue).AntivirusSignatureVersion; Remove-Item ctl, scan -Recurse -Force -ErrorAction SilentlyContinue
+          $v = (Get-MpComputerStatus -ErrorAction SilentlyContinue).AntivirusSignatureVersion; Remove-Item ctl, scan -Recurse -Force -ErrorAction SilentlyContinue; $ex | ForEach-Object { Add-MpPreference -ExclusionPath $_ -ErrorAction SilentlyContinue }
           $t = if ($c -ne 2) { "Microsoft Defender: scanner did not work (control $c)" } elseif ($s -eq 0) { "Microsoft Defender ${v}: no threats found" } else { "Microsoft Defender ${v}: DETECTED (code $s)" }; $t | Add-Content $r; "::notice::$t"
           if ($c -eq 2 -and $s -ne 0) { exit 1 }; exit 0
       - name: Install and run for real
@@ -82,6 +82,7 @@ jobs:
           Start-Sleep 5; Get-Process msedge | Stop-Process -Force -ErrorAction SilentlyContinue
           for ($i = 0; $i -lt 40; $i++) { if (!(Get-Process Repeaters -ErrorAction SilentlyContinue)) { 'closed with the window'; exit 0 }; Start-Sleep 1 }; 'still running'; exit 1
       - uses: actions/upload-artifact@v4
+        timeout-minutes: 5
         with: { name: win, path: 'Repeaters-PC-*' }
   publish:
     needs: [jar, win]
