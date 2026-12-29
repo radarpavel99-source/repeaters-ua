@@ -472,6 +472,12 @@ public class MainActivity extends Activity {
                   File tmp = new File(espDir(), "read.tmp"), to = espFile(q.getString("backup")); try { f.readAll(tmp); if (!tmp.renameTo(to)) throw new java.io.IOException("Не вдалося зберегти копію"); } finally { tmp.delete(); }
                   try { f.reboot(); } catch (java.io.IOException ignored) {} js("espCopies()"); msg("✅ Копію прошивки збережено. Якщо пристрій не ввімкнувся сам, вимкніть і ввімкніть його.", true); return;
                 }
+                boolean tab = false, app = false; for (int i = 0; i < data.length; i++) { int o = ps.getJSONObject(i).getInt("off"); tab |= o <= 0x8000 && o + data[i].length > 0x8000; app |= o == 0x10000; }
+                if (app && !tab && f.chipId == 9) { // лише програма: переконуємося, що там не меню мультипрошивки
+                  stubUp(f, at == 0); java.io.ByteArrayOutputStream tb = new java.io.ByteArrayOutputStream(); f.read(0x8000, 0x1000, tb);
+                  try { FwPack.notMulti(tb.toByteArray()); } catch (java.io.IOException e) { throw new IllegalStateException(e.getMessage() + " Нічого не записано."); }
+                  f = new EspFlasher(io, lg, jtag); f.connect(); if (at == 0 && !f.fast(460800)) { f = new EspFlasher(io, lg, jtag); f.connect(); }
+                }
                 for (int i = 0; i < data.length; i++) f.write(data[i], ps.getJSONObject(i).getInt("off"), ps.getJSONObject(i).getString("name"));
                 f.reboot(); break;
               } catch (java.io.IOException e) {

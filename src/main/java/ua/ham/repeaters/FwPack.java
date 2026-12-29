@@ -89,9 +89,11 @@ public class FwPack {
   static String why(Exception e) { return e instanceof IOException && e.getMessage() != null ? e.getMessage() : "пошкоджений файл"; }
   /** Позначка «запускати перший розділ» — те саме, що boot_app0.bin. */
   static byte[] otadata() { byte[] b = new byte[0x2000]; Arrays.fill(b, (byte) 0xFF); System.arraycopy(EspFlasher.le(1), 0, b, 0, 4); System.arraycopy(EspFlasher.le(0x4743989AL), 0, b, 28, 4); return b; }
+  /** На платі мультипрошивка: звичайне оновлення затерло б меню або зламало повернення в нього. */
+  public static void notMulti(byte[] devTable) throws IOException { for (Row r : table(devTable, 0)) if (r.name.equals("meshtas")) throw new IOException("На платі мультипрошивка. Оновлюйте її в рамці «Мультипрошивка українською». Щоб повернути одну прошивку, запишіть її начисто."); }
   /** Для «лише програми»: місце беремо з таблиці розділів самого приймача. */
   public static List<Part> place(Opt o, byte[] devTable) throws IOException {
-    List<Row> t = table(devTable, 0); Row s = slot(t), od = find(t, 1, 0); byte[] b = o.parts.get(0).d; if (s == null) throw new IOException("На пристрої не знайдено таблиці розділів. Потрібна повна прошивка, а не файл оновлення.");
+    notMulti(devTable); List<Row> t = table(devTable, 0); Row s = slot(t), od = find(t, 1, 0); byte[] b = o.parts.get(0).d; if (s == null) throw new IOException("На пристрої не знайдено таблиці розділів. Потрібна повна прошивка, а не файл оновлення.");
     if (b.length > s.size) throw new IOException("Прошивка (" + b.length / 1024 + " КБ) не вміщується в розділ пристрою (" + s.size / 1024 + " КБ). Потрібна повна прошивка.");
     List<Part> l = new ArrayList<>(); l.add(new Part("Прошивка", s.off, b)); if (od != null) l.add(new Part("Вибір розділу", od.off, otadata())); return l;
   }
