@@ -10,6 +10,7 @@
     'seeed-xiao-s3': ['Seeed XIAO ESP32-S3', 9, /xiao[-_]?(esp32)?[-_]?s3/], 'heltec-mesh-node-t114': ['Heltec T114', -1, /t114/, /without|inkhud/], 'heltec-mesh-node-t096': ['Heltec T096', -1, /t096/], 'heltec-mesh-pocket-5000': ['Heltec Mesh Pocket 5000', -1, /mesh[-_]?pocket/, /10000|inkhud/],
     rak4631: ['RAK4631 WisBlock', -1, /rak[-_]?4631/, /eth/], 't-echo': ['LILYGO T-Echo', -1, /t[-_]?echo/, /lite|plus|card|inkhud/], other: ['Інша плата', null]
   };
+  window.__wrName = k => (B[k] || [''])[0];
   const bd = () => B[L.mfBoard] ? L.mfBoard : '', me2 = () => B[bd()], nrf = () => bd() && me2()[1] === -1, norm = s => s.toLowerCase().replace(/[^a-z0-9]/g, ''), oth = () => (L.mfOther || '').trim();
   const S3 = 'heltec-v3 heltec-v4 heltec-wsl-v3 heltec-wireless-tracker tlora-t3s3-v1 t-deck tbeam tbeam-s3-core tlora-v2-1-1_6 seeed-xiao-s3 heltec-mesh-node-t114 rak4631 t-echo'.split(' ');
   const G1 = '🇺🇦 Meshtastic з кирилицею', G2 = '🔀 Дві прошивки разом', G3 = '🔵 MeshCore', G4 = '🔌 DongLoRa', G5 = '🌐 RNode і Reticulum', G6 = '📍 LoRa APRS', G7 = '📻 MeshCom', G8 = '🛰 TinyGS';

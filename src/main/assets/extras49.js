@@ -33,7 +33,7 @@
   // ---------- картка своєї плати ----------
   X.ownCard = () => {
     if (!X.on() || !X.ready || !X.my()) return ''; const n = X.my(), o = nodes[n] || {}, s = X.senTxt(n);
-    return `<div class="box" id="owc" style="margin:0 0 4px"><b>📟 Моя плата: ${e9(X.nm(n))}</b><div style="margin-top:4px">${X.batTxt(n) || '<span class="muted">Заряд ще не надійшов, плата надсилає його раз на хвилину-дві.</span>'}${o.up ? ` <span class="muted">· працює ${span(o.up)}</span>` : ''}</div>${s ? `<div style="margin-top:4px">${s}</div>` : ''}<button class="chip" style="margin-top:8px" onclick="meshX.telSet()">⏱ Оновлення: ${X.telLabel()}</button></div>`;
+    return `<div class="box" id="owc" style="margin:0 0 4px"><b>📟 Моя плата: ${e9(X.nm(n))}</b><div style="margin-top:4px">${X.batTxt(n) || '<span class="muted">Заряд ще не надійшов, плата надсилає його раз на хвилину-дві.</span>'}${o.up ? ` <span class="muted">· працює ${span(o.up)}</span>` : ''}</div>${s ? `<div style="margin-top:4px">${s}</div>` : ''}<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><button class="chip" onclick="meshX.telSet()">⏱ Оновлення: ${X.telLabel()}</button>${X.grHas(n) ? `<button class="chip" onclick="meshX.openGr(${n})">📈 Графіки</button>` : ''}${X.scrOpen ? '<button class="chip" onclick="meshX.scrOpen()">🔆 Екран і батарея</button>' : ''}</div></div>`;
   };
 
   // ---------- вікно налаштувань ----------

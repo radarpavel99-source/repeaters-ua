@@ -157,28 +157,43 @@
   };
 
   // ---------- графіки ----------
-  const H = J('meshHist', {}); let gn = 0, hs = 0;
+  const H = J('meshHist', {}); let gn = 0, hs = 0; const thin = {};
   X.onTele = (n, t) => {
     const f = (o, k) => o[k] ? Math.round(flt(g1(o, k)) * 100) / 100 : null, a = H[n] = H[n] || []; let r = a[a.length - 1]; if (!r || now() - r[0] > 60000) a.push(r = [now(), null, null, null, null, null, null]);
     if (t[2]) { const d = rd(g1(t, 2)); if (d[1]) r[1] = Math.min(100, g1(d, 1)); r[2] = f(d, 2) ?? r[2]; r[3] = f(d, 3) ?? r[3]; r[4] = f(d, 4) ?? r[4]; }
-    if (t[3]) { const d = rd(g1(t, 3)); r[5] = f(d, 1) ?? r[5]; r[6] = f(d, 2) ?? r[6]; }
-    while (a.length && (a.length > 600 || now() - a[0][0] > 7 * 864e5)) a.shift();
-    const ks = Object.keys(H); if (ks.length > 40) delete H[ks.sort((x, y) => (H[x].at(-1) || [0])[0] - (H[y].at(-1) || [0])[0])[0]];
-    clearTimeout(hs); hs = setTimeout(() => { localStorage.meshHist = JSON.stringify(H); if (document.getElementById('grb') && !document.querySelector('#grn:focus')) grUi(); }, 1500);
+    if (t[3]) { const d = rd(g1(t, 3)); r[5] = f(d, 1) ?? r[5]; r[6] = f(d, 2) ?? r[6]; [[7, 3], [8, 5], [9, 6], [10, 9]].forEach(([i, k]) => { const v = f(d, k); if (v !== null) r[i] = v; }); if (d[7]) r[11] = g1(d, 7); }
+    if (t[4]) { const d = rd(g1(t, 4)); if (d[13]) r[12] = g1(d, 13); if (d[5]) r[13] = g1(d, 5); }
+    if (t[5]) { const d = rd(g1(t, 5)), v = f(d, 1), c = f(d, 2); if (v !== null) r[8] = v; if (c !== null) r[9] = c; }
+    // свіже — докладно, давніше 6 годин — точка на 10 хвилин, щоб вистачило на тиждень
+    if (a.length > 400 && now() - (thin[n] || 0) > 6e5) { thin[n] = now(); let q = 0; H[n] = a.filter(x => { if (now() - x[0] > 7 * 864e5) return false; if (now() - x[0] < 6 * 36e5) return true; const k = Math.floor(x[0] / 6e5), y = k !== q; q = k; return y; }); }
+    while (H[n].length && (H[n].length > 1600 || now() - H[n][0][0] > 7 * 864e5)) H[n].shift();
+    const ks = Object.keys(H); if (ks.length > 20) delete H[ks.sort((x, y) => (H[x].at(-1) || [0])[0] - (H[y].at(-1) || [0])[0])[0]];
+    clearTimeout(hs); hs = setTimeout(() => { try { localStorage.meshHist = JSON.stringify(H); } catch (e) {} if (document.getElementById('grb') && !document.querySelector('#grn:focus') && !held) grUi(); }, 1500);
   };
-  const G = [[1, 'Заряд', '%', 0, 100], [2, 'Напруга', 'В'], [3, 'Зайнятість ефіру', '%', 0], [4, 'Передача вузла', '%', 0], [5, 'Температура', '°C'], [6, 'Вологість', '%', 0, 100]];
+  const G = [[5, '🌡 Температура', '°C'], [6, '💧 Вологість', '%', 0, 100], [7, '🧭 Тиск', 'гПа'], [1, '🔋 Заряд', '%', 0, 100], [2, '⚡ Напруга батареї', 'В'], [8, 'Напруга з датчика', 'В'], [9, 'Струм із датчика', 'мА'], [10, '💡 Світло', 'лк', 0], [11, '🌫 Якість повітря IAQ', '', 0], [12, 'CO₂', 'ppm'], [13, 'Пил PM2,5', 'мкг/м³', 0], [3, 'Зайнятість ефіру', '%', 0], [4, 'Передача вузла', '%', 0]];
+  const uk = v => String(v).replace('.', ',').replace('-', '−'), PT = {}; let held = 0;
   function line(a, [k, n, u, lo, hi], span) {
-    const t1 = now(), t0 = t1 - span, p = a.filter(r => r[k] !== null && r[0] >= t0); if (!p.length) return '';
+    const t1 = now(), t0 = t1 - span, p = a.filter(r => r[k] != null && r[0] >= t0); if (!p.length) return '';
     const v = p.map(r => r[k]), mn = Math.min(...v), mx = Math.max(...v), pad = Math.max((mx - mn) * .1, .05), A = lo ?? mn - pad, B = hi ?? mx + pad, x = t => 4 + (t - t0) / span * 332, y = q => 74 - (q - A) / (B - A || 1) * 66;
     let d = ''; p.forEach((r, i) => { d += (i && r[0] - p[i - 1][0] < 3 * 36e5 ? 'L' : 'M') + x(r[0]).toFixed(1) + ' ' + y(r[k]).toFixed(1); });
-    const q = t => span > 864e5 ? new Date(t).toLocaleDateString('uk', {day: 'numeric', month: 'short'}) : new Date(t).toTimeString().slice(0, 5);
-    return `<div class="box" style="margin:8px 0"><div style="display:flex;justify-content:space-between"><b>${n}</b><b>${v.at(-1)} ${u}</b></div><svg viewBox="0 0 340 92" width="100%"><path d="M4 8H336M4 41H336M4 74H336" stroke="#2A3A40"/><path d="${d}" fill="none" stroke="#5FD3B4" stroke-width="2" stroke-linejoin="round"/>${p.length < 60 ? p.map(r => `<circle cx="${x(r[0]).toFixed(1)}" cy="${y(r[k]).toFixed(1)}" r="2.5" fill="#5FD3B4"/>`).join('') : ''}<text x="4" y="88" fill="#8FA3AB" font-size="10">${q(t0)}</text><text x="336" y="88" fill="#8FA3AB" font-size="10" text-anchor="end">зараз</text></svg><div class="muted" style="font-size:12px">від ${mn} до ${mx} ${u}</div></div>`;
+    const q = t => span > 864e5 ? new Date(t).toLocaleDateString('uk', {day: 'numeric', month: 'short'}) : new Date(t).toTimeString().slice(0, 5), z = p.at(-1), lab = w => uk(+w.toFixed(B - A < 1 ? 2 : B - A < 20 ? 1 : 0));
+    PT[k] = p.map(r => [x(r[0]), y(r[k]), r[0], r[k], u]);
+    return `<div class="box" style="margin:8px 0"><div style="display:flex;justify-content:space-between;gap:8px"><b>${n}</b><b data-gv="${k}" data-now="${uk(z[k])} ${u}">${uk(z[k])} ${u}</b></div><svg viewBox="0 0 340 92" width="100%" data-gk="${k}" style="touch-action:pan-y;display:block"><path d="M4 8H336M4 41H336M4 74H336" stroke="#2A3A40"/><path d="${d}" fill="none" stroke="#5FD3B4" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>${p.length < 60 ? p.map(r => `<circle cx="${x(r[0]).toFixed(1)}" cy="${y(r[k]).toFixed(1)}" r="2.5" fill="#5FD3B4"/>`).join('') : ''}<circle cx="${x(z[0]).toFixed(1)}" cy="${y(z[k]).toFixed(1)}" r="4" fill="#5FD3B4" stroke="#1A2328" stroke-width="2"/><g class="gx" style="display:none"><path d="M0 4V74" stroke="#8FA3AB"/><circle r="4.5" fill="#E6EEF0" stroke="#1A2328" stroke-width="2"/></g><g fill="#8FA3AB" font-size="10"><text x="4" y="18">${lab(B)}</text><text x="4" y="71">${lab(A)}</text><text x="4" y="88">${q(t0)}</text><text x="170" y="88" text-anchor="middle">${q(t0 + span / 2)}</text><text x="336" y="88" text-anchor="end">зараз</text></g></svg><div class="muted" style="font-size:13px">найменше ${uk(mn)}, найбільше ${uk(mx)} ${u}${now() - z[0] > 36e5 ? ' · останні дані ' + X.ago(z[0]) : ''}</div></div>`;
   }
+  /** Торкнулися графіка або навели мишу — показуємо значення й час у цій точці. */
+  function touch(e) {
+    e.querySelectorAll('[data-gk]').forEach(s => { const l = PT[s.dataset.gk], g = s.querySelector('.gx'), v = e.querySelector(`[data-gv="${s.dataset.gk}"]`);
+      s.onpointerdown = s.onpointermove = w => { held = 1; const r = s.getBoundingClientRect(), m = (w.clientX - r.left) / r.width * 340, b = l.reduce((a, c) => Math.abs(c[0] - m) < Math.abs(a[0] - m) ? c : a); g.style.display = ''; g.firstChild.setAttribute('transform', `translate(${b[0]},0)`); g.lastChild.setAttribute('cx', b[0]); g.lastChild.setAttribute('cy', b[1]); v.textContent = new Date(b[2]).toLocaleString('uk', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}) + ' · ' + uk(b[3]) + ' ' + b[4]; };
+      s.onpointerleave = s.onpointercancel = () => { held = 0; g.style.display = 'none'; v.textContent = v.dataset.now; }; });
+  }
+  X.openGr = n => { gn = +n; X.go('gr'); };
+  X.grHas = n => !!(H[n] && H[n].length);
   let span = 864e5;
-  function grUi() { const e = document.getElementById('grb'); if (e) e.innerHTML = G.map(g => line(H[gn] || [], g, span)).join('') || '<p class="muted">За цей час даних немає. Вузли надсилають телеметрію зазвичай раз на пів години й рідше.</p>'; }
+  function grUi() { const e = document.getElementById('grb'); held = 0; if (e) e.innerHTML = (gn === X.my() && !(H[gn] || []).some(r => r[5] != null) ? '<p class="muted">Температури ще немає: під\'єднайте датчик за схемою у вкладці «🔧 Датчики» й увімкніть його там.</p>' : '') + G.map(g => line(H[gn] || [], g, span)).join('') || '<p class="muted">За цей час даних немає. Вузли надсилають телеметрію зазвичай раз на пів години й рідше.</p>'; if (e) touch(e); }
   X.renderGr = m => {
     const ks = Object.keys(H).filter(n => H[n].length).sort((a, b) => (+b === X.my()) - (+a === X.my()) || H[b].at(-1)[0] - H[a].at(-1)[0]); if (!ks.includes(String(gn))) gn = +ks[0] || 0;
-    m.insertAdjacentHTML('beforeend', `<div class="form"><select id="grn">${ks.map(n => `<option value="${n}" ${+n === gn ? 'selected' : ''}>${esc(nm(+n))}</option>`).join('') || '<option>даних ще немає</option>'}</select><div class="chips" style="padding:10px 0">${[[864e5, 'Доба'], [7 * 864e5, 'Тиждень']].map(([v, n]) => `<button class="chip ${v === span ? 'on' : ''}" data-grs="${v}">${n}</button>`).join('')}</div><div id="grb"></div><p class="muted">Записується, поки телефон підключений до вузла. Зберігається тиждень, лише в телефоні.</p></div>`);
+    m.insertAdjacentHTML('beforeend', `<div class="form"><select id="grn">${ks.map(n => `<option value="${n}" ${+n === gn ? 'selected' : ''}>${esc(nm(+n))}</option>`).join('') || '<option>даних ще немає</option>'}</select><div class="chips" style="padding:10px 0">${[[36e5, 'Година'], [6 * 36e5, '6 годин'], [864e5, 'Доба'], [7 * 864e5, 'Тиждень']].map(([v, n]) => `<button class="chip ${v === span ? 'on' : ''}" data-grs="${v}">${n}</button>`).join('')}</div><div id="grb"></div><button class="btn" id="grc">📤 Таблиця CSV</button><p class="muted">Торкніться графіка, щоб побачити значення й час. Записується, поки програму підключено до плати. Зберігається тиждень, лише на цьому пристрої.</p></div>`);
+    $('#grc').onclick = () => { const a = H[gn] || []; if (!a.length) return alert('Даних ще немає'); const c = G.filter(g => a.some(r => r[g[0]] != null)), t = ['Час', ...c.map(g => g[1].replace(/^[^А-ЯҐЄІЇA-Z]+/, '') + (g[2] ? ', ' + g[2] : ''))].map(q => '"' + q + '"').join(';') + '\n' + a.map(r => [new Date(r[0]).toLocaleString('uk').replace(',', ''), ...c.map(g => r[g[0]] == null ? '' : String(r[g[0]]).replace('.', ','))].join(';')).join('\n'); if (window.Android && Android.shareFile) Android.shareFile('mesh_grafiky.csv', '\uFEFF' + t); else shareTxt('CSV', t); };
     $('#grn').onchange = e => { gn = +e.target.value; grUi(); }; m.querySelectorAll('[data-grs]').forEach(b => b.onclick = () => { span = +b.dataset.grs; render(); }); grUi();
   };
 

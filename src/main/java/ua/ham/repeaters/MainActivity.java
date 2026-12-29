@@ -341,8 +341,12 @@ public class MainActivity extends Activity {
     }
     return true;
   }
+  private String meshPick;
+  private void free(Runnable r, int n) { new android.os.Handler(getMainLooper()).postDelayed(() -> { if (busy && n > 0) free(r, n - 1); else r.run(); }, 200); }
   void radio(String op, String json, int start, boolean narrow, int power) {
+    if (busy && meshOn && !op.equals("mesh")) { meshOn = false; free(() -> radio(op, json, start, narrow, power), 25); return; } // плата під'єдналася сама — поступається портом
     if (busy) { msg("Зачекайте: попередня операція ще триває", false); return; }
+    final String pick = op.equals("mesh") ? meshPick : null; if (op.equals("mesh") && json == null) meshPick = null;
     UsbManager um = (UsbManager) getSystemService(Context.USB_SERVICE);
     List<UsbSerialDriver> ds = UsbSerialProber.getDefaultProber().findAllDrivers(um);
     if (ds.isEmpty()) {
@@ -362,14 +366,14 @@ public class MainActivity extends Activity {
         return;
       }
     }
-    UsbSerialDriver drv = ds.get(0);
+    UsbSerialDriver d0 = ds.get(0); if (pick != null) for (UsbSerialDriver x : ds) if (pick.equals(x.getDevice().getDeviceName())) d0 = x; final UsbSerialDriver drv = d0;
     if (!um.hasPermission(drv.getDevice())) {
       Intent pi = new Intent(ACTION_USB).setPackage(getPackageName());
       int fl = Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0;
       BroadcastReceiver r = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
           unregisterReceiver(this);
-          if (i.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) radio(op, json, start, narrow, power);
+          if (i.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) { meshPick = pick; radio(op, json, start, narrow, power); }
           else msg("Доступ до USB не надано", true);
         }
       };
@@ -1311,6 +1315,13 @@ public class MainActivity extends Activity {
     }
     @JavascriptInterface public void espCancel() { espStop = true; }
     @JavascriptInterface public void meshStart() { notePerm(); radio("mesh", null, 0, false, 2); }
+    /** Послідовні порти, на яких може бути плата LoRa: [ім'я, код]. Кабелі рацій (CH340, PL2303) не чіпаємо. Порожньо, коли порт зайнятий. */
+    @JavascriptInterface public String meshUsb() {
+      JSONArray a = new JSONArray(); if (busy) return "null";
+      try { for (UsbSerialDriver x : UsbSerialProber.getDefaultProber().findAllDrivers((UsbManager) getSystemService(Context.USB_SERVICE))) { android.hardware.usb.UsbDevice d = x.getDevice(); int v = d.getVendorId(), p = d.getProductId(); if (v == 0x10C4 || v == 0x303A || v == 0x239A || v == 0x2886 || v == 0x1A86 && p == 0x55D4) a.put(new JSONArray().put(d.getDeviceName()).put(String.format("%04X:%04X", v, p))); } } catch (Exception ignored) {}
+      return a.toString();
+    }
+    @JavascriptInterface public void meshUsbStart(String name) { runOnUiThread(() -> { if (busy) return; meshPick = name; radio("mesh", null, 0, false, 2); }); }
     @JavascriptInterface public void meshSend(String b64) {
       byte[] d = android.util.Base64.decode(b64, 0);
       if (meshOn) { byte[] f = new byte[d.length + 4]; f[0] = (byte) 0x94; f[1] = (byte) 0xC3; f[2] = (byte) (d.length >> 8); f[3] = (byte) d.length; System.arraycopy(d, 0, f, 4, d.length); meshQ.add(f); }

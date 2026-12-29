@@ -197,7 +197,7 @@
     return s + '}\n';
   }
   const labX = window.labX = {};
-  window.__lab = {B, M, P, plan, sketch, svg};
+  window.labZoom = zoom; window.__lab = {B, M, P, plan, sketch, svg};
 
   // ---------- сторінки ----------
   const T = {plat: '🧩 Плати', cons: '🛠 Конструктор', sch: '📐 Схеми', mod: '🔌 Модулі', pj: '🧰 Проєкти', fl: '⚡ Прошити ESP32', ser: '🖥 Монітор порту', esp: 'ESP32', ard: 'Arduino', bas: '🧮 Основи'};

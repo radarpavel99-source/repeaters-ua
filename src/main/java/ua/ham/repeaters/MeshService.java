@@ -124,6 +124,11 @@ public class MeshService extends Service {
     java.io.ByteArrayOutputStream p = new java.io.ByteArrayOutputStream(); p.write(0x15); le(p, to); byte[] d = {0x08, (byte) 0x80, 0x02, 0x12, 7, 68, 76, 49, (byte) id, (byte) (id >> 8), (byte) (id >> 16), (byte) (id >> 24)}; p.write(0x22); p.write(d.length); p.write(d, 0, d.length); p.write(0x35); le(p, rnd); p.write(0x50); p.write(1); p.write(0x88); p.write(1); p.write(1);
     java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); byte[] b = p.toByteArray(); o.write(0x0a); o.write(b.length); o.write(b, 0, b.length); return o.toByteArray();
   }
+  /** AdminMessage.set_time_only самій платі: після перезапуску вона не знає, котра година. */
+  static byte[] timePkt(long to, long sec, long id) {
+    java.io.ByteArrayOutputStream p = new java.io.ByteArrayOutputStream(); p.write(0x15); le(p, to); p.write(0x22); p.write(10); p.write(8); p.write(6); p.write(0x12); p.write(6); p.write(0xdd); p.write(2); le(p, sec); p.write(0x35); le(p, id); p.write(0x50); p.write(1);
+    java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); o.write(0x0a); o.write(p.size()); o.write(p.toByteArray(), 0, p.size()); return o.toByteArray();
+  }
   static void le(java.io.ByteArrayOutputStream o, long v) { for (int i = 0; i < 4; i++) o.write((int) (v >> 8 * i) & 255); }
   static void got(long to, long id) { final MeshLink l = link; if (l == null) return; new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> l.send(gotPkt(to, id, new java.util.Random().nextInt() | 1)), 1500); }
 
@@ -134,19 +139,24 @@ public class MeshService extends Service {
       while (walk(u, p, u.length, f) > 0) {
         if (f.t != 2) continue;
         int[] q = {f.a}; int e = f.b; F g = new F();
-        if (f.n == 3) { while (walk(u, q, e, g) > 0) if (g.n == 1) my = g.v; }
+        if (f.n == 3) { while (walk(u, q, e, g) > 0) if (g.n == 1) my = g.v; final MeshLink l = link; if (ui == null && l != null && my != 0) new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> l.send(timePkt(my, System.currentTimeMillis() / 1000, new java.util.Random().nextInt() | 1)), 3000); }
         else if (f.n == 4) { long num = 0; String nm = null; while (walk(u, q, e, g) > 0) { if (g.n == 1) num = g.v; if (g.n == 2 && g.t == 2) nm = longName(u, g.a, g.b); } if (nm != null) names.put(num, nm); }
         else if (f.n == 2) {
           long from = 0, to = 0, ch = 0, id = 0, rs = 0, hs = -1, hl = 0; float sn = 0; boolean pki = false, mq = false, hn = false; int da = -1, db = 0; while (walk(u, q, e, g) > 0) { if (g.n == 1) from = g.v; if (g.n == 2) to = g.v; if (g.n == 6) id = g.v; if (g.n == 3 && g.t == 0) ch = g.v; if (g.n == 14) mq = g.v != 0; if (g.n == 12) rs = (int) g.v; if (g.n == 15) hs = g.v; if (g.n == 9) hl = g.v; if (g.n == 8) { sn = Float.intBitsToFloat((int) g.v); hn = true; } if (g.n == 17) pki = g.v != 0; if (g.n == 4 && g.t == 2) { da = g.a; db = g.b; } }
           if (da < 0) continue;
           int[] d = {da}; long port = 0; boolean emo = false; long src = 0; int xa = 0, xb = 0; while (walk(u, d, db, g) > 0) { if (g.n == 1) port = g.v; if (g.n == 8) emo = g.v != 0; if (g.n == 5) src = g.v; if (g.n == 2 && g.t == 2) { xa = g.a; xb = g.b; } }
           if (port == 4) { String nm = longName(u, xa, xb); if (nm != null) names.put(from, nm); }
-          if ((port == 1 || port == 8) && from != my && !mq && (pki || to == my || ch < 8 && (closed(c) >> ch & 1) == 1)) { // лише закриті канали й не з MQTT
+          if ((port == 1 || port == 8 || port == 10) && from != my && !mq && (pki || to == my || ch < 8 && (closed(c) >> ch & 1) == 1)) { // лише закриті канали й не з MQTT
             String who = who(c, from); if (port == 8) { int[] w = {xa}; String nm = ""; long ex = 0; while (walk(u, w, xb, g) > 0) { if (g.n == 6 && g.t == 2) nm = new String(u, g.a, g.b - g.a, StandardCharsets.UTF_8); if (g.n == 4) ex = g.v; } if (ex != 1) note(c, "📍 " + who, "Мітка на карті: " + nm); }
-            else { boolean again = src != 0 && !first(from + "/" + src); if (src == 0) first(from + "/" + id); if (src != 0 && id != 0 && ui == null && pki && to == my) got(from, id); if (again) continue; if (ui == null) unread++; String x = new String(u, xa, xb - xa, StandardCharsets.UTF_8); msg(c, to == my ? "d" + from : "c" + ch, "🕸 " + who + (to == my ? "" : " (група)"), emo ? "Реакція: " + x : x, hs > hl ? "🔁 через ретранслятор" : sig(c, rs, sn, hn)); } }
+            else { boolean again = src != 0 && !first(from + "/" + src); if (src == 0) first(from + "/" + id); if (src != 0 && id != 0 && ui == null && pki && to == my) got(from, id); if (again) continue; if (ui == null) unread++; String x = new String(u, xa, xb - xa, StandardCharsets.UTF_8); if (port == 10) x = sensor(x); msg(c, to == my ? "d" + from : "c" + ch, "🕸 " + who + (to == my ? "" : " (група)"), emo ? "Реакція: " + x : x, hs > hl ? "🔁 через ретранслятор" : sig(c, rs, sn, hn)); } }
         }
       }
     } catch (Exception ignored) {}
+  }
+  /** Те саме, що X.senMsg у застосунку: «Двері detected» → зрозумілий текст. */
+  static String sensor(String t) {
+    t = t.replace("\u0007", "").trim(); if (t.endsWith(" detected")) return "🚨 " + t.substring(0, t.length() - 9) + ": спрацював датчик";
+    if (t.endsWith(" state: 1") || t.endsWith(" state: 0")) return "ℹ " + t.substring(0, t.length() - 9) + (t.endsWith("1") ? ": спрацював" : ": спокійно"); return "🚨 " + t;
   }
   static String longName(byte[] u, int a, int b) { F g = new F(); int[] p = {a}; while (walk(u, p, b, g) > 0) if (g.n == 2 && g.t == 2) return new String(u, g.a, g.b - g.a, StandardCharsets.UTF_8); return null; }
 
