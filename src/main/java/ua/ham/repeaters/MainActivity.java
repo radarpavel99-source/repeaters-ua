@@ -1462,8 +1462,10 @@ public class MainActivity extends Activity {
     /** Висоти точок (м) за відкритими тайлами рельєфу Terrarium (AWS Open Data). */
     @JavascriptInterface public void meshClosed(int mask) { getSharedPreferences("mesh", 0).edit().putInt("closed", mask).apply(); }
     /** Чи є висоти для всіх точок у пам'яті телефона (тоді інтернет не потрібен). */
-    @JavascriptInterface public boolean elevHave(String json) {
-      try { JSONArray a = new JSONArray(json); for (int i = 0; i < a.length(); i++) { JSONArray p = a.getJSONArray(i); int[] t = txy(p.getDouble(0), p.getDouble(1), 12); if (!elevFile(12, t[0], t[1]).exists()) return false; } return true; } catch (Exception e) { return false; }
+    @JavascriptInterface public boolean elevHave(String json) { return elevHaveZ(json, 12); }
+    /** Те саме для рельєфу іншої детальності: z від 6 (грубо, великі відстані) до 12. */
+    @JavascriptInterface public boolean elevHaveZ(String json, int z) {
+      try { JSONArray a = new JSONArray(json); for (int i = 0; i < a.length(); i++) { JSONArray p = a.getJSONArray(i); int[] t = txy(p.getDouble(0), p.getDouble(1), z); if (!elevFile(z, t[0], t[1]).exists()) return false; } return true; } catch (Exception e) { return false; }
     }
     /** Завантажує рельєф області (відкриті дані AWS Terrain Tiles) для роботи без інтернету. */
     @JavascriptInterface public void areaGet(double la, double lo, double km) {
@@ -1483,12 +1485,13 @@ public class MainActivity extends Activity {
       }).start();
     }
     @JavascriptInterface public void areaStop() { areaOn = false; }
-    @JavascriptInterface public void elevations(String json) {
+    @JavascriptInterface public void elevations(String json) { elevationsZ(json, 12); }
+    @JavascriptInterface public void elevationsZ(String json, int z) {
       new Thread(() -> {
         try {
           JSONArray pts = new JSONArray(json), out = new JSONArray();
           java.util.HashMap<String, android.graphics.Bitmap> mem = new java.util.HashMap<>();
-          int z = 12, n = 1 << z;
+          int n = 1 << z;
           for (int i = 0; i < pts.length(); i++) {
             JSONArray p = pts.getJSONArray(i);
             double la = p.getDouble(0), lo = p.getDouble(1);

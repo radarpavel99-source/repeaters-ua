@@ -255,9 +255,9 @@ function setMark(r, s) {
 let _elev = null;
 function elevDone(a) { _elev && _elev.ok(a); }
 function elevFail(e) { _elev && _elev.fail(new Error(e)); }
-function getElev(pts) {
+function getElev(pts, z) {
   if (!(window.Android && Android.elevations)) return Promise.reject(new Error('Працює лише в Android-застосунку'));
-  return new Promise((ok, fail) => { _elev = {ok, fail}; Android.elevations(JSON.stringify(pts)); setTimeout(() => fail(new Error('тайм-аут')), 90000); });
+  return new Promise((ok, fail) => { _elev = {ok, fail}; if (z && z < 12 && Android.elevationsZ) Android.elevationsZ(JSON.stringify(pts), z); else Android.elevations(JSON.stringify(pts)); setTimeout(() => fail(new Error('тайм-аут')), 90000); });
 }
 function detailExtras(r) {
   const k = markOf(r);

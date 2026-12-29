@@ -37,12 +37,18 @@
     if (bi < 0 || bv <= -.78) return 0; let l = Jv(bv);
     if (deep && bv > 0) { const t = h[bi] - (bi * dx) ** 2 / (2 * RE); l += edge(h, dx, i0, h0, bi, t, lam, 0) + edge(h, dx, bi, t, i1, h1, lam, 0); } return l;
   }
+  /** Додаткові втрати за радіогоризонтом над гладкою Землею (Рекомендація МСЕ-R P.526, п. 3). h — висоти над середнім рельєфом траси. */
+  function round(d, f, h1, h2) {
+    const x = 2.188 * Math.cbrt(f) * 8500 ** (-2 / 3) * d, k = 9.575e-3 * f ** (2 / 3) * 8500 ** (-1 / 3), F = x >= 1.6 ? 11 + 10 * L10(x) - 17.6 * x : -20 * L10(x) - 5.6488 * x ** 1.425, G = h => { const B = k * h; return B > 2 ? 17.6 * Math.sqrt(B - 1.1) - 5 * L10(B - 1.1) - 8 : 20 * L10(B + .1 * B ** 3); };
+    return Math.max(0, -(F + G(h1) + G(h2)));
+  }
   /** SNR у кожній точці променів без поправки на забудову. */
   function field(el, km, o) {
     const dx = km * 1000 / ST, lam = 299.8 / o.f, N = -174 + 10 * L10(o.bw * 1000) + 6, out = new Float32Array(RAY * ST), h = new Float64Array(ST + 1);
     for (let a = 0; a < RAY; a++) {
-      h[0] = el[0]; for (let i = 1; i <= ST; i++) h[i] = el[1 + a * ST + i - 1]; const ha = h[0] + o.h;
-      for (let i = 1; i <= ST; i++) { const d = i * dx, hb = h[i] - d * d / (2 * RE) + o.rh, fs = 20 * L10(d / 1000) + 20 * L10(o.f) + 32.44, pe = 40 * L10(d) - 20 * L10(Math.max(1, o.h)) - 20 * L10(Math.max(1, o.rh)); out[a * ST + i - 1] = o.p + o.g + o.rg - Math.max(fs, pe) - edge(h, dx, 0, ha, i, hb, lam, 1) - N; }
+      h[0] = el[0]; for (let i = 1; i <= ST; i++) h[i] = el[1 + a * ST + i - 1]; const ha = h[0] + o.h; let sum = h[0];
+      for (let i = 1; i <= ST; i++) { const d = i * dx, hb = h[i] - d * d / (2 * RE) + o.rh, fs = 20 * L10(d / 1000) + 20 * L10(o.f) + 32.44, pe = 40 * L10(d) - 20 * L10(Math.max(1, o.h)) - 20 * L10(Math.max(1, o.rh)); avg = (sum += h[i]) / (i + 1), e1 = Math.max(o.h, ha - avg), e2 = Math.max(o.rh, h[i] + o.rh - avg);
+        let L = Math.max(fs, pe) + edge(h, dx, 0, ha, i, hb, lam, 1); if (d > 4124 * (Math.sqrt(e1) + Math.sqrt(e2))) L = Math.max(L, fs + round(d / 1000, o.f, e1, e2)); out[a * ST + i - 1] = o.p + o.g + o.rg - L - N; }
     } return out;
   }
   const look = (F, p) => { const d = dist(F.c, p); if (d > F.km) return null; const a = (Math.round(az(F.c, p) / 360 * RAY) % RAY + RAY) % RAY, i = Math.max(0, Math.min(ST - 1, Math.round(d / F.km * ST) - 1)); return F.snr[a * ST + i] + F.b; };
@@ -53,21 +59,28 @@
     for (let t = -60; t <= 25; t += .5) { let c = ((t - pr) / 10) ** 2; for (const m of M) { const q = m.p + t; if (!m.ok) c += q > o.lim ? hub((q - o.lim) / 8) : 0; else if (m.m === null) c += q < o.lim ? hub((q - o.lim) / 8) : 0; else c += m.cap && q > m.m ? 0 : hub((q - m.m) / 8); } if (c < best) { best = c; b = t; } }
     F.b = b; F.M = M.map(m => ({...m, q: m.p + b})); const E = F.M.filter(m => m.ok && m.m !== null && !(m.cap && m.q > m.m)); F.err = E.length ? E.reduce((s, m) => s + Math.abs(m.q - m.m), 0) / E.length : null; F.n = E.length; F.fail = F.M.filter(m => !m.ok).length; F.dif = b - pr;
   }
-  const pts = (c, km) => { const o = [[c.lat, c.lon]], k = Math.cos(c.lat * Math.PI / 180); for (let a = 0; a < RAY; a++) { const t = a / RAY * 2 * Math.PI; for (let i = 1; i <= ST; i++) { const d = km * i / ST / 111.195; o.push([+(c.lat + d * Math.cos(t)).toFixed(5), +(c.lon + d * Math.sin(t) / k).toFixed(5)]); } } return o; };
+  /** Точка на відстані d км за азимутом t (радіани), на кулі: на сотнях кілометрів плоска формула вже бреше. */
+  const go = (c, t, d) => { const R = Math.PI / 180, w = d / 6371, p = c.lat * R, s = Math.sin(p) * Math.cos(w) + Math.cos(p) * Math.sin(w) * Math.cos(t); return [+(Math.asin(s) / R).toFixed(5), +(c.lon + Math.atan2(Math.sin(t) * Math.sin(w) * Math.cos(p), Math.cos(w) - Math.sin(p) * s) / R).toFixed(5)]; };
+  const pts = (c, km, ray = RAY, st = ST) => { const o = [[c.lat, c.lon]]; for (let a = 0; a < ray; a++) for (let i = 1; i <= st; i++) o.push(go(c, a / ray * 2 * Math.PI, km * i / st)); return o; };
+  /** Детальність рельєфу за радіусом: до 40 км найкраща, далі грубіша, щоб квадратів карти лишалося близько сотні. */
+  const zoom = km => Math.max(6, Math.min(12, Math.floor(Math.log2(170900 / km)))), KMS = [3, 5, 10, 20, 30, 40, 50, 100, 200, 300, 500, 1000];
+  /** Чи можна рахувати: рельєф уже є або користувач дозволив завантажити. */
+  const allow = (cs, km) => { const A = window.Android, z = zoom(km); if (!A || !A.elevHave) return true; const q = JSON.stringify(cs.flatMap(c => pts(c, km, 72, 20))); return (z < 12 && A.elevHaveZ ? A.elevHaveZ(q, z) : A.elevHave(q)) || confirm(`Рельєфу цього району немає в пам'яті. Завантажити з інтернету${km > 40 ? ', до 15 МБ' : ''}? Потім він працюватиме без мережі. Сервер побачить квадрати карти приблизно ${Math.round(26290 / 2 ** z)} км, але не точні координати.`); };
+  const box = f => { const a = f.km / 111.195, l = Math.asin(Math.min(1, Math.sin(a * Math.PI / 180) / Math.cos(f.c.lat * Math.PI / 180))) * 180 / Math.PI; return [f.c.lat - a, f.c.lon - l, f.c.lat + a, f.c.lon + l]; };
   const EL = {}; let run = 0;
   async function terrain(c, km, say) {
-    const key = [r5(c.lat), r5(c.lon), km].join(); if (EL[key]) return EL[key]; const P = pts(c, km), out = [], n = 4800;
-    for (let i = 0; i < P.length; i += n) { say(Math.round(i / P.length * 100)); out.push(...await getElev(P.slice(i, i + n))); } if (out.length !== P.length || out.some(v => typeof v !== 'number')) throw new Error('рельєф неповний'); const ks = Object.keys(EL); if (ks.length > 9) delete EL[ks[0]]; return EL[key] = out;
+    const key = [r5(c.lat), r5(c.lon), km].join(); if (EL[key]) return EL[key]; const P = pts(c, km), out = [], n = 4800, z = zoom(km);
+    for (let i = 0; i < P.length; i += n) { say(Math.round(i / P.length * 100)); out.push(...await getElev(P.slice(i, i + n), z)); } if (z < 12) out[0] = (await getElev([P[0]], 12))[0]; /* висота самої антени — точна */ if (out.length !== P.length || out.some(v => typeof v !== 'number')) throw new Error('рельєф неповний'); for (let i = 0; i < out.length; i++) if (out[i] < -30) out[i] = 0; /* дно моря */ const ks = Object.keys(EL); if (ks.length > 9) delete EL[ks[0]]; return EL[key] = out;
   }
 
   // ---------- малювання ----------
   let Z = null, layer = null;
   function paint(fs, lim) {
-    const k = c => Math.cos(c.lat * Math.PI / 180), b = fs.map(f => [f.c.lat - f.km / 111.195, f.c.lon - f.km / 111.195 / k(f.c), f.c.lat + f.km / 111.195, f.c.lon + f.km / 111.195 / k(f.c)]);
+    const b = fs.map(box);
     const B = [Math.min(...b.map(x => x[0])), Math.min(...b.map(x => x[1])), Math.max(...b.map(x => x[2])), Math.max(...b.map(x => x[3]))], C = document.createElement('canvas'), n = C.width = C.height = fs.length > 1 ? 440 : 400, g = C.getContext('2d'), I = g.createImageData(n, n), my = l => Math.log(Math.tan(Math.PI / 4 + l * Math.PI / 360)), y1 = my(B[2]), y0 = my(B[0]);
     const rgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)), RG = CL.map(c => [c[0], rgb(c[1])]); let cnt = 0;
-    for (let y = 0; y < n; y++) { const lat = (Math.atan(Math.exp(y1 + (y0 - y1) * (y + .5) / n)) * 2 - Math.PI / 2) * 180 / Math.PI; for (let x = 0; x < n; x++) { const p = {lat, lon: B[1] + (B[3] - B[1]) * (x + .5) / n}; let m = -99; for (const f of fs) { const dy = (lat - f.c.lat) * 111.195, dxk = (p.lon - f.c.lon) * 111.195 * k(f.c), d = Math.hypot(dxk, dy); if (d > f.km) continue; const a = (Math.round(Math.atan2(dxk, dy) / 2 / Math.PI * RAY) + RAY) % RAY, i = Math.max(0, Math.min(ST - 1, Math.round(d / f.km * ST) - 1)), q = f.snr[a * ST + i] + f.b - lim; if (q > m) m = q; } const c = RG.find(r => m >= r[0]); if (c) { cnt++; I.data.set([...c[1], 155], (y * n + x) * 4); } } }
-    g.putImageData(I, 0, 0); const mid = (B[0] + B[2]) / 2 * Math.PI / 180; return {url: C.toDataURL(), B: [[B[0], B[1]], [B[2], B[3]]], km2: cnt / n / n * (B[2] - B[0]) * (B[3] - B[1]) * 111.195 ** 2 * Math.cos(mid)};
+    for (let y = 0; y < n; y++) { const lat = (Math.atan(Math.exp(y1 + (y0 - y1) * (y + .5) / n)) * 2 - Math.PI / 2) * 180 / Math.PI; for (let x = 0; x < n; x++) { const p = {lat, lon: B[1] + (B[3] - B[1]) * (x + .5) / n}; let m = -99; for (const f of fs) { const d = dist(f.c, p); if (d > f.km) continue; const a = Math.round(az(f.c, p) / 360 * RAY) % RAY, i = Math.max(0, Math.min(ST - 1, Math.round(d / f.km * ST) - 1)), q = f.snr[a * ST + i] + f.b - lim; if (q > m) m = q; } const c = RG.find(r => m >= r[0]); if (c) { cnt += Math.cos(lat * Math.PI / 180) ** 2; I.data.set([...c[1], 155], (y * n + x) * 4); } } }
+    g.putImageData(I, 0, 0); return {url: C.toDataURL(), B: [[B[0], B[1]], [B[2], B[3]]], km2: cnt / n / n * (y1 - y0) * (B[3] - B[1]) * Math.PI / 180 * 6371 ** 2};
   }
   function show(zoom) {
     if (layer) { try { layer.remove(); } catch (e) {} layer = null; } if (!Z && X.map && X.map.__lg) { try { X.map.__lg.remove(); } catch (e) {} X.map.__lg = null; } if (!Z || !X.map || !document.getElementById('mmap')) return; layer = L.layerGroup().addTo(X.map);
@@ -101,30 +114,32 @@
     b.innerHTML = `<div class="box"><div style="display:flex;justify-content:space-between;align-items:center"><b>📡 Зона покриття</b><button class="chip" id="cvx">✕</button></div>
       <label>Звідки рахувати</label>${sel('cvk', [...pos.map(n => [n, (+n === X.my() ? '★ ' : '') + nm(+n) + (blur(nodes[n]) ? ' (місце приблизне)' : '')]), ...(pos.length > 1 ? [['all', `Уся мережа разом (до 8 вузлів)`]] : []), ['me', '📍 Де я зараз'], ['pt', '📌 Своя точка на карті'], ['c', '✛ Центр карти']], k)}
       <button class="btn" id="cvpt" style="margin-top:8px">📌 Поставити точку на карті</button><div class="muted" id="cvh1" style="margin:6px 0"></div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div><label>Антена вузла над землею, м</label>${inp('cvh', '')}</div><div><label>Підсилення антени, dBi</label>${inp('cvg', '')}</div><div><label>Потужність, дБм</label>${inp('cvp', '')}</div><div><label>Радіус</label>${sel('cvr', [[3, '3 км'], [5, '5 км'], [10, '10 км'], [20, '20 км'], [40, '40 км']], G.km)}</div><div><label>Антена другого вузла, м</label>${inp('cvrh', G.rh)}</div><div><label>Її підсилення, dBi</label>${inp('cvrg', G.rg)}</div></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div><label>Антена вузла над землею, м</label>${inp('cvh', '')}</div><div><label>Підсилення антени, dBi</label>${inp('cvg', '')}</div><div><label>Потужність, дБм</label>${inp('cvp', '')}</div><div><label>Радіус</label>${sel('cvr', KMS.map(k => [k, k + ' км']), G.km)}</div><div><label>Антена другого вузла, м</label>${inp('cvrh', G.rh)}</div><div><label>Її підсилення, dBi</label>${inp('cvrg', G.rg)}</div></div>
       <label>Навколо здебільшого</label>${sel('cve', Object.entries(ENV).map(([a, x]) => [a, x[0]]), G.env)}
       <label>Режим LoRa</label>${sel('cvm', [...(own ? [['own', `${own[2]}: SF${own[0]}, ${own[1]} кГц`]] : []), ...Object.entries(PR).map(([a, x]) => [a, `${x[2]} (SF${x[0]})`])], pre)}
       <button class="btn pri" id="cvgo" style="margin-top:12px">Показати зону</button><div id="cvo" style="margin-top:10px"></div></div>`;
     const load = () => { const q = {h: $('#cvk').value === 'all' ? 5 : 2, g: 2, p: P0(), ...(sv.n || {})[$('#cvk').value]}; $('#cvh').value = q.h; $('#cvg').value = q.g; $('#cvp').value = q.p; };
-    load(); const store = () => { const id = $('#cvk').value; sv.k = id; sv.n = sv.n || {}; if (id !== 'c') sv.n[id] = {h: num('cvh', 2, .5, 500), g: num('cvg', 2, -10, 30), p: num('cvp', 14, 0, 37)}; sv.g = {rh: num('cvrh', 1.5, .5, 500), rg: num('cvrg', 2, -10, 30), env: $('#cve').value, km: +$('#cvr').value, pre: $('#cvm').value === 'own' ? 0 : +$('#cvm').value}; localStorage.meshCov = JSON.stringify(sv); };
+    load(); const store = () => { const id = $('#cvk').value; sv.k = id; sv.n = sv.n || {}; if (id !== 'c') sv.n[id] = {h: num('cvh', 2, .5, 20000), g: num('cvg', 2, -10, 30), p: num('cvp', 14, 0, 37)}; sv.g = {rh: num('cvrh', 1.5, .5, 20000), rg: num('cvrg', 2, -10, 30), env: $('#cve').value, km: +$('#cvr').value, pre: $('#cvm').value === 'own' ? 0 : +$('#cvm').value}; localStorage.meshCov = JSON.stringify(sv); };
     const chg = () => { load(); arm = $('#cvk').value === 'pt' && !covPin.get(); pin(); hint(); }; $('#cvk').onchange = chg; $('#cvpt').onclick = () => { $('#cvk').value = 'pt'; load(); arm = true; pin(); hint(); }; arm = $('#cvk').value === 'pt' && !covPin.get(); pin(); hint(); $('#cvx').onclick = () => { run++; Z = null; arm = false; show(); b.innerHTML = ''; pin(); }; $('#cvgo').onclick = () => { store(); calc(pos, sv); }; if (Z) info(); if (go) $('#cvgo').click(); else if (arm) hint(); else b.scrollIntoView();
   };
   async function calc(pos, sv) {
     const id = $('#cvk').value, me0 = ++run, out = t => { const e = $('#cvo'); if (e && me0 === run) e.innerHTML = t; }, w = $('#cvm').value === 'own' ? sf() : PR[$('#cvm').value], km = +$('#cvr').value;
-    const base = {f: [2, 14].includes(reg()) ? 433.5 : reg() === 1 ? 915 : 868, bw: w[1], lim: LIM[w[0]], rh: num('cvrh', 1.5, .5, 500), rg: num('cvrg', 2, -10, 30), env: $('#cve').value}, now = {h: num('cvh', 2, .5, 500), g: num('cvg', 2, -10, 30), p: num('cvp', 14, 0, 37)};
+    const base = {f: [2, 14].includes(reg()) ? 433.5 : reg() === 1 ? 915 : 868, bw: w[1], lim: LIM[w[0]], rh: num('cvrh', 1.5, .5, 20000), rg: num('cvrg', 2, -10, 30), env: $('#cve').value}, now = {h: num('cvh', 2, .5, 20000), g: num('cvg', 2, -10, 30), p: num('cvp', 14, 0, 37)};
     const T = id === 'all' ? pos.filter(n => blur(nodes[n]) <= .15).slice(0, 8).map(n => ({c: place(n), o: {...base, ...now, ...(+n === X.my() || (sv.n || {})[n] ? (sv.n || {})[n] : {})}})) : [{c: place(id), o: {...base, ...now}}]; if (id === 'pt' && !T[0].c) { arm = true; hint(); return; } if (!T.length || !T[0].c) return out('<p>Немає вузлів із точним місцем.</p>');
-    if (window.Android && Android.elevHave) { const q = []; for (const t of T) { const n = Math.ceil(km / 2.5), s = km / n / 111.195, c = Math.cos(t.c.lat * Math.PI / 180); for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) if (Math.hypot(i, j) <= n) q.push([t.c.lat + i * s, t.c.lon + j * s / c]); } if (!Android.elevHave(JSON.stringify(q)) && !confirm('Рельєфу цього району немає в телефоні. Завантажити з інтернету? Сервер побачить квадрати карти приблизно 6 км, але не точні координати й не назви вузлів.')) return; }
+    if (!allow(T.map(t => t.c), km)) return;
     try {
       const fs = []; for (const [i, t] of T.entries()) { const el = await terrain(t.c, km, p => out(`<p class="muted">Рельєф${T.length > 1 ? ` ${i + 1} з ${T.length}` : ''}: ${p}%</p>`)); if (me0 !== run) return; out('<p class="muted">Рахую…</p>'); await new Promise(r => setTimeout(r, 20)); const F = {c: t.c, name: t.c.name, km, snr: field(el, km, t.o)}; fit(F, t.o); fs.push(F); }
       if (me0 !== run) return; Z = {fs, o: base, mode: w[2], im: paint(fs, base.lim)}; show(true); info(); const mm = document.getElementById('mmap'); if (mm) mm.scrollIntoView({block: 'start'});
     } catch (e) { out(`<p>⚠ Не вдалося: ${esc(e.message)}. Завантажене збереглося, натисніть ще раз.</p>`); }
   }
+  /** Крок розрахунку — 1/160 радіуса: для малої зони великий радіус надто грубий. */
+  const small = (far, km) => { const b = KMS.find(k => k >= Math.max(3, Math.max(far, km / ST) * 1.4)); return km > 5 && far < km * .1 && b < km ? b : 0; };
   function info() {
     const e = $('#cvo'); if (!e || !Z) return; const {fs, o, im} = Z, n = fs.reduce((s, f) => s + f.n, 0), bad = fs.reduce((s, f) => s + f.fail, 0), F = fs[0]; let far = 0, edgeN = 0; const R = [];
     for (const f of fs) for (let a = 0; a < RAY; a++) { let r = 0; for (let i = 0; i < ST; i++) if (f.snr[a * ST + i] + f.b >= o.lim) r = (i + 1) / ST * f.km; R.push(r); if (r > far) far = r; if (r >= f.km * .99) edgeN++; } R.sort((a, b) => a - b);
     const err = fs.filter(f => f.err !== null), avg = err.length ? err.reduce((s, f) => s + f.err * f.n, 0) / n : 0;
     e.innerHTML = `<div style="display:flex;gap:12px;flex-wrap:wrap;font-size:13px">${CL.map(c => `<span><span style="color:${c[1]}">■</span> ${c[2]}</span>`).join('')}<span class="muted">без кольору — немає</span></div>
-      <p style="margin:8px 0">Площа: <b>${im.km2 < 10 ? im.km2.toFixed(1) : Math.round(im.km2)} км²</b>. Найдалі: <b>${far.toFixed(1)} км</b>, зазвичай ${R[R.length >> 1].toFixed(1)} км.${edgeN > RAY * .05 ? ' Зона виходить за край: збільште радіус.' : ''}</p>
+      <p style="margin:8px 0">Площа: <b>${im.km2 < 10 ? im.km2.toFixed(1) : Math.round(im.km2)} км²</b>. Найдалі: <b>${far.toFixed(1)} км</b>, зазвичай ${R[R.length >> 1].toFixed(1)} км.${edgeN > RAY * .05 ? ' Зона виходить за край: збільште радіус.' : ''}${small(far, F.km) ? ` Зона значно менша за радіус: виберіть ${small(far, F.km)} км, буде точніше.` : ''}</p>
       <p style="margin:8px 0">${n || bad ? `✓ <b>Підігнано під ваш сигнал</b>: вимірів ${n}${bad ? `, місць без відповіді ${bad}` : ''}.${n ? ` Середня похибка ${avg.toFixed(0)} дБ.` : ''}${fs.length === 1 ? Math.abs(F.dif) < 3 ? ' Прогноз майже збігся.' : ` Сигнал ${F.dif < 0 ? 'слабший' : 'кращий'} за типовий на ${Math.abs(F.dif).toFixed(0)} дБ.` : ''}${n + bad < 5 ? ' Вимірів ще мало, тому зона приблизна.' : ''}` : '⚠ <b>Лише прогноз</b>: вимірів для цього місця ще немає. Пройдіться з вузлом: застосунок сам запише сигнал прямих пакетів. Швидше буде через вкладку «📶 Дальність».'}</p>
       ${fs.some(f => f.c.blur) ? `<p style="margin:8px 0">⚠ Вузол передає приблизне місце, похибка до ${fs.find(f => f.c.blur).c.blur.toFixed(1)} км. Зона може бути зсунута.</p>` : ''}
       <p class="muted">Дотик до карти — прогноз у цій точці, звідти ж можна перерахувати. Кружечки — виміряний сигнал. Рельєф враховано, окремі будинки й дерева — ні. ${Z.mode}, потрібен SNR від ${o.lim} дБ.</p>${S.length ? `<button class="chip" id="cvc">🗑 Стерти журнал сигналу (${S.length})</button>` : ''}`;
@@ -132,6 +147,6 @@
   }
   const rm = X.renderMap; X.renderMap = m => { rm(m); layer = null; X.map.on('click', tap); $('#mcov').onclick = () => X.covOpen(); show(); };
   const rr = X.renderRng; X.renderRng = m => { rr(m); const g = document.getElementById('rgm'); if (g) { g.insertAdjacentHTML('afterend', '<div class="form"><button class="btn pri" id="rgz">📡 Зона покриття за цими вимірами</button></div>'); $('#rgz').onclick = () => { const k = $('#rgn').value; if (!nodes[k] || !nodes[k].lat) return alert('Цей вузол не передає свого місця, тому зону від нього не порахувати.'); X.go('map'); X.covOpen(k); }; } };
-  window.__cov = {terrain, paint, CL, ENV, PR, LIM, reg, sf, P0, blur, colM, word,field, fit, links, look, edge, calc, get Z() { return Z; }, get S() { return S; }, RAY, ST};
+  window.__cov = {allow, KMS, small, round, box, terrain, paint, CL, ENV, PR, LIM, reg, sf, P0, blur, colM, word,field, fit, links, look, edge, calc, get Z() { return Z; }, get S() { return S; }, RAY, ST};
   if (typeof CHANGES === 'object') CHANGES['7.9'] = ['📡 Мештастік → Карта → «Зона покриття»: де вузол чути впевнено, добре й на межі. Враховано рельєф, антену, потужність і режим LoRa', 'Зона сама підлаштовується під виміряний сигнал: застосунок записує силу прямих пакетів, поки ви ходите чи їдете', 'Можна приміряти нове місце для вузла або побачити зону всієї мережі'];
 })();
