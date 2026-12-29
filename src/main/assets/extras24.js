@@ -133,7 +133,7 @@ guanzi008/uv-k10pro-firmware|K10 Pro (guanzi008)|Експериментальн�
   }
   /** Файли з телефона → {імена}, далі розбирає Java. */
   const local = (mode, cb) => { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.accept = '.bin,.zip,application/octet-stream,application/zip,*/*'; i.onchange = async () => { if (!i.files.length) return; if (!droid('fwPut')) return alert('Працює лише в застосунку на телефоні'); Android.fwClear(); for (const f of i.files) { if (f.size > 40 << 20) return alert(f.name + ': завеликий файл'); const u = new Uint8Array(await f.arrayBuffer()), p = []; for (let j = 0; j < u.length; j += 24576) p.push(btoa(String.fromCharCode.apply(null, u.subarray(j, j + 24576)))); const e = Android.fwPut(f.name, p.join('')); if (e) return alert(e); } const j = JSON.parse(Android.fwLocal(mode)); if (!j) return alert('Не вдалося розібрати файл'); cb(i.files.length > 1 ? 'набір файлів' : i.files[0].name, j); }; i.click(); };
-  window.__cat = {draw, local, ATS, RAD, st, find, open, take, radPick, plain, badF};
+  window.__cat = {get, draw, local, ATS, RAD, st, find, open, take, radPick, plain, badF};
   const search = (k, m) => { const i = $$('catq-' + k); if (i) i.oninput = () => { st(k).q = i.value; draw(k); }; draw(k); };
   window.__catBox = k => `<input id="catq-${k}" placeholder="Пошук: назва або можливість" value="${esc(st(k).q)}"><div id="cat-${k}" style="margin-top:8px"></div>`; window.__catBind = search;
   const TG = 'https://t.me/westhamradio', tg = '<button class="btn" data-tg="1" style="margin:10px 0">📣 Telegram-канал West Ham Radio</button>', bindTg = m => m.querySelectorAll('[data-tg]').forEach(b => b.onclick = () => droid('openUrl') ? Android.openUrl(TG) : window.open(TG)); window.__tg = {tg, bindTg};

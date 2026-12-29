@@ -345,7 +345,7 @@
     if (h === seenHtml && e.innerHTML) return; seenHtml = h; e.innerHTML = h; bindPick(e); const nk = $('#mnk'); if (nk) nk.onclick = () => Android.noteOpen(); e.querySelectorAll('[data-mk]').forEach(b => b.onclick = () => openConv(b.dataset.mk, +b.dataset.mj)); e.querySelectorAll('[data-pvf]').forEach(b => b.onclick = () => X.fixPriv()); const c = $('#mcn'); if (c) c.onclick = () => { if (lk && can('meshAgain')) { rlog = []; autoT = Date.now(); return Android.meshAgain(); } const k = mine(); if (k) { dial(k[0]); upd(); } else X.go('con'); };
   }
   let jump = 0; function openConv(k, t) { conv = k; re = null; plus = false; jump = t || 0; if (k[0] === 'c') { chSel = +k.slice(1); localStorage.meshCh = chSel; } sub = localStorage.meshSub = 'chat'; tab = 'more'; msub = 'mesh'; render(); }
-  X.openChat = openConv; X.redraw = () => upd();
+  X.openChat = openConv; X.redraw = X.refresh = () => upd();
   // ---------- розмова ----------
   function fillConv() {
     const e = document.getElementById('mls'); if (!e) return; const n = dmN(conv), o = nodes[n] || {}; let ch = false; if (!away()) for (const m of V()) if (m.u && keyOf(m) === conv) { delete m.u; ch = true; } if (ch) { save(); badge(); } if (!away()) markRead(V().filter(m => m.nr && keyOf(m) === conv));
