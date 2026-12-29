@@ -98,7 +98,7 @@ public class MainActivity extends Activity {
     setContentView(web);
     sdrPlug = b == null && sdrPlugIn(getIntent()); live = this; if (getIntent() != null && getIntent().getStringExtra("air") != null) AirAlarm.pending = getIntent().getStringExtra("air");
     String t0 = getIntent() != null ? getIntent().getStringExtra("tab") : null;
-    web.loadUrl("file:///android_asset/index.html" + (t0 != null ? "#" + t0 : ""));
+    web.loadUrl("file:///android_asset/index.html" + (t0 != null ? "#" + t0 + (getIntent().getStringExtra("chat") != null ? "=" + getIntent().getStringExtra("chat") : "") : ""));
     tts = new android.speech.tts.TextToSpeech(this, st -> { if (st == android.speech.tts.TextToSpeech.SUCCESS) tts.setLanguage(new java.util.Locale("uk", "UA")); });
     Reminders.createChannel(this);
   }
@@ -210,7 +210,7 @@ public class MainActivity extends Activity {
   void meshOff() { meshOn = false; }
   @Override protected void onResume() { super.onResume(); MeshService.visible = true; }
   @Override protected void onPause() { MeshService.visible = false; super.onPause(); }
-  @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if (sdrPlugIn(i)) { if (sdrK.want) sdrK.plugged(); else js("sdrPlug()"); } if (i.getStringExtra("air") != null) { AirAlarm.pending = ""; js("airFire(" + JSONObject.quote(i.getStringExtra("air")) + ")"); } if ("mesh".equals(i.getStringExtra("tab"))) js("openMesh()"); }
+  @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if (sdrPlugIn(i)) { if (sdrK.want) sdrK.plugged(); else js("sdrPlug()"); } if (i.getStringExtra("air") != null) { AirAlarm.pending = ""; js("airFire(" + JSONObject.quote(i.getStringExtra("air")) + ")"); } if ("mesh".equals(i.getStringExtra("tab"))) js("openMesh(" + (i.getStringExtra("chat") == null ? "" : JSONObject.quote(i.getStringExtra("chat"))) + ")"); }
   @Override protected void onDestroy() {
     if (live == this) live = null;
     if (MeshService.ui == this) MeshService.ui = null;
@@ -1336,7 +1336,9 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void meshTick() { MeshService.watch.tick(System.currentTimeMillis(), MeshService.out(MainActivity.this)); MeshService.status(MainActivity.this, false); }
     @JavascriptInterface public void meshUnread(int n) { MeshService.unread = n; MeshService.status(MainActivity.this, true); }
     @JavascriptInterface public void meshLinkState(boolean on) { MeshService.linkState(MainActivity.this, on); }
-    @JavascriptInterface public void meshMsg(String key, String t, String x) { MeshService.msg(MainActivity.this, key, t, x); }
+    @JavascriptInterface public void meshMsg(String key, String t, String x, String sig) { MeshService.msg(MainActivity.this, key, t, x, sig); }
+    /** Межа, нижче якої радіо не розбирає сигнал на вибраній швидкості. */
+    @JavascriptInterface public void meshLim(double snr) { getSharedPreferences("mesh", 0).edit().putInt("lim", (int) Math.round(snr * 10)).apply(); }
     @JavascriptInterface public void meshSeen(String key) { MeshService.seen(MainActivity.this, key); }
     @JavascriptInterface public boolean noteOk() { return MeshService.canNote(MainActivity.this); }
     @JavascriptInterface public void noteOpen() { runOnUiThread(() -> { try { startActivity(new Intent("android.settings.APP_NOTIFICATION_SETTINGS").putExtra("android.provider.extra.APP_PACKAGE", getPackageName())); } catch (Exception e) { js("alert('Відкрийте налаштування телефона → Застосунки → Репітери → Сповіщення й увімкніть їх.')"); } }); }
