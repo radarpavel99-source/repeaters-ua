@@ -42,13 +42,19 @@
     const x = 2.188 * Math.cbrt(f) * 8500 ** (-2 / 3) * d, k = 9.575e-3 * f ** (2 / 3) * 8500 ** (-1 / 3), F = x >= 1.6 ? 11 + 10 * L10(x) - 17.6 * x : -20 * L10(x) - 5.6488 * x ** 1.425, G = h => { const B = k * h; return B > 2 ? 17.6 * Math.sqrt(B - 1.1) - 5 * L10(B - 1.1) - 8 : 20 * L10(B + .1 * B ** 3); };
     return Math.max(0, -(F + G(h1) + G(h2)));
   }
+  /** Повні втрати, дБ. t1, t2 — висоти антен над середнім рельєфом траси: гора працює як висока щогла, але перші 10 м нерівностей не рахуємо. */
+  function total(d, f, h1, h2, t1, t2, ed) {
+    const e1 = Math.max(h1, t1), e2 = Math.max(h2, t2), fs = 20 * L10(d / 1000) + 20 * L10(f) + 32.44, pe = 40 * L10(d) - 20 * L10(Math.max(1, h1, t1 - 10)) - 20 * L10(Math.max(1, h2, t2 - 10)); let L = Math.max(fs, pe) + ed;
+    if (d > 4124 * (Math.sqrt(e1) + Math.sqrt(e2))) L = Math.max(L, fs + round(d / 1000, f, e1, e2)); return L;
+  }
+  /** Втрати траси за профілем висот h із кроком dx, м. */
+  function loss(h, dx, ha, hb, f) { const n = h.length - 1, d = n * dx; let s = 0; for (const v of h) s += v; s /= n + 1; return total(d, f, ha, hb, h[0] + ha - s, h[n] + hb - s, edge(h, dx, 0, h[0] + ha, n, h[n] - d * d / (2 * RE) + hb, 299.8 / f, 1)); }
   /** SNR у кожній точці променів без поправки на забудову. */
   function field(el, km, o) {
     const dx = km * 1000 / ST, lam = 299.8 / o.f, N = -174 + 10 * L10(o.bw * 1000) + 6, out = new Float32Array(RAY * ST), h = new Float64Array(ST + 1);
     for (let a = 0; a < RAY; a++) {
       h[0] = el[0]; for (let i = 1; i <= ST; i++) h[i] = el[1 + a * ST + i - 1]; const ha = h[0] + o.h; let sum = h[0];
-      for (let i = 1; i <= ST; i++) { const d = i * dx, hb = h[i] - d * d / (2 * RE) + o.rh, fs = 20 * L10(d / 1000) + 20 * L10(o.f) + 32.44, pe = 40 * L10(d) - 20 * L10(Math.max(1, o.h)) - 20 * L10(Math.max(1, o.rh)); avg = (sum += h[i]) / (i + 1), e1 = Math.max(o.h, ha - avg), e2 = Math.max(o.rh, h[i] + o.rh - avg);
-        let L = Math.max(fs, pe) + edge(h, dx, 0, ha, i, hb, lam, 1); if (d > 4124 * (Math.sqrt(e1) + Math.sqrt(e2))) L = Math.max(L, fs + round(d / 1000, o.f, e1, e2)); out[a * ST + i - 1] = o.p + o.g + o.rg - L - N; }
+      for (let i = 1; i <= ST; i++) { const d = i * dx, hb = h[i] - d * d / (2 * RE) + o.rh, avg = (sum += h[i]) / (i + 1), L = total(d, o.f, o.h, o.rh, ha - avg, h[i] + o.rh - avg, edge(h, dx, 0, ha, i, hb, lam, 1)); out[a * ST + i - 1] = o.p + o.g + o.rg - L - N; }
     } return out;
   }
   const look = (F, p) => { const d = dist(F.c, p); if (d > F.km) return null; const a = (Math.round(az(F.c, p) / 360 * RAY) % RAY + RAY) % RAY, i = Math.max(0, Math.min(ST - 1, Math.round(d / F.km * ST) - 1)); return F.snr[a * ST + i] + F.b; };
@@ -147,6 +153,6 @@
   }
   const rm = X.renderMap; X.renderMap = m => { rm(m); layer = null; X.map.on('click', tap); $('#mcov').onclick = () => X.covOpen(); show(); };
   const rr = X.renderRng; X.renderRng = m => { rr(m); const g = document.getElementById('rgm'); if (g) { g.insertAdjacentHTML('afterend', '<div class="form"><button class="btn pri" id="rgz">📡 Зона покриття за цими вимірами</button></div>'); $('#rgz').onclick = () => { const k = $('#rgn').value; if (!nodes[k] || !nodes[k].lat) return alert('Цей вузол не передає свого місця, тому зону від нього не порахувати.'); X.go('map'); X.covOpen(k); }; } };
-  window.__cov = {allow, KMS, small, round, box, terrain, paint, CL, ENV, PR, LIM, reg, sf, P0, blur, colM, word,field, fit, links, look, edge, calc, get Z() { return Z; }, get S() { return S; }, RAY, ST};
+  window.__cov = {loss, allow, KMS, small, round, box, terrain, paint, CL, ENV, PR, LIM, reg, sf, P0, blur, colM, word,field, fit, links, look, edge, calc, get Z() { return Z; }, get S() { return S; }, RAY, ST};
   if (typeof CHANGES === 'object') CHANGES['7.9'] = ['📡 Мештастік → Карта → «Зона покриття»: де вузол чути впевнено, добре й на межі. Враховано рельєф, антену, потужність і режим LoRa', 'Зона сама підлаштовується під виміряний сигнал: застосунок записує силу прямих пакетів, поки ви ходите чи їдете', 'Можна приміряти нове місце для вузла або побачити зону всієї мережі'];
 })();
