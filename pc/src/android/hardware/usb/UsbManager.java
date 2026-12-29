@@ -8,8 +8,9 @@ import org.usb4java.*;
 import ua.ham.repeaters.pc.Host;
 
 public class UsbManager {
+  static { ua.ham.repeaters.pc.Natives.serial(); }
   public static final String EXTRA_PERMISSION_GRANTED = "ok", ACTION_USB_DEVICE_ATTACHED = "usb+"; static org.usb4java.Context ctx; static String bad; final Map<String, UsbDevice> known = new HashMap<>();
-  public static synchronized boolean lib() { if (ctx == null && bad == null) try { org.usb4java.Context c = new org.usb4java.Context(); int r = LibUsb.init(c); if (r != 0) bad = LibUsb.errorName(r); else ctx = c; } catch (Throwable t) { bad = "" + t; Host.log(t); } return ctx != null; }
+  public static synchronized boolean lib() { if (ctx == null && bad == null) try { ua.ham.repeaters.pc.Natives.usb(); org.usb4java.Context c = new org.usb4java.Context(); int r = LibUsb.init(c); if (r != 0) bad = LibUsb.errorName(r); else ctx = c; } catch (Throwable t) { bad = "" + t; Host.log(t); } return ctx != null; }
   /** Обраний у вікні COM-порт іде першим: програма бере саме його. */
   public static List<SerialPort> ports() { List<SerialPort> l = new ArrayList<>(); for (SerialPort p : SerialPort.getCommPorts()) if (p.getVendorID() > 0) l.add(p); String w = Host.port; l.sort(Comparator.comparing((SerialPort p) -> !p.getSystemPortName().equals(w)).thenComparing(SerialPort::getSystemPortName)); return l; }
   public synchronized HashMap<String, UsbDevice> getDeviceList() {

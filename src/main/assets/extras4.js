@@ -348,7 +348,7 @@ function bindUpdBlock() {
   $('#chu2').onclick = async () => { $('#chu2').textContent = 'Перевіряю…'; await checkUpdate(true); render(); };
   $('#urel').onclick = () => { const u = 'https://github.com/' + UPDATE_REPO + '/releases'; window.Android && Android.openUrl ? Android.openUrl(u) : window.open(u); };
   const ins = $('#uinst'); if (ins) ins.onclick = () => { const i = LS('updInfo', {}); window.Android && Android.installUpdate ? (Android.installUpdate(i.url), ins.textContent = 'Завантажую…') : location.href = i.url; };
-  const pl = $('#pcl'); if (pl) pl.onclick = () => { const u = 'https://github.com/' + UPDATE_REPO + '/releases/latest/download/Repeaters-PC-Setup.exe'; window.Android && Android.share ? Android.share('Репітери для ПК', u) : prompt('Посилання:', u); };
+  const pl = $('#pcl'); if (pl) pl.onclick = () => { const u = 'https://github.com/' + UPDATE_REPO + '/releases/latest/download/Repeaters-PC-Setup.msi'; window.Android && Android.share ? Android.share('Репітери для ПК', u) : prompt('Посилання:', u); };
   document.querySelectorAll('[data-au]').forEach(b => b.onclick = () => { localStorage.autoUpd = b.dataset.au; render(); });
   $('#ubase').onclick = () => { $('#ubs').textContent = 'Оновлюю…'; updateBase(true); };
 }

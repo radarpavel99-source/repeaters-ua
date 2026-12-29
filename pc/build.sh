@@ -6,6 +6,8 @@ while read -r u h; do [ -n "$u" ] || continue; f="$LIB/$(basename "$u")"; [ -f "
 find pc/src src/main/java/ua -name '*.java' ! -path 'src/main/java/ua/ham/repeaters/RepeaterWidget.java' ! -path 'src/main/java/ua/ham/repeaters/ShareProvider.java' > "$OUT/src.txt"
 javac -nowarn --release 17 -encoding UTF-8 -cp "$(ls "$LIB"/*.jar | tr '\n' ':')" -d "$OUT/c" @"$OUT/src.txt"
 for j in "$LIB"/*.jar; do (cd "$OUT/c" && jar xf "$j"); done
+# лишаємо бібліотеки тільки для Windows і Linux x86-64
+(cd "$OUT/c" && rm -rf Android FreeBSD OSX OpenBSD Solaris && find Linux Windows -mindepth 1 -maxdepth 1 ! -name x86_64 -exec rm -rf {} +)
 rm -rf "$OUT/c/META-INF" "$OUT/c/module-info.class"; mkdir -p "$OUT/c/assets"; cp -r src/main/assets/. "$OUT/c/assets/"; cp pc/res/* "$OUT/c/"
 grep -oP "versionName '\K[^']+" build.gradle | tr -d '\n' > "$OUT/c/version.txt"
 printf 'Main-Class: ua.ham.repeaters.pc.Boot\n' > "$OUT/m.txt"; rm -f "$OUT/Repeaters-PC.jar"; jar cfm "$OUT/Repeaters-PC.jar" "$OUT/m.txt" -C "$OUT/c" .

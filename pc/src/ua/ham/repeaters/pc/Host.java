@@ -49,7 +49,7 @@ public class Host {
     if (Intent.ACTION_DIAL.equals(a)) js("alert(" + q("Номер: " + i.getData().toString().replace("tel:", "") + ". Зателефонуйте з телефона.") + ")");
   }
   static final boolean WIN = System.getProperty("os.name").startsWith("Windows");
-  static void browse(String u) { try { URI x = URI.create(u); if (WIN) new ProcessBuilder("rundll32", "url.dll,FileProtocolHandler", x.toASCIIString()).start(); else new ProcessBuilder("xdg-open", x.toASCIIString()).start(); } catch (Exception e) { log(e); } }
+  static void browse(String u) { try { URI x = URI.create(u); if (WIN) java.awt.Desktop.getDesktop().browse(x); else new ProcessBuilder("xdg-open", x.toASCIIString()).start(); } catch (Exception e) { log(e); } }
   /** Поки працює приймач або ввімкнено «не гасити екран», комп'ютер не засинає. */
   public static synchronized void awake(boolean on) { js("pcAwake(" + on + ")"); }
 
