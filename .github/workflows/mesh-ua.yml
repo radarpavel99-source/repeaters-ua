@@ -1,10 +1,11 @@
 name: Meshtastic UA
 # Офіційний Meshtastic з українською кирилицею на екрані (OLED_UA) і без MQTT (MESHTASTIC_EXCLUDE_MQTT).
-# Код не змінюється, лише прапорці збірки. Реліз не стає «останнім», щоб не заважати оновленню застосунку.
+# Збирається з гілки mesh-ua, щоб не випускати разом нову версію застосунку.
+# Меню й написи на екрані перекладає tools/mesh-ua/uk.py. Версію закріплено: переклад прив'язаний до її коду. Реліз не стає «останнім», щоб не заважати оновленню застосунку.
 on:
   push:
-    branches: [main]
-    paths: ['.github/workflows/mesh-ua.yml']
+    branches: [mesh-ua]
+    paths: ['.github/workflows/mesh-ua.yml', 'tools/mesh-ua/**']
   workflow_dispatch:
 permissions:
   contents: write
@@ -17,7 +18,7 @@ jobs:
       - id: t
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          T=$(gh api repos/meshtastic/firmware/releases/latest -q .tag_name); test -n "$T"; echo "tag=$T" >> "$GITHUB_OUTPUT"; echo "$T"
+          T=v2.7.26.54e0d8d; echo "tag=$T" >> "$GITHUB_OUTPUT"; echo "$T"
   build:
     needs: tag
     runs-on: ubuntu-latest
@@ -28,9 +29,12 @@ jobs:
         env: [heltec-v3, heltec-v4, heltec-wsl-v3, heltec-wireless-tracker, tlora-t3s3-v1, t-deck, tbeam, tbeam-s3-core, tlora-v2-1-1_6, seeed-xiao-s3, heltec-mesh-node-t114, rak4631, t-echo]
     steps:
       - run: git clone -q --depth 1 --recurse-submodules --shallow-submodules --branch "${{ needs.tag.outputs.tag }}" https://github.com/meshtastic/firmware fw
+      - uses: actions/checkout@v4
+        with: { path: own, sparse-checkout: tools/mesh-ua }
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
       - run: pip install -q platformio
+      - run: python3 own/tools/mesh-ua/uk.py fw
       - name: Build
         working-directory: fw
         env: { PLATFORMIO_BUILD_FLAGS: '-DOLED_UA -DMESHTASTIC_EXCLUDE_MQTT=1' }
@@ -54,6 +58,6 @@ jobs:
         with: { path: out, merge-multiple: true }
       - env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}', T: '${{ needs.tag.outputs.tag }}' }
         run: |
-          cd out; sha256sum * > SHA256SUMS.txt; R="mesh-ua-${T#v}"
-          printf '%s\n' "Офіційний Meshtastic $T, зібраний з українською кирилицею на екрані та без MQTT." "" "Файли -merged.bin — начисто (адреса 0x0), просто .bin — оновлення, .uf2 — для плат nRF52." "На справжніх платах ці збірки не перевірено." "" "Код: https://github.com/meshtastic/firmware/tree/$T (GPL-3.0), прапорці: -DOLED_UA -DMESHTASTIC_EXCLUDE_MQTT=1" > ../notes.txt
-          if gh release view "$R" >/dev/null 2>&1; then gh release upload "$R" * --clobber; else gh release create "$R" * --latest=false --title "Meshtastic українською $T" --notes-file ../notes.txt; fi
+          cd out; sha256sum * > SHA256SUMS.txt; R="mesh-ua-${T#v}-menu1"
+          printf '%s\n' "Офіційний Meshtastic $T, з українським меню на екрані та без MQTT." "" "Файли -merged.bin — начисто (адреса 0x0), просто .bin — оновлення, .uf2 — для плат nRF52." "На справжніх платах ці збірки не перевірено." "" "Код: https://github.com/meshtastic/firmware/tree/$T (GPL-3.0), прапорці: -DOLED_UA -DMESHTASTIC_EXCLUDE_MQTT=1, переклад: tools/mesh-ua/uk.py у цьому репозиторії" > ../notes.txt
+          if gh release view "$R" >/dev/null 2>&1; then gh release upload "$R" * --clobber; else gh release create "$R" * --latest=false --title "Meshtastic $T: українське меню" --notes-file ../notes.txt; fi
