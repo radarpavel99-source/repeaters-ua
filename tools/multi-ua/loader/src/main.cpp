@@ -46,7 +46,7 @@ static void draw(uint32_t left, const char *msg)
         oled.drawUTF8(4, y, APPS[i].name); oled.setDrawColor(1);
     }
     oled.setFont(u8g2_font_5x8_t_cyrillic); oled.drawUTF8(0, 52, msg ? msg : APPS[cur].info);
-    if (!msg) { oled.drawUTF8(0, 60, "коротко: далі  довго: пуск"); oled.drawBox(0, 62, 128 * left / WAIT_MS, 2); }
+    if (!msg) { oled.drawUTF8(0, 60, "PRG: далі, довго: пуск"); oled.drawBox(0, 62, 128 * left / WAIT_MS, 2); }
     oled.sendBuffer();
 }
 /** true — плата йде на перезапуск у вибрану прошивку. */
