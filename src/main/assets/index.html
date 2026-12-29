@@ -490,10 +490,15 @@ const DCSC=[23,25,26,31,32,36,43,47,51,53,54,65,71,72,73,74,114,115,116,122,125,
 const UPDATE_REPO='radarpavel99-source/repeaters-ua';
 const verN=v=>String(v||'0').replace(/^v/i,'').split('.').map(x=>parseInt(x)||0);
 function newer(a,b){a=verN(a);b=verN(b);for(let i=0;i<Math.max(a.length,b.length);i++){if((a[i]||0)!==(b[i]||0))return (a[i]||0)>(b[i]||0);}return false;}
+// Запасний шлях: звичайне посилання на останній випуск не має погодинного ліміту, як api.github.com
+async function updBackup(){
+ const b='https://github.com/'+UPDATE_REPO+'/releases/',m=/^\S+ (\d+(?:\.\d+){1,2}),/.exec(await fetchText(b+'latest/download/Repeaters-PC-check.txt'));if(!m)throw new Error('GitHub відповів незрозуміло');
+ return {tag_name:'v'+m[1],body:'',published_at:'',assets:[{name:'Repeaters.apk',size:0,browser_download_url:b+'download/v'+m[1]+'/Repeaters.apk'}]};
+}
 async function checkUpdate(manual){
  const cur=window.Android&&Android.appVersion?Android.appVersion():'0';
- try{const r=await fetch('https://api.github.com/repos/'+UPDATE_REPO+'/releases/latest');if(!r.ok)throw new Error('HTTP '+r.status);
-  const j=await r.json();const apk=(j.assets||[]).find(a=>/\.apk$/i.test(a.name));localStorage.updC=Date.now();
+ try{const r=await fetch('https://api.github.com/repos/'+UPDATE_REPO+'/releases/latest');
+  const j=r.ok?await r.json():await updBackup();const apk=(j.assets||[]).find(a=>/\.apk$/i.test(a.name));localStorage.updC=Date.now();
   localStorage.updInfo=JSON.stringify({tag:j.tag_name,url:apk?apk.browser_download_url:'',notes:j.body||'',at:j.published_at,size:apk?apk.size:0});if(tab==='more'&&msub==='set'&&!manual)setTimeout(render,0);
   if(apk&&newer(j.tag_name,cur)){$('#updt').textContent='Доступна версія '+j.tag_name.replace(/^v/i,'')+' (у вас '+cur+')';
    $('#updb').style.display='flex';$('#updgo').onclick=()=>{if(window.Android&&Android.installUpdate)Android.installUpdate(apk.browser_download_url);else location.href=apk.browser_download_url;};

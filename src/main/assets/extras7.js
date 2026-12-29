@@ -4,7 +4,19 @@
 const _fetchCb = {};
 function fetchDone(id, t) { const c = _fetchCb[id]; delete _fetchCb[id]; c && c.ok(t); }
 function fetchFail(id, e) { const c = _fetchCb[id]; delete _fetchCb[id]; c && c.fail(new Error(e)); }
+/** api.github.com дає 60 запитів на годину на адресу, а мобільні оператори ділять одну адресу між багатьма. Тому відповідь тримаємо 10 хвилин, а свої прошивки беремо й з файла. */
+const _gh = {}, GH_OWN = 'radarpavel99-source/repeaters-ua';
 function fetchText(url) {
+  if (!url.startsWith('https://api.github.com/repos/')) return fetchRaw(url);
+  const c = _gh[url]; if (c && Date.now() - c.t < 6e5) return c.p;
+  const p = fetchRaw(url).catch(e => {
+    if (!/\b(403|429)\b/.test(e.message)) throw e;
+    if (url.includes('/' + GH_OWN + '/releases?')) return fetchRaw('https://raw.githubusercontent.com/' + GH_OWN + '/main/own-fw.json');
+    throw new Error('GitHub тимчасово обмежив запити з вашої адреси. Спробуйте за годину або через іншу мережу');
+  });
+  _gh[url] = {t: Date.now(), p}; p.catch(() => delete _gh[url]); return p;
+}
+function fetchRaw(url) {
   if (window.Android && Android.fetchUrl) {
     const id = 'f' + Date.now() + Math.random().toString(36).slice(2, 6);
     return new Promise((ok, fail) => { _fetchCb[id] = {ok, fail}; Android.fetchUrl(id, url); setTimeout(() => fetchFail(id, 'тайм-аут'), 60000); });
