@@ -13,7 +13,7 @@ final class Ask {
   static void show(android.app.Activity a, String m, boolean alert, String input, java.util.function.Consumer<String> ok, Runnable no) {
     final boolean[] done = {false}; String[] b = input != null ? new String[]{"Готово", "Скасувати"} : buttons(m);
     try {
-      android.app.AlertDialog.Builder d = new android.app.AlertDialog.Builder(a).setTitle("Репітери").setMessage(m);
+      android.app.AlertDialog.Builder d = new android.app.AlertDialog.Builder(a).setTitle("Ефір").setMessage(m);
       final android.widget.EditText e = input == null ? null : new android.widget.EditText(a); if (e != null) { e.setText(input); e.setSelectAllOnFocus(true); d.setView(e); }
       d.setPositiveButton(alert ? "Зрозуміло" : b[0], (x, w) -> { if (!done[0]) { done[0] = true; ok.accept(e == null ? "" : e.getText().toString()); } });
       if (!alert) d.setNegativeButton(b[1], (x, w) -> { if (!done[0]) { done[0] = true; no.run(); } });

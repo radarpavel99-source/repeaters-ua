@@ -1,4 +1,4 @@
-«Репітери» © 2026 PavelRadar. GNU General Public License версії 3 або новішої, текст у LICENSE-GPL-3.0.txt, додаткові умови в розділі «Про програму».
+«Ефір» (раніше «Репітери») © 2026 PavelRadar. GNU General Public License версії 3 або новішої, текст у LICENSE-GPL-3.0.txt, додаткові умови в розділі «Про програму».
 Далі: чужі складники, що належать своїм авторам.
 
 Протокол UV-K1 перенесено з CHIRP, https://chirpmyradio.com, GNU General Public License версії 3.

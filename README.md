@@ -1,4 +1,4 @@
-# Репітери
+# Ефір
 
 **Розробник: PavelRadar** · © 2026 PavelRadar · GPL-3.0-or-later, умови в [AUTHORS.md](AUTHORS.md)
 

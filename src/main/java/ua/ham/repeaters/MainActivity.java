@@ -994,7 +994,7 @@ public class MainActivity extends Activity {
       try {
         android.app.DownloadManager dm = (android.app.DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
         android.app.DownloadManager.Request rq = new android.app.DownloadManager.Request(Uri.parse(url))
-            .setTitle("Репітери — оновлення").setMimeType("application/vnd.android.package-archive")
+            .setTitle("Ефір — оновлення").setMimeType("application/vnd.android.package-archive")
             .setDestinationInExternalFilesDir(MainActivity.this, null, "update-" + System.currentTimeMillis() + ".apk")
             .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE);
         final long id = dm.enqueue(rq);
@@ -1253,10 +1253,10 @@ public class MainActivity extends Activity {
       File f = satFile(n); if (f == null) return;
       new Thread(() -> { try { Lrpt l = new Lrpt(new Lrpt.Out() { public void line(int a, int y, byte[] p, long t) { js("sdrMsg('lrr','" + n + "," + a + "," + t + "," + SdrDec.b64(p) + "')"); } public void stat(int s, double h, int r, double e, double q, int g, int b) {} }); l.replay(Files.readAllBytes(f.toPath())); } catch (Exception ignored) {} js("sdrMsg('lrd','" + n + "')"); }).start();
     }
-    /** Готовий знімок — у галерею, папка «Pictures/Репітери». */
+    /** Готовий знімок — у галерею, папка «Pictures/Ефір». */
     @JavascriptInterface public String satSave(String n, String data) {
       if (Build.VERSION.SDK_INT < 29) return "Потрібен Android 10 або новіший. Натисніть «Поділитися»."; n = n.replaceAll("[^A-Za-z0-9._-]", "_");
-      try { android.content.ContentValues v = new android.content.ContentValues(); v.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, n); v.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg"); v.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Репітери"); Uri u = getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v); try (java.io.OutputStream o = getContentResolver().openOutputStream(u)) { o.write(android.util.Base64.decode(data.substring(data.indexOf(',') + 1), 0)); } return "Збережено в галерею, папка «Репітери»"; } catch (Exception e) { return "Помилка: " + e.getMessage(); }
+      try { android.content.ContentValues v = new android.content.ContentValues(); v.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, n); v.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg"); v.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Ефір"); Uri u = getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v); try (java.io.OutputStream o = getContentResolver().openOutputStream(u)) { o.write(android.util.Base64.decode(data.substring(data.indexOf(',') + 1), 0)); } return "Збережено в галерею, папка «Репітери»"; } catch (Exception e) { return "Помилка: " + e.getMessage(); }
     }
     @JavascriptInterface public void sdrRecDel(String n) { File f = sdrFile(n); if (f != null) f.delete(); }
     @JavascriptInterface public String sdrRecSave(String n) {
