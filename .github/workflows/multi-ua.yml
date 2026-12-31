@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         part: [menu, skaner, meshtas, meshcore, rnode]
     steps:
@@ -27,6 +27,7 @@ jobs:
       - name: Build
         run: |
           U="$PWD/own/tools/multi-ua"; O="$PWD/out"; mkdir -p "$O"
+          pio() { for i in 1 2 3 4; do command pio "$@" && return; sleep $((i*20)); done; return 1; } # сховище PlatformIO інколи не віддає бібліотеку
           case "${{ matrix.part }}" in
             menu) cd "$U/loader"; pio run; B=.pio/build/menu; cp $B/bootloader.bin "$O/boot.bin"; cp $B/partitions.bin "$O/table.bin"; cp $B/firmware.bin "$O/menu.bin";;
             skaner) cd "$U/scan"; pio run; cp .pio/build/skaner/firmware.bin "$O/skaner.bin";;
