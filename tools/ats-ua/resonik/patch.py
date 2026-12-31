@@ -129,5 +129,5 @@ ed('Web.cpp', [('#include "UaWeb.h"\n', '#include "UaWeb.h"\n#include "UaOnline.
     request->send(200, "text/html", webOnlinePage());
   });
   server.on("/log", HTTP_GET'''), ('static const String webLogPage();', 'static const String webLogPage();\nstatic const String webOnlinePage();'),
-    ('static const String webLogPage()\n{', 'static const String webOnlinePage() { return webPage("/online", uaOnline, "Online"); }\n\nstatic const String webLogPage()\n{')])
+    ('static const String webLogPage()\n{', 'static const String webOnlinePage() { return webPage("/online", uaOnline, "Online", {}, {}); }\n\nstatic const String webLogPage()\n{')])
 print(len(w), 'рядків,', len(p), 'шаблонів, вебсловник', len(js.encode()), 'Б')
