@@ -11,5 +11,8 @@
 - (7d) ім'я PavelRadar не можна використовувати для реклами чи схвалення похідних версій без дозволу;
 - (7e) ця ліцензія не дає прав на ім'я PavelRadar і назву програми як на торговельні марки.
 
+## Прошивки
+Українські збірки Meshtastic і ATS Mini та мультипрошивку для Heltec V3 (переклад, меню запуску, сканер, складання) зробив PavelRadar. Самі Meshtastic, MeshCore, RNode й ats-mini належать їхнім авторам і поширюються за власними ліцензіями.
+
 ## Чужі складники
 CHIRP (GPL-3.0), librtlsdr (GPL-2.0-or-later), rtl_433 (GPL-2.0-or-later), dump1090 (BSD), ft8_lib, PyIRI, satellite.js, js-yaml, usb-serial-for-android (MIT), Leaflet (BSD-2-Clause), esp-flasher-stub (Apache-2.0 або MIT). Прошивки в `src/main/assets/fw` і дані належать своїм авторам. Повні тексти: `src/main/assets/licenses.txt` і файли `LICENSE-*`.
