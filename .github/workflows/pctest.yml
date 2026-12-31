@@ -55,8 +55,8 @@ jobs:
           jimage extract --dir jp --include 'regex:/jdk.jpackage/.*(main[.]wxs|MsiInstallerStrings_en[.]wxl)' "$env:JAVA_HOME/lib/modules"; New-Item -ItemType Directory rs | Out-Null; Get-ChildItem jp -Recurse -File | Copy-Item -Destination rs
           $w = [IO.File]::ReadAllText("$PWD/rs/main.wxs"); $w2 = $w.Replace('Name="$(var.JpAppName)"', "Name=`"$n`" Codepage=`"1251`"").Replace('InstallScope="$(var.JpInstallScope)"', 'InstallScope="$(var.JpInstallScope)" SummaryCodepage="1251"'); if (!$w2.Contains($n) -or !$w2.Contains('SummaryCodepage')) { 'main.wxs changed'; exit 1 }; [IO.File]::WriteAllText("$PWD/rs/main.wxs", $w2)
           $s = [IO.File]::ReadAllText("$PWD/rs/MsiInstallerStrings_en.wxl"); [IO.File]::WriteAllText("$PWD/rs/MsiInstallerStrings_en.wxl", $s.Replace('Codepage="1252"', 'Codepage="1251"'))
-          jpackage --type exe --verbose --resource-dir rs --install-dir Repeaters --app-image out/Repeaters --win-per-user-install --win-menu --win-shortcut --win-upgrade-uuid 6f0b2c1e-5a57-4a0e-9d9b-3c1f7f2f7a93 --name Repeaters --app-version '${{ needs.jar.outputs.ver }}' --vendor 'PavelRadar' --copyright '(C) 2026 PavelRadar' --description 'Efir UA: amateur radio toolkit' --dest exe; if ($LASTEXITCODE) { exit 1 }
-          jpackage --type msi --verbose --resource-dir rs --install-dir Repeaters --app-image out/Repeaters --win-per-user-install --win-menu --win-shortcut --win-upgrade-uuid 6f0b2c1e-5a57-4a0e-9d9b-3c1f7f2f7a93 --name Repeaters --app-version '${{ needs.jar.outputs.ver }}' --vendor 'PavelRadar' --copyright '(C) 2026 PavelRadar' --description 'Efir UA: amateur radio toolkit' --dest msi; if ($LASTEXITCODE) { exit 1 }
+          jpackage --type exe --verbose --resource-dir rs --install-dir Repeaters --app-image out/Repeaters --win-per-user-install --win-menu --win-menu-group PavelRadar --win-shortcut --win-upgrade-uuid 6f0b2c1e-5a57-4a0e-9d9b-3c1f7f2f7a93 --name Repeaters --app-version '${{ needs.jar.outputs.ver }}' --vendor 'PavelRadar' --copyright '(C) 2026 PavelRadar' --description 'Efir UA: amateur radio toolkit' --dest exe; if ($LASTEXITCODE) { exit 1 }
+          jpackage --type msi --verbose --resource-dir rs --install-dir Repeaters --app-image out/Repeaters --win-per-user-install --win-menu --win-menu-group PavelRadar --win-shortcut --win-upgrade-uuid 6f0b2c1e-5a57-4a0e-9d9b-3c1f7f2f7a93 --name Repeaters --app-version '${{ needs.jar.outputs.ver }}' --vendor 'PavelRadar' --copyright '(C) 2026 PavelRadar' --description 'Efir UA: amateur radio toolkit' --dest msi; if ($LASTEXITCODE) { exit 1 }
           Compress-Archive out/Repeaters Repeaters-PC-portable.zip; Copy-Item exe/*.exe Repeaters-PC-Setup.exe; Copy-Item msi/*.msi Repeaters-PC-Setup.msi; Get-ChildItem *.exe, *.msi, *.zip
       - name: Defender
         # Антивірус Microsoft зі свіжими базами. Спершу перевіряємо, що він справді ловить нешкідливий тестовий файл EICAR.
@@ -79,10 +79,12 @@ jobs:
       - name: Install and run for real
         shell: pwsh
         run: |
+          Invoke-WebRequest https://github.com/radarpavel99-source/repeaters-ua/releases/download/v10.19.0/Repeaters-PC-Setup.exe -OutFile old.exe; $o = Start-Process ./old.exe -ArgumentList '/quiet' -Wait -PassThru; "::notice::стара $($o.ExitCode) $(Test-Path "$env:USERPROFILE/Desktop/Repeaters.lnk")"
           $p = Start-Process ./Repeaters-PC-Setup.exe -ArgumentList '/quiet' -Wait -PassThru; "setup exit $($p.ExitCode)"
           $e = "$env:LOCALAPPDATA\Repeaters\Repeaters.exe"; if (!(Test-Path $e)) { Get-ChildItem $env:LOCALAPPDATA; exit 1 }
           $l = @(Get-ChildItem "$env:APPDATA/Microsoft/Windows/Start Menu", "$env:USERPROFILE/Desktop" -Recurse -Filter *.lnk | Where-Object { $_.BaseName -in 'Ефір', 'Repeaters' }); $l | ForEach-Object { "::notice::ярлик $($_.FullName)" }
-          Get-ChildItem HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall | ForEach-Object { $q = Get-ItemProperty $_.PSPath; if ($q.Publisher -eq 'PavelRadar') { "::notice::встановлено $($q.DisplayName) $($q.DisplayVersion)" } }
+          $i = @(Get-ChildItem HKLM:/SOFTWARE/Microsoft/Windows/CurrentVersion/Installer/UserData/*/Products/*/InstallProperties -ErrorAction SilentlyContinue | Get-ItemProperty | Where-Object Publisher -eq 'PavelRadar'); $i | ForEach-Object { "::notice::встановлено $($_.DisplayName) $($_.DisplayVersion)" }
+          if ($i.Count -ne 1 -or $i[0].DisplayName -ne 'Ефір' -or @($l | Where-Object BaseName -eq 'Repeaters').Count) { '::error::зайва копія або стара назва'; exit 1 }
           if (@($l | Where-Object BaseName -eq 'Ефір').Count -lt 2) { '::error::немає ярлика «Ефір»'; exit 1 }
           $env:JAVA_TOOL_OPTIONS = '-Drepeaters.mesh=true'; Start-Process $e; $log = "$env:LOCALAPPDATA\Repeaters-data\log.txt"
           for ($i = 0; $i -lt 60; $i++) { if ((Test-Path $log) -and (Select-String -Path $log -Pattern 'libusb (true|false)' -Quiet)) { break }; Start-Sleep 1 }
