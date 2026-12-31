@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md. Пошук Mode S за принципом dump1090 (BSD, Salvatore Sanfilippo)
 package ua.ham.repeaters;
 
 import java.util.*;

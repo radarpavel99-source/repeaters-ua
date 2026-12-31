@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── Meshtastic: мої дві плати знаходять одна одну через телефон; прихований вузол
 (function () {
   const X = window.meshX, {rd, W, g1, str, nodes, patch, hex} = X, L = localStorage, now = () => Date.now(), Z = new Uint8Array(0);

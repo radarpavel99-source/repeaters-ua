@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── 8.4: прошивки для плат LoRa: Meshtastic (зокрема українською), MeshCore, дві прошивки разом
 (function () {
   const X = window.meshX, $$ = id => document.getElementById(id), droid = k => !!(window.Android && Android[k]), RAW = 'https://raw.githubusercontent.com/', OWN = 'radarpavel99-source/repeaters-ua', L = localStorage;

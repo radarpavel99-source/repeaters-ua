@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── Meshtastic: шаблони повідомлень — у застосунку й на самій платі
 (function () {
   const X = window.meshX, {W, rd, g1, str, nodes} = X, L = localStorage, e5 = s => String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';'), len = t => new TextEncoder().encode(t).length, MAX = 200;

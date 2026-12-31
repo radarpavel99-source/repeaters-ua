@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 package ua.ham.repeaters;
 
 import android.Manifest;
@@ -1091,6 +1092,7 @@ public class MainActivity extends Activity {
         return "ok";
       } catch (Exception e) { return "error: " + e.getMessage(); }
     }
+    @JavascriptInterface public int official() { return Sig.check(MainActivity.this); }
     @JavascriptInterface public void openUrl(String u) { if (u.startsWith("https://")) runOnUiThread(() -> { try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(u))); } catch (Exception ignored) {} }); }
     @JavascriptInterface public boolean smsAllowed() { return checkSelfPermission(Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED; }
     @JavascriptInterface public void openAppSettings() {

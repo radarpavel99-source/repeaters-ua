@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── 8.3: зрозумілий розділ «Рація»: малюнок моделі, прошивки саме до неї, прошивання по кроках, «Мої пристрої» на головній
 (function () {
   const $$ = id => document.getElementById(id), droid = k => !!(window.Android && Android[k]), J = (k, d) => { try { return JSON.parse(localStorage[k]) || d; } catch (e) { return d; } }, call = () => (typeof myCall === 'function' && myCall()) || '';

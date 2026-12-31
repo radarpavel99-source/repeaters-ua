@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── Meshtastic: батарея, датчики і як часто їх оновлювати
 (function () {
   const X = window.meshX, {W, rd, g1, flt, patch, nodes} = X, L = localStorage, now = () => Date.now(), e9 = s => String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';'), Z = new Uint8Array(0);

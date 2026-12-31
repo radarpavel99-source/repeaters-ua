@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── 7.4: калібрування окремо, майстер нової рації, будильник ефіру й запис за розкладом, порівняння антен, великі кнопки й ніч, перевірка пристроїв, нова версія ATS Mini
 (function () {
   const $$ = id => document.getElementById(id), droid = k => !!(window.Android && Android[k]), A = window.__ats, J = (k, d) => { try { return JSON.parse(localStorage[k]) || d; } catch (e) { return d; } };

@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── 7.8: знімки екранів прошивок. Картинки лишаються в сховищах авторів (версія зафіксована), у телефоні — лише кеш
 (function () {
   const RAW = 'https://raw.githubusercontent.com/', DIM = '61a8e1c7db141dd082d976e9bc78b1eca87f11eb';

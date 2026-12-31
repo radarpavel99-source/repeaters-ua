@@ -1,5 +1,7 @@
 # Репітери
 
+**Розробник: PavelRadar** · © 2026 PavelRadar · GPL-3.0-or-later, умови в [AUTHORS.md](AUTHORS.md)
+
 Android-застосунок для радіоаматорів: репітери України (mapy73.pl, HearHam, список Київщини), відстань і азимут за GPS, карта OpenStreetMap, зони покриття для різних антен, аварійні частоти й порядок дій, редактор і запис каналів у Quansheng UV-K1 через OTG-кабель.
 
 ## Оновлення
@@ -17,4 +19,4 @@ Android-застосунок для радіоаматорів: репітери
 - `SdrDec.java`: приймання Mode S за зразком dump1090 (BSD, Salvatore Sanfilippo).
 - usb-serial-for-android — MIT (`LICENSE-usb-serial-for-android.txt`).
 - Дані репітерів: mapy73.pl (AGPL-3.0), HearHam.com, shepherdvovkes/sdr.
-- `keystore/app.keystore` — ключ підпису збірок; тримайте репозиторій приватним.
+- Ключ підпису збірок у репозиторії не зберігається.

@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── 7.2: декодери з мікрофона — FT8/FT4, RTTY, NAVTEX, метеофакс
 (function () {
   const $$ = id => document.getElementById(id), TAU = 2 * Math.PI;

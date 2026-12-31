@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── Meshtastic: хто поблизу онлайн, разом із чужими вузлами
 (function () {
   const X = window.meshX, {rd, W, g1, str, flt, i32, patch, hex, nodes} = X, L = localStorage, now = () => Date.now(), e4 = s => String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';');

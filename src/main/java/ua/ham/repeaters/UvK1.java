@@ -1,3 +1,4 @@
+// Перенесено з драйвера CHIRP (автори CHIRP, GPL-3.0); версія на Java © 2026 PavelRadar. GPL-3.0-or-later
 package ua.ham.repeaters;
 
 import com.hoho.android.usbserial.driver.UsbSerialPort;

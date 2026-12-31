@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ===== Додаткові функції: профіль, журнал, час, набори каналів, копії, профіль траси, позначки, аварійний режим =====
 let msub = localStorage.msub || 'me';
 const prof = () => JSON.parse(localStorage.prof || '{}');

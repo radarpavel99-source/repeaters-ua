@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── Майстерня: прошивання ESP32 з телефона й монітор порту
 (function () {
   const RAW = 'https://raw.githubusercontent.com/meshtastic/meshtastic.github.io/HEAD/';

@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── 7.5: застосунки F4HWN, DX-кластер, карта почутих, супутники з Доплером, Морзе
 (function () {
   const $$ = id => document.getElementById(id), droid = k => !!(window.Android && Android[k]), A = window.__ats, J = (k, d) => { try { return JSON.parse(localStorage[k]) || d; } catch (e) { return d; } };

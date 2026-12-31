@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── ATS Mini (ESP32-S3 + SI4732): керування протоколом Ad hoc — за документацією esp32-si4732/ats-mini
 (function () {
   // Порядок діапазонів як у прошивці: команда B/b перемикає на сусідній.

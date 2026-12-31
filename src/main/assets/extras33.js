@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── 8.5: швидкий старт плати, копія налаштувань, порівняння антен, автовідповідь, стеження за прошивками, друк каналів, копія з паролем, перевірка крок за кроком
 (function () {
   const X = window.meshX, {rd, W, g1, str, flt, i32, nm, hex, nodes, patch} = X, $$ = id => document.getElementById(id), droid = k => !!(window.Android && Android[k]), L = localStorage, Z = new Uint8Array(0);

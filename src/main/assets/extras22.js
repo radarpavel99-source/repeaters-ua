@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── 7.2: прогноз проходження (CCIR + спрощений ITU-R P.533), країни за позивним, змагання й дипломи
 (function () {
   const $$ = id => document.getElementById(id), R = Math.PI / 180, sin = Math.sin, cos = Math.cos;

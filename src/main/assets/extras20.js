@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── 7.1: розклад EiBi, журнал SWL, пошук усюди, свій головний екран, повна копія, набори одним натисканням, перенесення з копії
 (function () {
   const $$ = id => document.getElementById(id), droid = k => !!(window.Android && Android[k]);

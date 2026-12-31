@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── 8.2: зона покриття рації й репітерів за рельєфом, журнал ефіру, порівняння налаштувань у копіях, нічний підсумок і «Що слухати зараз»
 (function () {
   const $$ = id => document.getElementById(id), A = window.__ats, droid = k => !!(window.Android && Android[k]), J = (k, d) => { try { return JSON.parse(localStorage[k]) || d; } catch (e) { return d; } }, L10 = Math.log10;

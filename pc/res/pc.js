@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // Місток сторінки до програми на ПК. Додається до index.html лише у версії для ПК.
 (function () {
   const call = (m, a) => { const x = new XMLHttpRequest(); x.open('POST', '/pc/c/' + m, false); x.send(JSON.stringify(a.map(v => v === undefined ? null : v))); if (x.status !== 200) throw new Error('Програма не відповідає'); const r = JSON.parse(x.responseText); if (r.e) throw new Error(r.e); return r.r === undefined ? null : r.r; };

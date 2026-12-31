@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── Майстерня: плати ESP32 / Arduino (фото, розпіновки), модулі, готові схеми, конструктор з генерацією скетчу
 (function () {
   // Піни — за pins_arduino.h (espressif/arduino-esp32), ESP-IDF «GPIO & RTC GPIO», документацією Arduino.

@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── 8.0: Мештастік: місце для ретранслятора, стеження за своїми, мітки групи, сліди; повна копія всього
 (function () {
   const X = window.meshX, {nodes, nm, rd, W, g1, str, i32, hex} = X, ALL = 0xffffffff, droid = k => !!(window.Android && Android[k]), $$ = id => document.getElementById(id), RE = 6371e3 * 4 / 3;

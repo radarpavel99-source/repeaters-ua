@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── Meshtastic: карта вузлів, маршрут, налаштування вузла (AdminMessage), канали й QR
 (function () {
   const X = window.meshX, {rd, W, g1, str, flt, i32, hex, nm, nodes} = X, ALL = 0xffffffff;

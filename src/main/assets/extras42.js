@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── Проєкт «Поворотка на ESP32»: схема, механіка, скетч (той самий, що tools/rot32/rot32.ino, його збирає GitHub)
 (function () {
   const T = (x, y, s, o = '') => `<text x="${x}" y="${y}" font-size="14" ${o}>${s}</text>`, box = (x, y, w, h, c, t) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8" fill="${c}" stroke="#333"/>` + T(x + w / 2, y + 22, t, 'text-anchor="middle" font-weight="700" font-size="16"'), wr = (d, c) => `<path d="${d}" fill="none" stroke="${c}" stroke-width="2.6"/>`, svg = (w, h, s) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" font-family="sans-serif" fill="#111"><rect width="${w}" height="${h}" fill="#fff"/>${s}</svg>`;

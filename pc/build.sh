@@ -3,7 +3,7 @@
 set -euo pipefail
 OUT=$(realpath -m "${1:-build/pc}"); LIB=$(realpath -m "${LIB:-$OUT/lib}"); rm -rf "$OUT/c"; mkdir -p "$OUT/c" "$LIB"
 while read -r u h; do [ -n "$u" ] || continue; f="$LIB/$(basename "$u")"; [ -f "$f" ] || curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors -o "$f" "https://repo1.maven.org/maven2/$u"; echo "$h  $f" | sha256sum -c --quiet; done < pc/libs.txt
-find pc/src src/main/java/ua -name '*.java' ! -path 'src/main/java/ua/ham/repeaters/RepeaterWidget.java' ! -path 'src/main/java/ua/ham/repeaters/ShareProvider.java' > "$OUT/src.txt"
+find pc/src src/main/java/ua -name '*.java' ! -path 'src/main/java/ua/ham/repeaters/RepeaterWidget.java' ! -path 'src/main/java/ua/ham/repeaters/ShareProvider.java' ! -path 'src/main/java/ua/ham/repeaters/Sig.java' > "$OUT/src.txt"
 javac -nowarn --release 17 -encoding UTF-8 -cp "$(ls "$LIB"/*.jar | tr '\n' ':')" -d "$OUT/c" @"$OUT/src.txt"
 for j in "$LIB"/*.jar; do (cd "$OUT/c" && jar xf "$j"); done
 # лишаємо бібліотеки тільки для Windows і Linux x86-64

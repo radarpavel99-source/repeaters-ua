@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── Meshtastic: «куди передати» і видалення груп, листування, вузлів
 (function () {
   const X = window.meshX, {W, patch, rd, nodes} = X, L = localStorage, e6 = s => String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';'), live = () => X.on() && X.ready && !!X.cfg[6];

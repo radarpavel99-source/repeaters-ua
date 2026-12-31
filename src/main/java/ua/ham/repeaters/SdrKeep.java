@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 package ua.ham.repeaters;
 
 /** Повертає зв'язок із приймачем SDR, якщо він пропав. Усі виклики — з головного потоку. */

@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── Meshtastic: на яких частотах працюють пристрої поблизу
 (function () {
   const X = window.meshX, {W, patch, rd, g1, str, flt, i32, nodes, hex} = X, L = localStorage, now = () => Date.now(), e7 = s => String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';'), b64 = u => btoa(String.fromCharCode(...u)), un = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));

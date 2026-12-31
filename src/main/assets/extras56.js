@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── Meshtastic: покрокова інструкція «Як з'єднати дві плати» зі станом підключеної плати
 (function () {
   const X = window.meshX, {rd, g1, str} = X, L = localStorage, J = (k, d) => { try { return JSON.parse(L[k]) || d; } catch (e) { return d; } };

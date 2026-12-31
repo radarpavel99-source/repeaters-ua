@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── Meshtastic: приватність (без MQTT, лише закриті канали), SOS, тест дальності, графіки, рельєф без інтернету
 (function () {
   const X = window.meshX, {rd, W, g1, str, flt, nm, hex, nodes, patch, kind} = X, Z = new Uint8Array(0);

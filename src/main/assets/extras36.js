@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── 9.0: SDR — спектр із водоспадом, літаки 1090, кораблі, датчики 433/868, тони, FM з назвами, записи, декодери від приймача
 (function () {
   document.head.insertAdjacentHTML('beforeend', '<style>.sdt .chip{flex:none;white-space:nowrap}.freq .chip{flex:none;white-space:nowrap}.freq>div:last-child:not(:first-child){flex:none}</style>');

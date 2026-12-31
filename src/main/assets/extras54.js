@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── Повітряна тривога: вибрані райони, звук, лист у закриту групу. Дані: https://neptun.in.ua/ (відкритий API). Стежить служба AlertService, тут — налаштування й показ.
 (function () {
   const $$ = id => document.getElementById(id), L = localStorage, droid = k => !!(window.Android && Android[k]), A = window.UA_AREAS || {}, SITE = 'https://neptun.in.ua/';

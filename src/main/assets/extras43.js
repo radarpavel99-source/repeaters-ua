@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── Meshtastic: на якій частоті працює плата і всі налаштування радіо
 (function () {
   const X = window.meshX, {rd, W, g1, str, flt, patch} = X, $$ = id => document.getElementById(id), Z = new Uint8Array(0);

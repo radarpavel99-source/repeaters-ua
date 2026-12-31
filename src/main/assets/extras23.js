@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── 7.2: ATS Mini — водоспад із нічним оглядом, прошивка з телефона з резервною копією
 (function () {
   const $$ = id => document.getElementById(id), A = window.__ats, droid = k => !!(window.Android && Android[k]);

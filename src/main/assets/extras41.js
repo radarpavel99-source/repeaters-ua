@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── 9.7: пеленг направленою антеною, карта пеленгів, діаграма антени, наведення, поворотка ESP32, Yagi на 433 МГц
 (function () {
   const X = window.__sdr.x, $$ = id => document.getElementById(id), S = localStorage, now = () => Date.now(), J = (k, d) => { try { return JSON.parse(S[k]) || d; } catch (e) { return d; } }, put = (k, v) => { try { S[k] = JSON.stringify(v); } catch (e) {} }, on1 = (i, f) => { const e = $$(i); if (e) e.onclick = f; }, all$ = (m, s, f) => m.querySelectorAll(s).forEach(f), droid = n => window.Android && typeof Android[n] === 'function', R = Math.PI / 180, md = (a, n = 360) => (a % n + n) % n, df = (a, b) => md(a - b + 180) - 180, n1 = v => v.toFixed(1).replace('.', ','), F = f => (f / 1e6).toFixed(4).replace(/0$/, '').replace('.', ','), dn = a => dirName(md(a)), num = s => parseFloat(String(s).replace(',', '.'));

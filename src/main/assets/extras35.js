@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── 8.7: RTL-SDR — карта «Радар» (супутники, APRS, метеозонди, літаки, пошук передавача) і сканер діапазонів
 (function () {
   const $$ = id => document.getElementById(id), droid = k => !!(window.Android && Android[k]), S = localStorage, now = () => Date.now(), J = (k, d) => { try { return JSON.parse(S[k]) || d; } catch (e) { return d; } }, put = (k, v) => { try { S[k] = JSON.stringify(v); } catch (e) {} };

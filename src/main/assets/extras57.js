@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── 10.13: де поставити ретранслятори, щоб з'єднати точки А, Б, В: LoRa, рації, своя частота
 (function () {
   const $$ = id => document.getElementById(id), J = (k, d) => { try { return JSON.parse(localStorage[k]) || d; } catch (e) { return d; } }, L10 = Math.log10, KY = 111.195, LT = 'АБВГДЕЖЗ';

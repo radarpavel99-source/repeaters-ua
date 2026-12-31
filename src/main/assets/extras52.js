@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── Точний час на платі: щойно підключилася — звіряємо годинник і часовий пояс
 (function () {
   const X = window.meshX, {W, rd, g1, str, patch} = X, L = localStorage, now = () => Date.now(), at = {}, J = () => { try { return JSON.parse(L.meshTz) || {}; } catch (e) { return {}; } };

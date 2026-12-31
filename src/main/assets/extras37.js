@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── 9.2: знімки Землі з Meteor-M (LRPT, 137 МГц)
 (function () {
   const X = window.__sdr.x, $$ = id => document.getElementById(id), S = localStorage, now = () => Date.now(), J = (k, d) => { try { return JSON.parse(S[k]) || d; } catch (e) { return d; } }, put = (k, v) => { try { S[k] = JSON.stringify(v); } catch (e) {} }, droid = k => !!(window.Android && Android[k]), on1 = (i, f) => { const e = $$(i); if (e) e.onclick = f; }, all$ = (m, s, f) => m.querySelectorAll(s).forEach(f);

@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── 7.9: зона покриття вузла Meshtastic: рельєф + параметри LoRa, підігнані під виміряний сигнал
 (function () {
   const X = window.meshX, {nodes, nm} = X, J = (k, d) => { try { return JSON.parse(localStorage[k]) || d; } catch (e) { return d; } }, L10 = Math.log10, RE = 6371e3 * 4 / 3;

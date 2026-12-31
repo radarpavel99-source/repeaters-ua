@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── Передати програму іншій людині: чистий APK, посилання на версію для ПК, налаштування плати без ключів
 (function () {
   const $$ = id => document.getElementById(id), L = localStorage, droid = k => !!(window.Android && Android[k]), X = window.meshX, {W, rd, g1, patch} = X;

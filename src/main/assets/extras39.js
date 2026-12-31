@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── 9.5: база DMR ID, журнал активності, порівняння антен, два стовпці на широкому екрані
 (function () {
   const X = window.__sdr.x, $$ = id => document.getElementById(id), S = localStorage, now = () => Date.now(), J = (k, d) => { try { return JSON.parse(S[k]) || d; } catch (e) { return d; } }, put = (k, v) => { try { S[k] = JSON.stringify(v); } catch (e) {} }, on1 = (i, f) => { const e = $$(i); if (e) e.onclick = f; }, all$ = (m, s, f) => m.querySelectorAll(s).forEach(f), wait = t => new Promise(r => setTimeout(r, t)), F = f => (f / 1e6).toFixed(4).replace(/0$/, '').replace('.', ',');

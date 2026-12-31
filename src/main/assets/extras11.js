@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── Meshtastic через USB-кабель: кадри 94 C3 <len BE> + protobuf ToRadio / FromRadio (meshtastic/protobufs mesh.proto)
 (function () {
   // ---------- мінімальний protobuf ----------

@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── Датчики, бузери, кнопки до плат Meshtastic: мальовані схеми під кожну плату й налаштування одним дотиком
 (function () {
   const X = window.meshX, {W, rd, g1, patch} = X, L = localStorage, Z = new Uint8Array(0), $$ = id => document.getElementById(id), e9 = s => String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';'), bytes = t => new TextEncoder().encode(t).length;

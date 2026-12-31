@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── Meshtastic: телефон питає, чи перевести плату на іншу частоту
 (function () {
   const X = window.meshX, {W, patch} = X, L = localStorage, now = () => Date.now(), mhz = f => f.toFixed(3).replace('.', ',') + ' МГц';

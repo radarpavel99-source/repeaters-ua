@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── 7.3: каталог прошивок із GitHub з українськими описами — для ATS Mini та рацій Quansheng
 (function () {
   const $$ = id => document.getElementById(id), droid = k => !!(window.Android && Android[k]), API = 'https://api.github.com/', RAW = 'https://raw.githubusercontent.com/';

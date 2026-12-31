@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── 8.6: MeshCore — чат, контакти й налаштування плати з прошивкою companion (протокол docs/companion_protocol.md, v1.19)
 (function () {
   const $$ = id => document.getElementById(id), droid = k => !!(window.Android && Android[k]), L = localStorage, now = () => Date.now(), TE = new TextEncoder(), TD = new TextDecoder(), J = (k, d) => { try { return JSON.parse(L[k]) || d; } catch (e) { return d; } };

@@ -1,3 +1,4 @@
+// © 2026 PavelRadar. GPL-3.0-or-later, умови в AUTHORS.md
 // ── 9.6: телефон і ПК разом: приймач через Wi-Fi і перенесення всього з пристрою на пристрій
 (function () {
   const X = window.__sdr.x, droid = n => window.Android && typeof Android[n] === 'function', $$ = id => document.getElementById(id), on1 = (i, f) => { const e = $$(i); if (e) e.onclick = f; }, has = () => droid('lanFind'), here = window.PC ? 'цього комп\'ютера' : 'цього телефона', wfw = window.PC ? ' Якщо Windows спитає про доступ до мережі, дозвольте для приватних мереж.' : '';
