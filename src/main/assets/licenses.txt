@@ -171,3 +171,7 @@ libusb у складі libusb4java — LGPL 2.1, libusb.info
 JSON-java (JSON.org) — суспільне надбання, github.com/stleary/JSON-java
 Apache Commons Lang — Apache License 2.0
 Java (Eclipse Temurin / OpenJDK) — GPL 2.0 з винятком Classpath, adoptium.net
+
+Онлайн-радіо й ТБ:
+hls.js 1.6.15 (Dailymotion та учасники) — Apache License 2.0, github.com/video-dev/hls.js
+Каталоги: Radio Browser (суспільне надбання), iptv-org (Unlicense)
