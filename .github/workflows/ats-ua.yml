@@ -3,7 +3,7 @@ name: ATS Mini UA
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/ats-ua.yml', 'tools/ats-ua/**']
+    paths: ['.github/workflows/ats-ua.yml', 'tools/ats-ua/*']
   workflow_dispatch:
 permissions:
   contents: write

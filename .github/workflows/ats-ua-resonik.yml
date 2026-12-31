@@ -1,0 +1,47 @@
+name: ATS Mini UA RESONIK
+# RESONIK (ep3mhb/resonik-ats-mini, MIT) українською, з гучністю без меню. Випуск робиться лише вручну.
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ats-ua-resonik.yml', 'tools/ats-ua/resonik/**']
+  workflow_dispatch:
+    inputs:
+      release: { description: 'Зробити випуск', type: boolean, default: true }
+permissions:
+  contents: write
+concurrency: ats-ua-resonik
+env: { TAG: v2.48-r9, REL: ats-ua-resonik-2.48-r9 }
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        psram: [ospi, qspi]
+    steps:
+      - uses: actions/checkout@v4
+      - run: git clone -q --depth 1 --branch "$TAG" https://github.com/ep3mhb/resonik-ats-mini fw && python3 tools/ats-ua/resonik/patch.py fw/ats-mini
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Build
+        run: |
+          arduino-cli compile --profile "esp32s3-${{ matrix.psram }}" --jobs 4 --output-dir bin fw/ats-mini 2>&1 | tail -40; test "${PIPESTATUS[0]}" = 0
+          ls -la bin; N="ats-mini-resonik-ua-${TAG#v}-${{ matrix.psram }}"; mkdir out
+          python3 -c 'f=open("bin/ats-mini.ino.bin","rb"); f.seek(288); assert f.read(4)==b"ATSM"'
+          cp bin/ats-mini.ino.merged.bin "out/$N-merged.bin"; cp bin/ats-mini.ino.bin "out/$N-app.bin"
+          test "$(stat -c %s "out/$N-app.bin")" -lt 3145728
+          cp fw/LICENSE* out/LICENSE-resonik.txt; cp tools/ats-ua/resonik/Inter-LICENSE.txt out/LICENSE-Inter.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: 'resonik-${{ matrix.psram }}', path: out }
+  release:
+    if: github.event_name == 'workflow_dispatch' && inputs.release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
+        run: |
+          cd out; sha256sum *.bin > SHA256SUMS.txt
+          printf '%s\n' "Прошивка ATS Mini RESONIK $TAG українською: екран і вебсторінки. Найбільше функцій: FT8/FT4, RTTY, NAVTEX, PSK31, WEFAX, SSTV, CW, розклад EiBi, маяки, проходження, панорама, керування з браузера." "" "Гучність без меню: натисніть ручку й крутіть. Інший спосіб вибирається в «Звук > Гучн.ручкою»." "" "-merged.bin — начисто (адреса 0x0), -app.bin — лише оновлення. OSPI або QSPI залежить від пам'яті вашого приймача. Декодери працюють лише на платі V4B." "На справжньому приймачі збірку не перевірено." "" "Українська збірка: PavelRadar. Сама прошивка належить авторам RESONIK і ats-mini: https://github.com/ep3mhb/resonik-ats-mini/tree/$TAG (MIT). Зміни: tools/ats-ua/resonik. Шрифти: Inter і Liberation Sans, SIL OFL 1.1." > ../notes.txt
+          if gh release view "$REL" >/dev/null 2>&1; then gh release upload "$REL" * --clobber; else gh release create "$REL" * --latest=false --title "ATS Mini RESONIK українською $TAG" --notes-file ../notes.txt; fi
