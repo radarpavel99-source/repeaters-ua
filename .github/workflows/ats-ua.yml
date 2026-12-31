@@ -42,6 +42,6 @@ jobs:
         with: { path: out, merge-multiple: true }
       - env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
         run: |
-          cd out; T=$(cat tag-ospi.tmp); rm -f *.tmp; sha256sum *.bin > SHA256SUMS.txt; R="ats-ua-${T#v}"
-          printf '%s\n' "Офіційна прошивка ATS Mini $T з українським меню на екрані. Решта така сама: керування, пам'ять і веб-сторінка." "" "-merged.bin — начисто (адреса 0x0), -app.bin — лише оновлення. OSPI або QSPI залежить від пам'яті вашого приймача." "На справжньому приймачі збірку не перевірено." "" "Код: https://github.com/esp32-si4732/ats-mini/tree/$T (MIT). Зміни: tools/ats-ua у цьому репозиторії. Шрифт: Liberation Sans, SIL OFL 1.1." > ../notes.txt
+          cd out; T=$(cat tag-ospi.tmp); rm -f *.tmp; sha256sum *.bin > SHA256SUMS.txt; R="ats-ua-${T#v}-2"
+          printf '%s\n' "Прошивка ATS Mini $T з українським меню на екрані. Українська збірка: PavelRadar, сама прошивка належить авторам ats-mini. Решта така сама: керування, пам'ять і веб-сторінка." "" "-merged.bin — начисто (адреса 0x0), -app.bin — лише оновлення. OSPI або QSPI залежить від пам'яті вашого приймача." "На справжньому приймачі збірку не перевірено." "" "Код: https://github.com/esp32-si4732/ats-mini/tree/$T (MIT). Зміни: tools/ats-ua у цьому репозиторії. Шрифт: Liberation Sans, SIL OFL 1.1." > ../notes.txt
           if gh release view "$R" >/dev/null 2>&1; then gh release upload "$R" * --clobber; else gh release create "$R" * --latest=false --title "ATS Mini українською $T" --notes-file ../notes.txt; fi

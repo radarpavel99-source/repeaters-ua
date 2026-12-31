@@ -19,4 +19,6 @@ ed('Draw.cpp', [inc,
   ('  spr.drawString(statusLines[0], x, y, FONT_SMALL);\n    spr.drawString(statusLines[1], x, y+17, FONT_SMALL);', '  for(int i = 0; i < 2; i++) { const char *t = ua(statusLines[i]); spr.drawString(t, x, y + 17 * i, t != statusLines[i] ? (const lgfx::IFont *)&UaSmall : FONT_SMALL); }'),
   ('  spr.drawString(text, left + width / 2, RDS_OFFSET_Y, FONT_LARGE);', '  const char *t = ua(text);\n  spr.drawString(t, left + width / 2, RDS_OFFSET_Y, t != text ? (const lgfx::IFont *)&UaLarge : FONT_LARGE);'),
 ])
+# хто зробив українську збірку: рядок на сторінці авторів приймача, під справжніми авторами
+ed('About.cpp', [inc, ('  spr.drawString(AUTHORS_LINE4, 2, 70 + 16 * 3, FONT_SMALL);\n', '  spr.drawString(AUTHORS_LINE4, 2, 70 + 16 * 3, FONT_SMALL);\n  spr.drawString("Українська збірка: PavelRadar", 2, 70 + 16 * 4 + 4, &UaSmall);\n')])
 print('ok')
