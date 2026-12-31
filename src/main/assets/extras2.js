@@ -177,7 +177,7 @@ function renderShare(m) {
   $('#shx').onclick = () => shareTxt('repeaters-share.json', JSON.stringify({app: 'RepeatersUA', v: 1, from: myCall(), mine, marks, logs: $('#shl').checked ? logs : undefined}));
   $('#shi').onclick = () => pickFile(t => {
     let d; try { d = JSON.parse(t); } catch (e) { return alert('Не JSON-файл'); }
-    if (d.app !== 'RepeatersUA') return alert('Це не файл застосунку «Репітери»');
+    if (d.app !== 'RepeatersUA') return alert('Це не файл застосунку «Ефір»');
     let nr = 0, nm = 0, nl = 0;
     const have = new Set(mine.map(keyR).concat(base.map(keyR)));
     (d.mine || []).forEach(r => { if (r && r.rx > 0 && isFinite(r.lat) && isFinite(r.lon) && !have.has(keyR(r))) { mine.push({...r, id: 'u' + Date.now() + nr, call: String(r.call).slice(0, 16)}); nr++; } });

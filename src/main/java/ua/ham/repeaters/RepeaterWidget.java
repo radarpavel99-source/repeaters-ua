@@ -23,7 +23,7 @@ public class RepeaterWidget extends AppWidgetProvider {
     SharedPreferences p = c.getSharedPreferences("widget", 0);
     for (int id : ids) {
       RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget);
-      v.setTextViewText(R.id.w_title, p.getString("t", "Репітери"));
+      v.setTextViewText(R.id.w_title, p.getString("t", "Ефір"));
       v.setTextViewText(R.id.w_a, p.getString("a", "Відкрийте застосунок"));
       v.setTextViewText(R.id.w_b, p.getString("b", ""));
       v.setTextViewText(R.id.w_c, p.getString("c", ""));

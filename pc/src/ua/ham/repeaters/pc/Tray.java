@@ -18,14 +18,14 @@ public class Tray {
   static boolean stay() { return (icon != null || Boolean.getBoolean("repeaters.bg")) && on("bg"); }
   static void start() {
     if (!gui()) return; try {
-      if (!SystemTray.isSupported()) return; PopupMenu m = new PopupMenu(); MenuItem a = new MenuItem("Відкрити «Репітери»"), z = new MenuItem("Вийти"); a.addActionListener(e -> Host.openWin(null)); z.addActionListener(e -> new Thread(Host::stop).start()); m.add(a); m.addSeparator();
+      if (!SystemTray.isSupported()) return; PopupMenu m = new PopupMenu(); MenuItem a = new MenuItem("Відкрити «Ефір»"), z = new MenuItem("Вийти"); a.addActionListener(e -> Host.openWin(null)); z.addActionListener(e -> new Thread(Host::stop).start()); m.add(a); m.addSeparator();
       m.add(check("bg", "Працювати у фоні, коли вікно закрито")); m.add(check("pop", "Спливаючі повідомлення")); m.add(check("snd", "Звук повідомлень")); m.addSeparator(); m.add(z);
-      TrayIcon t = new TrayIcon(Toolkit.getDefaultToolkit().createImage(Host.res("/icon.png")), "Репітери", m); t.setImageAutoSize(true); t.addActionListener(e -> Host.openWin(null)); t.addMouseListener(new MouseAdapter() { @Override public void mouseClicked(MouseEvent e) { if (e.getButton() == MouseEvent.BUTTON1 && e.getClickCount() == 1) Host.openWin(null); } }); SystemTray.getSystemTray().add(t); icon = t; Host.log("значок біля годинника є");
+      TrayIcon t = new TrayIcon(Toolkit.getDefaultToolkit().createImage(Host.res("/icon.png")), "Ефір", m); t.setImageAutoSize(true); t.addActionListener(e -> Host.openWin(null)); t.addMouseListener(new MouseAdapter() { @Override public void mouseClicked(MouseEvent e) { if (e.getButton() == MouseEvent.BUTTON1 && e.getClickCount() == 1) Host.openWin(null); } }); SystemTray.getSystemTray().add(t); icon = t; Host.log("значок біля годинника є");
     } catch (Throwable e) { Host.log(e); }
   }
   static CheckboxMenuItem check(String k, String t) { CheckboxMenuItem c = new CheckboxMenuItem(t, on(k)); c.addItemListener(e -> pref().edit().putBoolean(k, c.getState()).apply()); return c; }
   /** Підказка над значком: заряд плати й скільки нод у мережі. */
-  public static void tip(String s) { TrayIcon t = icon; if (t != null) { String x = "Репітери\n" + s.replaceAll("[\\x{1F000}-\\x{1FFFF}\\x{2600}-\\x{27BF}\\x{FE0F}]", "").trim(); t.setToolTip(x.length() > 120 ? x.substring(0, 120) : x); } }
+  public static void tip(String s) { TrayIcon t = icon; if (t != null) { String x = "Ефір\n" + s.replaceAll("[\\x{1F000}-\\x{1FFFF}\\x{2600}-\\x{27BF}\\x{FE0F}]", "").trim(); t.setToolTip(x.length() > 120 ? x.substring(0, 120) : x); } }
 
   static String plain(String s) { return s.replaceAll("[\\x{1F000}-\\x{1FFFF}\\x{2600}-\\x{27BF}\\x{FE0F}]", "").trim(); }
   static String cut(String s, FontMetrics f, int w) { if (f.stringWidth(s) <= w) return s; while (!s.isEmpty() && f.stringWidth(s + "…") > w) s = s.substring(0, s.offsetByCodePoints(s.length(), -1)); return s + "…"; }

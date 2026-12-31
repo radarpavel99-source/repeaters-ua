@@ -30,7 +30,7 @@ public class Host {
   static String key() { byte[] b = new byte[24]; new java.security.SecureRandom().nextBytes(b); return Base64.getUrlEncoder().withoutPadding().encodeToString(b); }
   public static File base() { String d = System.getProperty("repeaters.dir"); if (d != null) return new File(d); String l = System.getenv("LOCALAPPDATA"); return l != null ? new File(l, "Repeaters-data") : new File(System.getProperty("user.home"), ".local/share/repeaters"); }
   public static File dir(String n) { File f = new File(base(), n); f.mkdirs(); return f; }
-  public static File userDir(String n) { File f = new File(System.getProperty("user.home"), n); return n.equals("Pictures") ? new File(f, "Репітери") : f; }
+  public static File userDir(String n) { File f = new File(System.getProperty("user.home"), n); return n.equals("Pictures") ? new File(f, "Ефір") : f; }
   public static String version() { try (InputStream i = Host.class.getResourceAsStream("/version.txt")) { return new String(i.readAllBytes(), StandardCharsets.UTF_8).trim(); } catch (Exception e) { return "0"; } }
   static final Object LG = new Object();
   public static void log(Object o) { synchronized (LG) { File f = new File(base(), "log.txt"); try { base().mkdirs(); if (f.length() > 1 << 20) Files.move(f.toPath(), new File(base(), "log.old.txt").toPath(), StandardCopyOption.REPLACE_EXISTING); try (PrintWriter w = new PrintWriter(new OutputStreamWriter(new FileOutputStream(f, true), StandardCharsets.UTF_8))) { w.print(new Date() + " "); if (o instanceof Throwable) ((Throwable) o).printStackTrace(w); else w.println(o); } } catch (IOException ignored) {} } }
@@ -66,7 +66,7 @@ public class Host {
     String h = x.getRequestHeaders().getFirst("Host"), p = x.getRequestURI().getPath(), q = x.getRequestURI().getQuery(); if (!("127.0.0.1:" + PORT).equals(h)) { send(x, 403, "403"); return; }
     if (p.equals("/pc/show")) { long t = System.currentTimeMillis(); if (t - shown > 3000) { shown = t; if (alive() || hid) openWin(null); else window(""); } send(x, 200, "repeaters"); return; }
     if (p.equals("/") && q != null && (q.equals("k=" + KEY) || q.equals("k=" + KEY + "&bg"))) { x.getResponseHeaders().set("Set-Cookie", "rk=" + KEY + "; HttpOnly; SameSite=Strict; Path=/"); x.getResponseHeaders().set("Location", q.endsWith("&bg") ? "/index.html?bg" : "/index.html"); x.sendResponseHeaders(302, -1); x.close(); return; }
-    if (!mine(x)) { send(x, 403, "Відкрийте програму Repeaters з меню «Пуск»."); return; } String or = x.getRequestHeaders().getFirst("Origin"); if (or != null && !or.equals("http://127.0.0.1:" + PORT)) { send(x, 403, "403"); return; }
+    if (!mine(x)) { send(x, 403, "Відкрийте програму «Ефір» з меню «Пуск»."); return; } String or = x.getRequestHeaders().getFirst("Origin"); if (or != null && !or.equals("http://127.0.0.1:" + PORT)) { send(x, 403, "403"); return; }
     if (p.startsWith("/pc/c/")) { call(x, p.substring(6)); return; } if (p.equals("/pc/ev")) { events(x); return; }
     if (p.equals("/pc/keep")) { // дані сторінки, яких браузер ще міг не записати на диск; забирає їх наступне вікно
       Path k = new File(base(), "keep.json").toPath(); synchronized (WL2) { if (x.getRequestMethod().equals("POST")) { Path t = new File(base(), "keep.part").toPath(); Files.write(t, x.getRequestBody().readAllBytes()); Files.move(t, k, StandardCopyOption.REPLACE_EXISTING); send(x, 200, ""); } else { byte[] b = Files.exists(k) ? Files.readAllBytes(k) : new byte[0]; Files.deleteIfExists(k); send(x, 200, "application/json; charset=utf-8", b); } } return; }
@@ -122,14 +122,14 @@ public class Host {
   /** Вікно закрито. Якщо за мить воно не повернулося, плату далі веде та сама сторінка без вікна. */
   static void gone(int g) {
     focus = false; if (hid || !Tray.stay()) return; Thread t = new Thread(() -> { try { Thread.sleep(2000); } catch (InterruptedException e) { return; } if (g != gen || quit) return;
-      ui(() -> { activity.show(false); try { fld("MeshService", "ui").set(null, null); } catch (ReflectiveOperationException e) { log(e); } }); boolean m = mesh(), al = alerts(); log("працюю у фоні" + (m ? ", плата на зв'язку" : "")); if (!told) { told = true; Tray.pop("Репітери працюють у фоні", m ? "Повідомлення з плати з'являтимуться тут." : al ? "Тривоги з'являтимуться тут." : "Плату не підключено.", "Вийти: значок біля годинника, права кнопка миші", () -> openWin(null)); }
+      ui(() -> { activity.show(false); try { fld("MeshService", "ui").set(null, null); } catch (ReflectiveOperationException e) { log(e); } }); boolean m = mesh(), al = alerts(); log("працюю у фоні" + (m ? ", плата на зв'язку" : "")); if (!told) { told = true; Tray.pop("«Ефір» працює у фоні", m ? "Повідомлення з плати з'являтимуться тут." : al ? "Тривоги з'являтимуться тут." : "Плату не підключено.", "Вийти: значок біля годинника, права кнопка миші", () -> openWin(null)); }
       if (m) synchronized (WL) { if (g != gen || quit) return; leave(4000); hid = true; launch("&bg", "--headless=new"); } }, "bg"); t.setDaemon(true); t.start();
   }
   /** Чекаємо, доки попередній браузер звільнить свою теку: інакше новий запуск віддасть адресу йому. */
   static void leave(long ms) { Process w = win; if (w == null) return; try { if (!w.waitFor(ms, TimeUnit.MILLISECONDS)) { log("вікно не закрилося саме"); w.descendants().forEach(ProcessHandle::destroy); w.destroy(); w.waitFor(2, TimeUnit.SECONDS); } } catch (InterruptedException ignored) {} }
   static void openWin(android.app.PendingIntent p) {
     Thread t = new Thread(() -> { synchronized (WL) {
-      if (!hid && alive()) { if (p != null) p.fire(); if (android.bluetooth.BluetoothGatt.any() || busy()) { js("pcTop()"); if (!focus) Tray.pop("Вікно «Репітери» вже відкрите", "Натисніть його на панелі завдань: чат уже відкрито там.", "", null); return; } if (focus) { js("pcTop()"); return; } after = p; js("pcBye(1)"); leave(2500); }
+      if (!hid && alive()) { if (p != null) p.fire(); if (android.bluetooth.BluetoothGatt.any() || busy()) { js("pcTop()"); if (!focus) Tray.pop("Вікно «Ефір» вже відкрите", "Натисніть його на панелі завдань: чат уже відкрито там.", "", null); return; } if (focus) { js("pcTop()"); return; } after = p; js("pcBye(1)"); leave(2500); }
       else { after = p; if (hid) { js("pcBye(1)"); leave(1500); hid = false; } }
       shown = System.currentTimeMillis(); window(""); } }, "open"); t.setDaemon(true); t.start();
   }
@@ -140,13 +140,13 @@ public class Host {
   }
   static boolean busy() { try { Field f = activity.getClass().getDeclaredField("busy"); f.setAccessible(true); if (!f.getBoolean(activity)) return false; for (String n : new String[]{"termOn", "atsOn", "mcOn", "meshOn", "rssiOn", "scrOn"}) { Field g = activity.getClass().getDeclaredField(n); g.setAccessible(true); if (g.getBoolean(activity)) return false; } return true; } catch (ReflectiveOperationException e) { log(e); return false; } }
   static void stop() { if (quit) return; quit = true; if (hid && win != null) { js("pcBye(1)"); leave(1500); } Thread t = new Thread(() -> { try { Thread.sleep(6000); } catch (InterruptedException ignored) {} Runtime.getRuntime().halt(0); }); t.setDaemon(true); t.start(); try { main.submit(() -> activity.end()).get(4, TimeUnit.SECONDS); } catch (Exception e) { log(e); } srv.stop(0); System.exit(0); }
-  static void restart() { js("pcBye()"); new Thread(() -> { try { Thread.sleep(400); String e = System.getProperty("jpackage.app-path"); List<String> c = new ArrayList<>(); if (e != null) c.add(e); else { c.add(System.getProperty("java.home") + "/bin/java"); for (String k : System.getProperties().stringPropertyNames()) if (k.startsWith("repeaters.")) c.add("-D" + k + "=" + System.getProperty(k)); c.addAll(Arrays.asList("-cp", System.getProperty("java.class.path"), "ua.ham.repeaters.pc.Boot")); } c.add("--wait"); new ProcessBuilder(c).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start(); } catch (Exception x) { log(x); } stop(); }).start(); }
+  static void restart() { js("pcBye()"); new Thread(() -> { try { Thread.sleep(400); String e = System.getProperty("jpackage.app-path"); if (e != null && !new File(e).exists()) { File g = new File(new File(e).getParentFile(), "Repeaters.exe"); e = g.exists() ? g.getPath() : null; } List<String> c = new ArrayList<>(); if (e != null) c.add(e); else { c.add(System.getProperty("java.home") + "/bin/java"); for (String k : System.getProperties().stringPropertyNames()) if (k.startsWith("repeaters.")) c.add("-D" + k + "=" + System.getProperty(k)); c.addAll(Arrays.asList("-cp", System.getProperty("java.class.path"), "ua.ham.repeaters.pc.Boot")); } c.add("--wait"); new ProcessBuilder(c).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start(); } catch (Exception x) { log(x); } stop(); }).start(); }
 
   public static void main(String[] z) throws Exception {
     System.setProperty("sun.net.httpserver.nodelay", "true"); System.setProperty("java.net.useSystemProxies", "true"); boolean w = z.length > 0 && z[0].equals("--wait");
     for (int i = 0; ; i++) try { srv = HttpServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), PORT), 50); break; } catch (BindException e) {
       if (!w) try { HttpURLConnection c = (HttpURLConnection) new URL("http://127.0.0.1:" + PORT + "/pc/show").openConnection(java.net.Proxy.NO_PROXY); c.setConnectTimeout(2000); c.setReadTimeout(3000); if (new String(c.getInputStream().readAllBytes()).equals("repeaters")) return; } catch (IOException ignored) {}
-      if (i > (w ? 40 : 6)) { fail("Порт " + PORT + " зайнятий іншою програмою. Закрийте її й запустіть «Репітери» знову."); return; } Thread.sleep(500);
+      if (i > (w ? 40 : 6)) { fail("Порт " + PORT + " зайнятий іншою програмою. Закрийте її й запустіть «Ефір» знову."); return; } Thread.sleep(500);
     }
     android.app.Activity a = (android.app.Activity) Class.forName("ua.ham.repeaters.MainActivity").getDeclaredConstructor().newInstance(); activity = a; port = a.getSharedPreferences("pc", 0).getString("port", ""); a.begin();
     for (Method m : bridge.getClass().getMethods()) if (m.isAnnotationPresent(android.webkit.JavascriptInterface.class)) { m.setAccessible(true); M.put(m.getName(), m); }
@@ -154,5 +154,5 @@ public class Host {
     main.scheduleAtFixedRate(() -> { long t = System.currentTimeMillis(); if (seen == 0 ? t - born > 90000 : t - seen > 12000) { if (Tray.stay() && seen > 0) { if (hid && win != null && !win.isAlive()) { hid = false; log("сторінка без вікна закрилася"); } return; } if (!busy()) new Thread(Host::stop).start(); } }, 5, 3, TimeUnit.SECONDS);
     new CountDownLatch(1).await();
   }
-  static void fail(String m) { log(m); try { javax.swing.JOptionPane.showMessageDialog(null, m, "Репітери", javax.swing.JOptionPane.ERROR_MESSAGE); } catch (Throwable ignored) {} }
+  static void fail(String m) { log(m); try { javax.swing.JOptionPane.showMessageDialog(null, m, "Ефір", javax.swing.JOptionPane.ERROR_MESSAGE); } catch (Throwable ignored) {} }
 }

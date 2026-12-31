@@ -1,12 +1,12 @@
-name: Release PC
+name: PC test
 # Версія для ПК: підписаний Repeaters-PC.jar (ним програма оновлює себе сама), інсталятор і портативний архів для Windows.
 on:
   push:
-    branches: [main]
+    branches: [efir-test]
   workflow_dispatch:
 permissions:
   contents: write
-concurrency: { group: pc, cancel-in-progress: true }
+concurrency: { group: pctest, cancel-in-progress: true }
 jobs:
   jar:
     runs-on: ubuntu-latest
@@ -17,7 +17,7 @@ jobs:
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           V=$(grep -oP "versionName '\K[^']+" build.gradle); echo "ver=$V" >> "$GITHUB_OUTPUT"; echo "tag=v$V" >> "$GITHUB_OUTPUT"
-          if [ ! -f pc/build.sh ] || gh release view "v$V" --json assets -q '.assets[].name' 2>/dev/null | grep -q '^Repeaters-PC.jar$'; then echo "skip=1" >> "$GITHUB_OUTPUT"; fi
+          if [ ! -f pc/build.sh ]; then echo "skip=1" >> "$GITHUB_OUTPUT"; fi
       - if: steps.v.outputs.skip != '1'
         uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21' }
@@ -47,10 +47,16 @@ jobs:
           # бібліотеки лежать поруч із програмою, а не розпаковуються в тимчасову теку
           Add-Type -A System.IO.Compression.FileSystem; New-Item -ItemType Directory app/native | Out-Null; $z = [IO.Compression.ZipFile]::OpenRead("$PWD/in/Repeaters-PC.jar")
           $z.Entries | Where-Object { $_.Name -like '*.dll' } | ForEach-Object { [IO.Compression.ZipFileExtensions]::ExtractToFile($_, "$PWD/app/native/$($_.Name)") }; $z.Dispose(); Get-ChildItem app/native
-          $c = @('--name','Repeaters','--app-version','${{ needs.jar.outputs.ver }}','--vendor','PavelRadar','--copyright','(C) 2026 PavelRadar','--description','Repeaters UA: amateur radio toolkit','--icon','in/icon.ico','--dest','out')
+          $c = @('--name','Repeaters','--app-version','${{ needs.jar.outputs.ver }}','--vendor','PavelRadar','--copyright','(C) 2026 PavelRadar','--description','Efir UA: amateur radio toolkit','--icon','in/icon.ico','--dest','out')
           jpackage --type app-image --input app --main-jar Repeaters-PC.jar --main-class ua.ham.repeaters.pc.Boot --java-options '-Dfile.encoding=UTF-8' --add-modules 'java.base,java.desktop,java.naming,java.logging,jdk.httpserver,jdk.crypto.ec,jdk.crypto.mscapi,jdk.unsupported,jdk.charsets,jdk.zipfs' @c; if ($LASTEXITCODE) { exit 1 }
-          jpackage --type exe --app-image out/Repeaters --win-per-user-install --win-menu --win-shortcut --win-upgrade-uuid 6f0b2c1e-5a57-4a0e-9d9b-3c1f7f2f7a93 --name Repeaters --app-version '${{ needs.jar.outputs.ver }}' --vendor 'PavelRadar' --copyright '(C) 2026 PavelRadar' --description 'Repeaters UA: amateur radio toolkit' --dest exe; if ($LASTEXITCODE) { exit 1 }
-          jpackage --type msi --app-image out/Repeaters --win-per-user-install --win-menu --win-shortcut --win-upgrade-uuid 6f0b2c1e-5a57-4a0e-9d9b-3c1f7f2f7a93 --name Repeaters --app-version '${{ needs.jar.outputs.ver }}' --vendor 'PavelRadar' --copyright '(C) 2026 PavelRadar' --description 'Repeaters UA: amateur radio toolkit' --dest msi; if ($LASTEXITCODE) { exit 1 }
+          # Ярлик і назва в Windows: «Ефір». Тека й Repeaters.exe лишаються, щоб закріплені значки й оновлення працювали далі
+          $n = 'Ефір'; $a = 'out/Repeaters'; Copy-Item "$a/Repeaters.exe" "$a/$n.exe"; Copy-Item "$a/app/Repeaters.cfg" "$a/app/$n.cfg"
+          $x = [IO.File]::ReadAllText("$PWD/$a/app/.jpackage.xml"); if (!$x.Contains('<main-launcher>Repeaters<')) { 'no main-launcher'; exit 1 }; [IO.File]::WriteAllText("$PWD/$a/app/.jpackage.xml", $x.Replace('<main-launcher>Repeaters<', "<main-launcher>$n<"))
+          jimage extract --dir jp --include 'regex:/jdk.jpackage/.*(main[.]wxs|MsiInstallerStrings_en[.]wxl)' "$env:JAVA_HOME/lib/modules"; New-Item -ItemType Directory rs | Out-Null; Get-ChildItem jp -Recurse -File | Copy-Item -Destination rs
+          $w = [IO.File]::ReadAllText("$PWD/rs/main.wxs"); $w2 = $w.Replace('Name="$(var.JpAppName)"', "Name=`"$n`" Codepage=`"1251`"").Replace('InstallScope="$(var.JpInstallScope)"', 'InstallScope="$(var.JpInstallScope)" SummaryCodepage="1251"'); if (!$w2.Contains($n) -or !$w2.Contains('SummaryCodepage')) { 'main.wxs changed'; exit 1 }; [IO.File]::WriteAllText("$PWD/rs/main.wxs", $w2)
+          $s = [IO.File]::ReadAllText("$PWD/rs/MsiInstallerStrings_en.wxl"); [IO.File]::WriteAllText("$PWD/rs/MsiInstallerStrings_en.wxl", $s.Replace('Codepage="1252"', 'Codepage="1251"'))
+          jpackage --type exe --verbose --resource-dir rs --app-image out/Repeaters --win-per-user-install --win-menu --win-shortcut --win-upgrade-uuid 6f0b2c1e-5a57-4a0e-9d9b-3c1f7f2f7a93 --name Repeaters --app-version '${{ needs.jar.outputs.ver }}' --vendor 'PavelRadar' --copyright '(C) 2026 PavelRadar' --description 'Efir UA: amateur radio toolkit' --dest exe; if ($LASTEXITCODE) { exit 1 }
+          jpackage --type msi --verbose --resource-dir rs --app-image out/Repeaters --win-per-user-install --win-menu --win-shortcut --win-upgrade-uuid 6f0b2c1e-5a57-4a0e-9d9b-3c1f7f2f7a93 --name Repeaters --app-version '${{ needs.jar.outputs.ver }}' --vendor 'PavelRadar' --copyright '(C) 2026 PavelRadar' --description 'Efir UA: amateur radio toolkit' --dest msi; if ($LASTEXITCODE) { exit 1 }
           Compress-Archive out/Repeaters Repeaters-PC-portable.zip; Copy-Item exe/*.exe Repeaters-PC-Setup.exe; Copy-Item msi/*.msi Repeaters-PC-Setup.msi; Get-ChildItem *.exe, *.msi, *.zip
       - name: Defender
         # Антивірус Microsoft зі свіжими базами. Спершу перевіряємо, що він справді ловить нешкідливий тестовий файл EICAR.
@@ -75,6 +81,9 @@ jobs:
         run: |
           $p = Start-Process ./Repeaters-PC-Setup.exe -ArgumentList '/quiet' -Wait -PassThru; "setup exit $($p.ExitCode)"
           $e = "$env:LOCALAPPDATA\Repeaters\Repeaters.exe"; if (!(Test-Path $e)) { Get-ChildItem $env:LOCALAPPDATA; exit 1 }
+          $l = @(Get-ChildItem "$env:APPDATA/Microsoft/Windows/Start Menu", "$env:USERPROFILE/Desktop" -Recurse -Filter *.lnk | Where-Object { $_.BaseName -in 'Ефір', 'Repeaters' }); $l | ForEach-Object { "::notice::ярлик $($_.FullName)" }
+          Get-ChildItem HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall | ForEach-Object { $q = Get-ItemProperty $_.PSPath; if ($q.Publisher -eq 'PavelRadar') { "::notice::встановлено $($q.DisplayName) $($q.DisplayVersion)" } }
+          if (@($l | Where-Object BaseName -eq 'Ефір').Count -lt 2) { '::error::немає ярлика «Ефір»'; exit 1 }
           $env:JAVA_TOOL_OPTIONS = '-Drepeaters.mesh=true'; Start-Process $e; $log = "$env:LOCALAPPDATA\Repeaters-data\log.txt"
           for ($i = 0; $i -lt 60; $i++) { if ((Test-Path $log) -and (Select-String -Path $log -Pattern 'libusb (true|false)' -Quiet)) { break }; Start-Sleep 1 }
           Select-String -Path $log -Encoding utf8 -Pattern 'usb|com' | Select-Object -First 4 | ForEach-Object { "::notice::$($_.Line)" }
@@ -83,21 +92,11 @@ jobs:
           if (!(Has 'сторінка готова' 30)) { '::error::page not ready'; exit 1 }
           # закриваємо вікно: програма має лишитися біля годинника й відкрити ту саму сторінку без вікна
           Start-Sleep 6; Get-Process msedge | Stop-Process -Force -ErrorAction SilentlyContinue
-          if (!(Has 'значок біля годинника є' 2)) { '::notice::no tray on this machine'; Get-Process Repeaters -ErrorAction SilentlyContinue | Stop-Process -Force; exit 0 }
+          if (!(Has 'значок біля годинника є' 2)) { '::notice::no tray on this machine'; Get-Process Repeaters, Ефір -ErrorAction SilentlyContinue | Stop-Process -Force; exit 0 }
           $a = Has 'працюю у фоні' 25; $b = Has 'сторінка готова без вікна' 40; "::notice::background $a, hidden page $b"
           $n = @(Select-String -Path $log -Encoding utf8 -Pattern 'сторінка готова$').Count; Start-Process $e; $c = $false; for ($i = 0; $i -lt 40; $i++) { if (@(Select-String -Path $log -Encoding utf8 -Pattern 'сторінка готова$').Count -gt $n) { $c = $true; break }; Start-Sleep 1 }; "::notice::window again $c"
-          Get-Content $log -Encoding utf8 | Select-Object -Last 15; Get-Process Repeaters, msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          Get-Content $log -Encoding utf8 | Select-Object -Last 15; Get-Process Repeaters, Ефір, msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
           if ($a -and $b -and $c) { exit 0 }; exit 1
       - uses: actions/upload-artifact@v4
         timeout-minutes: 5
         with: { name: win, path: 'Repeaters-PC-*' }
-  publish:
-    needs: [jar, win]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with: { path: d, merge-multiple: true }
-      - env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}', TAG: '${{ needs.jar.outputs.tag }}' }
-        run: |
-          for i in $(seq 60); do gh release view "$TAG" --json assets -q '.assets[].name' 2>/dev/null | grep -q '\.apk$' && break; sleep 15; done
-          gh release upload "$TAG" d/Repeaters-PC-Setup.exe d/Repeaters-PC-Setup.msi d/Repeaters-PC-portable.zip d/Repeaters-PC-check.txt --clobber; gh release upload "$TAG" d/Repeaters-PC.jar --clobber
