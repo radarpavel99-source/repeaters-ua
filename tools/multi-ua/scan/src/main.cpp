@@ -48,7 +48,7 @@ static bool button()
 void setup()
 {
     pinMode(BTN, INPUT_PULLUP); pinMode(VEXT, OUTPUT); digitalWrite(VEXT, LOW); delay(50);
-    oled.setBusClock(400000); oled.begin(); oled.clearBuffer(); text(12, "Сканер 433 МГц"); text(28, "Кнопка: діапазон"); text(38, "Довго: стерти піки"); text(54, "RST: до меню"); oled.sendBuffer();
+    oled.setBusClock(400000); oled.begin(); oled.clearBuffer(); text(12, "Сканер 433 МГц"); text(28, "Кнопка: діапазон"); text(38, "Довго: стерти піки"); text(48, "RST: до меню"); text(62, "Збірка: PavelRadar"); oled.sendBuffer();
     spi.begin(9, 11, 10, 8);
     int e = radio.beginFSK(433.5, 4.8, 5.0, 78.2, 0, 16, 1.8, false);
     if (e != RADIOLIB_ERR_NONE) { char t[40]; snprintf(t, sizeof t, "Радіо не відповідає: %d", e); oled.clearBuffer(); text(30, t); oled.sendBuffer(); for (;;) delay(1000); }

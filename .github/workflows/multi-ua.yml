@@ -9,7 +9,7 @@ on:
 permissions:
   contents: write
 concurrency: multi-ua
-env: { V: '2', MT: v2.7.26.54e0d8d, MC: 0ec908371c9e3e6c9244edff323990cfcf794a88, RN: 56775c51b60a6190242e324c210997dcc7637e53 }
+env: { V: '3', MT: v2.7.26.54e0d8d, MC: 0ec908371c9e3e6c9244edff323990cfcf794a88, RN: 56775c51b60a6190242e324c210997dcc7637e53 }
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -55,5 +55,5 @@ jobs:
         run: |
           python3 own/tools/multi-ua/merge.py "out/multi-ua-heltec-v3-$V" boot=in/boot.bin table=in/table.bin menu=in/menu.bin meshtas=in/meshtas.bin meshcore=in/meshcore.bin rnode=in/rnode.bin skaner=in/skaner.bin
           cd out; sha256sum * > SHA256SUMS.txt; R="multi-ua-$V"
-          printf '%s\n' "Heltec V3, 433 МГц: Meshtastic, MeshCore, RNode і сканер на одній платі. Меню на екрані під час запуску: PRG коротко — далі, довго — пуск." "" "-merged.bin — начисто, адреса 0x0. -head.bin (0x0) і -apps.bin (0xE000) — поверх Meshtastic, його налаштування лишаються; їх записує застосунок «Репітери»." "На справжній платі ці файли не перевірено. Спершу зробіть копію своєї прошивки." "" "Код і зміни: https://github.com/$GH_REPO/tree/multi-ua/tools/multi-ua" "Meshtastic $MT (GPL-3.0): https://github.com/meshtastic/firmware" "MeshCore $MC (MIT): https://github.com/meshcore-dev/MeshCore" "RNode Firmware $RN (GPL-3.0): https://github.com/markqvist/RNode_Firmware" > ../notes.txt
+          printf '%s\n' "Heltec V3, 433 МГц: Meshtastic, MeshCore, RNode і сканер на одній платі. Меню на екрані під час запуску: PRG коротко — далі, довго — пуск." "" "-merged.bin — начисто, адреса 0x0. -head.bin (0x0) і -apps.bin (0xE000) — поверх Meshtastic, його налаштування лишаються; їх записує застосунок «Репітери»." "На справжній платі ці файли не перевірено. Спершу зробіть копію своєї прошивки." "" "Українська збірка, меню запуску й сканер: PavelRadar. Самі прошивки належать їхнім авторам:" "Код і зміни: https://github.com/$GH_REPO/tree/multi-ua/tools/multi-ua" "Meshtastic $MT (GPL-3.0): https://github.com/meshtastic/firmware" "MeshCore $MC (MIT): https://github.com/meshcore-dev/MeshCore" "RNode Firmware $RN (GPL-3.0): https://github.com/markqvist/RNode_Firmware" > ../notes.txt
           if gh release view "$R" >/dev/null 2>&1; then gh release upload "$R" * --clobber; else gh release create "$R" * --target multi-ua --latest=false --title "Мультипрошивка українською, Heltec V3, випуск $V" --notes-file ../notes.txt; fi

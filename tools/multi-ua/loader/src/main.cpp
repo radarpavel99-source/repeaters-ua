@@ -49,6 +49,14 @@ static void draw(uint32_t left, const char *msg)
     if (!msg) { oled.drawUTF8(0, 60, "PRG: далі, довго: пуск"); oled.drawBox(0, 62, 128 * left / WAIT_MS, 2); }
     oled.sendBuffer();
 }
+/** Хто зібрав: показуємо перед меню, кнопка пропускає. */
+static void sign()
+{
+    oled.clearBuffer(); oled.setFont(u8g2_font_6x12_t_cyrillic); oled.drawUTF8(13, 14, "Українська збірка");
+    oled.setFont(u8g2_font_10x20_t_cyrillic); oled.drawUTF8(14, 38, "PavelRadar");
+    oled.setFont(u8g2_font_5x8_t_cyrillic); oled.drawUTF8(24, 58, "мультипрошивка 3"); oled.sendBuffer();
+    for (uint32_t t = millis(); millis() - t < 1500 && digitalRead(BTN);) delay(10);
+}
 /** true — плата йде на перезапуск у вибрану прошивку. */
 static bool start(int i)
 {
@@ -64,6 +72,7 @@ void setup()
     if (esp_reset_reason() == ESP_RST_SW && digitalRead(BTN)) start(cur);
     pinMode(VEXT, OUTPUT); digitalWrite(VEXT, LOW); delay(50);
     oled.setBusClock(400000); oled.begin(); oled.enableUTF8Print();
+    if (digitalRead(BTN)) sign();
     uint32_t t0 = millis(), dn = 0; bool was = !digitalRead(BTN), skip = was; // кнопку ще тримають після пробудження
     for (;;) {
         bool b = !digitalRead(BTN); uint32_t t = millis();
