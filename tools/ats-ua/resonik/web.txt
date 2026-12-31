@@ -294,3 +294,5 @@ For the MW1, MW2, MW3 and 160 m bands. Only works on a radio without a Hi-Z inpu
 live => на зв'язку
 offline => немає зв'язку
 Scanned => Проскановано
+Direct volume => Гучність ручкою без меню
+Online => Радіо й ТБ

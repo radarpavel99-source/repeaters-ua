@@ -2,7 +2,7 @@
 function T(s){if(!s||!/[A-Za-z]/.test(s))return s;var m=/^(\s*)([\s\S]*?)(\s*)$/.exec(s),k=m[2].replace(/\s+/g,' '),u=Object.prototype.hasOwnProperty.call(D,k)?D[k]:null;
 if(u===null&&k.length<200)for(var i=0;i<P.length;i++){var r=P[i][0].exec(k);if(r){var n=1;u=P[i][1].replace(/[*#]/g,function(){var c=r[n++]||'';return Object.prototype.hasOwnProperty.call(D,c)?D[c]:c});break}}
 return u===null?s:m[1]+u+m[3]}
-function N(n){if(n.nodeType==3){var p=n.parentNode;if(!p||/^(SCRIPT|STYLE|TEXTAREA)$/i.test(p.nodeName))return;var t=T(n.data);if(t!==n.data){if(/^OPTION$/i.test(p.nodeName)&&!p.hasAttribute('value'))p.setAttribute('value',p.text);n.data=t}return}
+function N(n){var q=n.nodeType==1?n:n.parentNode;if(q&&q.closest&&q.closest('[data-noua]'))return;if(n.nodeType==3){var p=n.parentNode;if(!p||/^(SCRIPT|STYLE|TEXTAREA)$/i.test(p.nodeName))return;var t=T(n.data);if(t!==n.data){if(/^OPTION$/i.test(p.nodeName)&&!p.hasAttribute('value'))p.setAttribute('value',p.text);n.data=t}return}
 if(n.nodeType!=1)return;['title','placeholder','aria-label'].forEach(function(a){var v=n.getAttribute(a);if(v){var t=T(v);if(t!==v)n.setAttribute(a,t)}});
 if(/^INPUT$/i.test(n.nodeName)&&/^(submit|button)$/i.test(n.type)&&!n.name){var v=T(n.value);if(v!==n.value)n.value=v}
 if(!/^(SCRIPT|STYLE|TEXTAREA)$/i.test(n.nodeName))for(var c=n.firstChild;c;c=c.nextSibling)N(c)}

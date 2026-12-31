@@ -74,7 +74,8 @@ class UaSprite : public LGFX_Sprite
     if(!cyr(t)) return f;
     if(f == &lgfx::fonts::Font0 || f == &lgfx::fonts::Font2) return &UaSmall;
     if(f == &lgfx::fonts::Font4 || f == &lgfx::fonts::Orbitron_Light_24) return &UaLarge;
-    return f;
+    // Довга підказка плавним шрифтом не влізає в екран: пишемо вужчим
+    return f != &UaSmall && f != &UaLarge && strlen(t) > 60 && LGFX_Sprite::textWidth(t, f) > 306 ? &UaSmall : f;
   }
 public:
   using LGFX_Sprite::LGFX_Sprite;

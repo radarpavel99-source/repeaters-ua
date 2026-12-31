@@ -9,7 +9,7 @@ def load(*names):
     d = {}
     for n in names:
         for i, l in enumerate((H / n).read_text().split('\n')):
-            if not l.strip() or l.startswith('# '): continue
+            if not l.strip() or l.startswith('# ') and ' => ' not in l: continue
             a, s, b = l.partition(' => ')
             assert s and a and b, (n, i + 1, l)
             for c in '*#': assert a.count(c) == b.count(c), l
@@ -53,7 +53,7 @@ ed('TileDraw.h', [('    char label[20];', '    char label[48];'),
     ('for(const char *p = items[i].label ; *p', 'for(const char *p = uaTr(items[i].label) ; *p')])
 ed('OnAir.cpp', [('return(strcasecmp(x->label ? x->label : x->key, y->label ? y->label : y->key));',
     'return(strcasecmp(uaTr(x->label ? x->label : x->key), uaTr(y->label ? y->label : y->key)));')])
-ed('About.cpp', [('  spr.drawString(AUTHORS_LINE1, 2, 70, FONT_SMALL);', '  spr.drawString("Українська збірка: PavelRadar", 2, 55, FONT_SMALL);\n  spr.drawString(AUTHORS_LINE1, 2, 70, FONT_SMALL);')])
+ed('About.cpp', [('  spr.drawString(AUTHORS_LINE1, 2, 70, FONT_SMALL);', '  spr.drawString("Українська збірка: PavelRadar", 2, 56, FONT_SMALL);\n  spr.drawString(AUTHORS_LINE1, 2, 70, FONT_SMALL);')])
 # Самооновлення з мережі поставило б англійський оригінал замість української збірки
 ed('Ota.cpp', [('static bool otaDownloadLatest(bool install)\n{\n', 'static bool otaDownloadLatest(bool install)\n{\n  return otaFail("Upload the file on the Update web page");\n')])
 ed('UpdateNotice.cpp', [('  if(!updNoticeIdx) return(false);\n  if(!firstSeen)', '  return(false);\n  if(!firstSeen)')])
@@ -99,8 +99,7 @@ ed('Menu.cpp', [('uint8_t freqLock = 0;', 'uint8_t dirVolIdx = 1;\nstatic const 
     ('  "Upd. Notice",', '  "Dir. Volume",'),
     ('{ TI_PERF, TILE_SET | MENU_PERF }, { TI_FIRMWARE, TILE_SET | MENU_UPDNOTICE },', '{ TI_PERF, TILE_SET | MENU_PERF },'),
     ('  { TI_VOLUME, MENU_VOLUME }, { TI_AGC, MENU_AGC_ATT },', '  { TI_VOLUME, MENU_VOLUME }, { TI_KNOB, TILE_SET | MENU_UPDNOTICE }, { TI_AGC, MENU_AGC_ATT },'),
-    ('updNoticeIdx = wrap_range(updNoticeIdx, scrollDirection * enc, 0, 1);', '''dirVolIdx = wrap_range(dirVolIdx, scrollDirection * enc, 0, 2);
-      if(dirVolIdx) statusShow("Direct volume", dirVolIdx == 1 ? "Hold the knob and turn" : "Turn: volume. Hold+turn: tuning");'''),
+    ('updNoticeIdx = wrap_range(updNoticeIdx, scrollDirection * enc, 0, 1);', 'dirVolIdx = wrap_range(dirVolIdx, scrollDirection * enc, 0, 2);'),
     ('drawOptionList(settings[MENU_UPDNOTICE], updNoticeDesc, 2, updNoticeIdx, x, y, sx)', 'drawOptionList(settings[MENU_UPDNOTICE], dirVolDesc, 3, dirVolIdx, x, y, sx)'),
     ('return(updNoticeDesc[i]);', 'return(dirVolDesc[i]);'),
     ('v.count = 2; v.idx = updNoticeIdx;', 'v.count = 3; v.idx = dirVolIdx;'),
@@ -109,4 +108,26 @@ ed('Menu.cpp', [('uint8_t freqLock = 0;', 'uint8_t dirVolIdx = 1;\nstatic const 
     ('updNoticeIdx = v ? 1 : 0;', 'dirVolIdx = v > 2 ? 1 : v;')])
 ed('Storage.cpp', [('    prefs.putUChar("FreqLock", ', '    prefs.putUChar("DirVol",      dirVolIdx);      // Гучність відразу (українська збірка)\n    prefs.putUChar("FreqLock", '),
     ('    freqLock       = prefs.getUChar(', '    dirVolIdx      = prefs.getUChar("DirVol", dirVolIdx); if(dirVolIdx > 2) dirVolIdx = 1;\n    freqLock       = prefs.getUChar(')])
+# КХ-авіадіапазони в кінці таблиці, щоб збережені діапазони не з'їхали
+ed('Menu.cpp', [('  {"CB",   SW_BAND_TYPE, AM, AM,  25000000,  28000000,  27135000, 0, 4, 0, 0},\n', '  {"CB",   SW_BAND_TYPE, AM, AM,  25000000,  28000000,  27135000, 0, 4, 0, 0},\n  {"AIR3", SW_BAND_TYPE, USB, USB, 2850000, 3155000, 3023000, 5, 4, 0, 0},\n  {"AIR4", SW_BAND_TYPE, USB, USB, 4650000, 4750000, 4724000, 5, 4, 0, 0},\n  {"AIR5", SW_BAND_TYPE, USB, USB, 5450000, 5730000, 5505000, 5, 4, 0, 0},\n  {"AIR6", SW_BAND_TYPE, USB, USB, 6525000, 6765000, 6604000, 5, 4, 0, 0},\n  {"AIR8", SW_BAND_TYPE, USB, USB, 8815000, 9040000, 8957000, 5, 4, 0, 0},\n  {"AIR10", SW_BAND_TYPE, USB, USB, 10005000, 10100000, 10051000, 5, 4, 0, 0},\n  {"AIR11", SW_BAND_TYPE, USB, USB, 11175000, 11400000, 11253000, 5, 4, 0, 0},\n  {"AIR13", SW_BAND_TYPE, USB, USB, 13200000, 13360000, 13264000, 5, 4, 0, 0},\n  {"AIR17", SW_BAND_TYPE, USB, USB, 17900000, 18030000, 17946000, 5, 4, 0, 0},\n')])
+t = (D / 'Station.cpp').read_text(); a = t.index('static const NamedFreq namedFrequencies[] =\n{'); b = t.index('};\n', a)
+(D / 'Station.cpp').write_text(t[:a] + '''static const NamedFreq namedFrequencies[] =\n{\n  { 1840000, "FT8" },\n  { 3016000, "Atlantic ATC" },\n  { 3023000, "Air rescue" },\n  { 3413000, "Shannon VOLMET" },\n  { 3485000, "New York VOLMET" },\n  { 3573000, "FT8" },\n  { 4724000, "USAF HFGCS" },\n  { 5357000, "FT8" },\n  { 5450000, "RAF VOLMET" },\n  { 5505000, "Shannon VOLMET" },\n  { 5598000, "Atlantic ATC" },\n  { 5616000, "Atlantic ATC" },\n  { 5649000, "Atlantic ATC" },\n  { 5680000, "Air rescue" },\n  { 6604000, "New York VOLMET" },\n  { 6739000, "USAF HFGCS" },\n  { 7074000, "FT8" },\n  { 7165000, "SSTV" },\n  { 7171000, "SSTV" },\n  { 8864000, "Atlantic ATC" },\n  { 8879000, "Atlantic ATC" },\n  { 8891000, "Atlantic ATC" },\n  { 8906000, "Atlantic ATC" },\n  { 8957000, "Shannon VOLMET" },\n  { 8992000, "USAF HFGCS" },\n  { 10051000, "New York VOLMET" },\n  { 10136000, "FT8" },\n  { 11175000, "USAF HFGCS" },\n  { 11253000, "RAF VOLMET" },\n  { 13264000, "Shannon VOLMET" },\n  { 13270000, "New York VOLMET" },\n  { 13306000, "Atlantic ATC" },\n  { 14074000, "FT8" },\n  { 14230000, "SSTV" },\n  { 15016000, "USAF HFGCS" },\n  { 17946000, "Atlantic ATC" },\n  { 18100000, "FT8" },\n  { 21074000, "FT8" },\n  { 24915000, "FT8" },\n  { 27700000, "SSTV" },\n  { 28074000, "FT8" },\n  { 28680000, "SSTV" },\n''' + t[b:])
+# Онлайн-радіо й ТБ: сторінку віддає приймач, а грає телефон або комп'ютер
+import gzip
+onl = '<main id="onl" style="padding:0 8px"></main><script src="/hls.js"></script><script>' + (H / 'online.js').read_text() + '\nonlineMount(document.getElementById("onl"))</script>'
+raw = lambda n, s: f'static const char {n}[] =\n' + '\n'.join(f'R"ONL({s[i:i + 4000]})ONL"' for i in range(0, len(s), 4000)) + ';\n'
+z = gzip.compress((H / 'hls.light.min.js').read_bytes(), 9, mtime=0)
+(D / 'UaOnline.h').write_text('// Створено patch.py\n#pragma once\n' + raw('uaOnline', onl) + 'static const uint8_t uaHls[] = {' + ','.join(map(str, z)) + '};\n')
+ed('PageCommon.h', [('    {"Log", "/log"},', '    {"Log", "/log"},\n    {"Online", "/online"},')])
+ed('Web.cpp', [('#include "UaWeb.h"\n', '#include "UaWeb.h"\n#include "UaOnline.h"\n'), ('  server.on("/log", HTTP_GET', '''  server.on("/hls.js", HTTP_GET, [] (AsyncWebServerRequest *request) {
+    AsyncWebServerResponse *r = request->beginResponse(200, "application/javascript", uaHls, sizeof(uaHls));
+    r->addHeader("Content-Encoding", "gzip"); r->addHeader("Cache-Control", "max-age=604800");
+    request->send(r);
+  });
+  server.on("/online", HTTP_GET, [] (AsyncWebServerRequest *request) {
+    if(!webIsAuthenticated(request)) return request->requestAuthentication();
+    request->send(200, "text/html", webOnlinePage());
+  });
+  server.on("/log", HTTP_GET'''), ('static const String webLogPage();', 'static const String webLogPage();\nstatic const String webOnlinePage();'),
+    ('static const String webLogPage()\n{', 'static const String webOnlinePage() { return webPage("/online", uaOnline, "Online"); }\n\nstatic const String webLogPage()\n{')])
 print(len(w), 'рядків,', len(p), 'шаблонів, вебсловник', len(js.encode()), 'Б')
