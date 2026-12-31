@@ -160,6 +160,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 Прошивка Каріна 22.11 (autumn1rain/karina-v3-k1) — Apache License 2.0. Файл karina-k1-ua.packed.bin змінено: українські шрифти й тексти меню, © 2026 PavelRadar; радіочастина без змін.
+Прошивка Каріна 02.11 для UV-K5 / K5(8) / K6 (autumn1rain/karina-v1) — Apache License 2.0. Файл karina-k5-ua.packed.bin змінено: українські шрифти й тексти меню, стиснення даних, © 2026 PavelRadar; радіочастина без змін.
 
 Версія для ПК містить також:
 jSerialComm (Fazecast, Inc.) — Apache License 2.0 або LGPL 3.0, github.com/Fazecast/jSerialComm

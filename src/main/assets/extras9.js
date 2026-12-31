@@ -393,8 +393,9 @@ function k10Unpack(u) {
   let ver = ''; for (let i = 0x2000; i < 0x2010 && d[i]; i++) ver += String.fromCharCode(d[i]);
   const img = new Uint8Array(n - 16); img.set(d.subarray(0, 0x2000), 0); img.set(d.subarray(0x2010), 0x2000);
   const w = o => (img[o] | img[o + 1] << 8 | img[o + 2] << 16 | img[o + 3] << 24) >>> 0;
-  if ((w(0) >>> 24) !== 0x20 || w(4) < 0x08002000 || w(4) >= 0x08020000) return null;
-  return {img, ver};
+  const k5 = (w(4) & 1) && w(4) >= 0xC0 && w(4) < 0xF000 && img.length <= 0xF000; // UV-K5 / K5(8) / K6: адреси від нуля, до 60 КБ
+  if ((w(0) >>> 24) !== 0x20 || !k5 && (w(4) < 0x08002000 || w(4) >= 0x08020000)) return null;
+  return {img, ver, k5};
 }
 function fwCheck(u) {
   // Незашифрована прошивка Cortex-M починається з таблиці векторів: стек 0x20xxxxxx, адреса старту — непарна, у флеші.
@@ -416,7 +417,7 @@ function renderFw(m) {
   $('#fwf').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.bin,application/octet-stream,*/*';
     i.onchange = () => { const f = i.files[0]; if (!f) return; const r = new FileReader();
       r.onload = () => { let u = new Uint8Array(r.result), nm = f.name; const pk = fwCheck(u) ? k10Unpack(u) : null;
-        if (pk) { u = pk.img; nm = f.name + ' → розпаковано (K10 ' + (pk.ver || '?') + ')'; }
+        if (pk) { u = pk.img; nm = f.name + ' → розпаковано (' + (pk.k5 ? 'K5 ' : 'K10 ') + (pk.ver || '?') + ')'; }
         const e = fwCheck(u); if (e) { window._fw = null; render(); return alert(e); } window._fw = {name: nm, b: u}; render(); };
       r.readAsArrayBuffer(f); };
     i.click(); };
