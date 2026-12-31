@@ -121,7 +121,7 @@ label{display:block;font-size:13px;color:#8FA3A9;margin:10px 0 4px}
 <script src="areas.js"></script>
 <script src="extras54.js"></script>
 <script src="extras55.js"></script>
-<script src="extras56.js"></script><script src="extras57.js"></script><script src="extras58.js"></script><script src="extras59.js"></script>
+<script src="extras56.js"></script><script src="extras57.js"></script><script src="extras58.js"></script><script src="extras59.js"></script><script src="karina-scr.js"></script><script src="extras60.js"></script>
 <script src="exam.js"></script>
 <script>
 const EMERG={
@@ -447,12 +447,19 @@ function renderRadio(m){$('#title').textContent='Рація Quansheng K1 · K5(8
  bindTx();
  m.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{rmode=b.dataset.rm;localStorage.rmode=rmode;render();});
 }
+// Назви каналів: українські літери, схожі на латинські, у рації зберігаються як латинські
+const UA_ALL='АБВГҐДЕЄЖЗИІЇЙКЛМНОПРСТУФХЦЧШЩЬЮЯабвгґдеєжзиіїйклмнопрстуфхцчшщьюя',UA_S='АВЕІКМНОРСТХаеіорсух',UA_L='ABEIKMHOPCTXaeiopcyx',UA_T='a b v h g d e ie zh z y i i i k l m n o p r s t u f kh ts ch sh shch - iu ia'.split(' ');
+const nmLat=s=>[...String(s??'')].map(c=>{const i=UA_S.indexOf(c);return i<0?c:UA_L[i];}).join('');
+const nmTr=s=>[...s].map(c=>{const i=UA_ALL.indexOf(c);if(i<0)return c;const t=UA_T[i%33];return t==='-'?'':i<33?t[0].toUpperCase()+t.slice(1):t;}).join('');
+const nmUa=()=>localStorage.uaName==='1',nmOk=s=>[...s.replace(/[’ʼ]/g,"'")].every(c=>/[ -~]/.test(c)||UA_ALL.includes(c));
+/** Назва такою, якою її покаже рація: до 10 знаків, а без української прошивки — латиницею. */
+const nmFit=s=>{s=[...String(s??'').replace(/[’ʼ]/g,"'")].filter(nmOk).join('');return(nmUa()?s:nmTr(s)).slice(0,10).trim();};
 function renderChEdit(m){const n=redit,c=chan(n)||{name:'',rx:145.5,off:0,tone:'',narrow:false,am:false,power:2,scan1:true,scan2:false};
  const reps=all().filter(analog).map(r=>({...r,d:dist(me,r)})).sort((a,b)=>a.d-b.d);
  m.innerHTML=`<div class="form"><h2 style="margin:4px 0">Канал ${n}${chan(n)?'':' (новий)'}</h2>
  ${chan(n)?`<div style="display:flex;gap:10px;margin:6px 0"><button class="btn" id="eup" ${n<=1?'disabled':''}>⬆ Вище (у ${n-1})</button><button class="btn" id="edn" ${n>=200?'disabled':''}>⬇ Нижче (у ${n+1})</button></div><div class="muted">Канал міняється місцями з сусіднім, номери комірок не змінюються.</div>`:''}
  <label>Заповнити з бази репітерів</label><select id="eb"><option value="">—</option>${reps.map((r,i)=>`<option value="${i}">${esc(r.call)} ${fmtF(r.rx)} · ${fmtKm(r.d)} км · ${esc(r.city)}</option>`).join('')}</select>
- <label>Назва (до 10 символів, латиниця)</label><input id="en" maxlength="10" value="${esc(c.name)}">
+ <label>Назва (до 10 символів)</label><input id="en" maxlength="10" value="${esc(c.name)}"><div class="muted" id="enh"></div>
  <label>Частота прийому, МГц</label><input id="ef" inputmode="decimal" value="${c.rx}">
  <label>Частота передачі, МГц</label><input id="etf" inputmode="decimal" value="${+(c.rx+(c.off||0)).toFixed(5)}">
  <label>Зсув передачі, МГц (−0.6, −7.6, 0 — симплекс)</label><input id="eo" inputmode="decimal" value="${c.off||0}">
@@ -483,10 +490,10 @@ function renderChEdit(m){const n=redit,c=chan(n)||{name:'',rx:145.5,off:0,tone:'
   if(tr&&!tone)return alert('Невірний субтон');
   if(tone&&!isDcs(tone)&&!CTCSS.includes(+tone))return alert('Нестандартний CTCSS. Допустимі: '+CTCSS.join(', '));
   if(isDcs(tone)&&!DCSC.includes(+tone.slice(1,4)))return alert('Невідомий код DCS');
-  if(/[^ -~]/.test($('#en').value))return alert('Назва лише латиницею, цифрами та знаками');
+  if(!nmOk($('#en').value))return alert('У назві можуть бути лише українські й латинські літери, цифри та знаки');
   const rr=$('#ert').value.trim(),rxtone=normTone(rr);if(rr&&!rxtone)return alert('Невірний субтон прийому');
   if(rxtone&&!isDcs(rxtone)&&!CTCSS.includes(+rxtone))return alert('Нестандартний CTCSS прийому');if(isDcs(rxtone)&&!DCSC.includes(+rxtone.slice(1,4)))return alert('Невідомий код DCS прийому');
-  rchg[n]={name:$('#en').value.trim(),rx,off,tone,narrow:md==='NFM'||md==='NAM',am:md==='AM'||md==='NAM',power:+$('#ep').value,scan1:$('#e1').checked,scan2:$('#e2').checked,txoff:$('#etx').checked,
+  rchg[n]={name:nmFit($('#en').value.trim()),rx,off,tone,narrow:md==='NFM'||md==='NAM',am:md==='AM'||md==='NAM',power:+$('#ep').value,scan1:$('#e1').checked,scan2:$('#e2').checked,txoff:$('#etx').checked,
    rxtone,step:+$('#estp').value,scr:+$('#escr').value,pttid:+$('#epid').value,bclo:$('#ebc').checked,rev:$('#erv').checked,dtmfdec:$('#edd').checked};
   saveR();redit=null;render();};
 }

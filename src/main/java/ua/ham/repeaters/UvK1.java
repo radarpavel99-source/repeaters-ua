@@ -403,7 +403,7 @@ public class UvK1 {
     img[ATTR_BASE + n] = (byte) ((scan ? 0x80 : 0) | (scan2 ? 0x40 : 0) | band(rxMhz));
 
     // назва: 10 символів latin-1, доповнена пробілами, + 6 нулів
-    byte[] nm = name.replaceAll("[^ -~]", "?").getBytes(StandardCharsets.ISO_8859_1);
+    byte[] nm = encName(name, nameMode);
     int na = NAME_BASE + n * 16;
     for (int i = 0; i < 16; i++) img[na + i] = i < 10 ? (i < nm.length ? nm[i] : (byte) ' ') : 0;
   }
@@ -439,6 +439,46 @@ public class UvK1 {
   }
 
   /** Заборона передачі, як duplex "off" у CHIRP: зсув мінус на всю частоту (TX = 0 МГц). */
+  // ---------- Українські назви каналів ----------
+  /** 0 — прошивка без кирилиці, пишемо латиницею; 1 — українська Каріна для K1/K5 V3 і F4HWN; 2 — українська Каріна для K5. */
+  static volatile int nameMode = 0;
+  static final String UA_ALL = "АБВГҐДЕЄЖЗИІЇЙКЛМНОПРСТУФХЦЧШЩЬЮЯабвгґдеєжзиіїйклмнопрстуфхцчшщьюя", UA_SAME = "АВЕІКМНОРСТХаеіорсух", UA_LAT = "ABEIKMHOPCTXaeiopcyx", UA_OWN;
+  static final String[] UA_TR = "a b v h g d e ie zh z y i i i k l m n o p r s t u f kh ts ch sh shch - iu ia".split(" ");
+  static { StringBuilder b = new StringBuilder(); for (char c : UA_ALL.toCharArray()) if (UA_SAME.indexOf(c) < 0) b.append(c); UA_OWN = b.toString(); }
+  static String translit(String s) {
+    StringBuilder b = new StringBuilder();
+    for (char c : s.toCharArray()) {
+      int i = UA_ALL.indexOf(c); if (i < 0) { b.append(c >= ' ' && c <= '~' ? c : c == '’' || c == 'ʼ' ? '\'' : '?'); continue; }
+      String t = UA_TR[i % 33]; if (t.equals("-")) continue;
+      b.append(i < 33 ? Character.toUpperCase(t.charAt(0)) + t.substring(1) : t);
+    }
+    return b.toString();
+  }
+  static byte[] encName(String s, int mode) {
+    if (mode == 0) return translit(s).getBytes(StandardCharsets.ISO_8859_1);
+    byte[] o = new byte[s.length()];
+    for (int i = 0; i < o.length; i++) {
+      char c = s.charAt(i); int w = UA_OWN.indexOf(c), l = UA_SAME.indexOf(c);
+      o[i] = (byte) (w >= 0 ? (mode == 2 ? 0x80 : 0xC0) + w : l >= 0 ? UA_LAT.charAt(l) : c >= ' ' && c <= '~' ? c : c == '’' || c == 'ʼ' ? '\'' : '?');
+    }
+    return o;
+  }
+  /** Літери, однакові на вигляд, прошивка зберігає латинськими. У слові, де є суто українська літера, повертаємо українські. */
+  static String decName(byte[] img, int at) {
+    char[] o = new char[10]; int n = 0; boolean[] own = new boolean[10];
+    for (; n < 10; n++) {
+      int c = img[at + n] & 0xff; if (c == 0 || c == 0xff) break;
+      int w = c >= 0xC0 ? c - 0xC0 : c >= 0x80 ? c - 0x80 : -1; own[n] = w >= 0 && w < UA_OWN.length();
+      o[n] = own[n] ? UA_OWN.charAt(w) : (char) c;
+    }
+    for (int i = 0; i < n; ) {
+      int e = i; boolean ua = false, lat = false;
+      while (e < n && Character.isLetter(o[e])) { ua |= own[e]; lat |= !own[e] && UA_LAT.indexOf(o[e]) < 0; e++; }
+      if (ua && !lat) for (int k = i; k < e; k++) if (!own[k]) o[k] = UA_SAME.charAt(UA_LAT.indexOf(o[k]));
+      i = Math.max(e, i + 1);
+    }
+    return new String(o, 0, n).trim();
+  }
   static void setTxOff(byte[] img, int n) {
     int a = CH_BASE + n * 16;
     img[a + 4] = img[a]; img[a + 5] = img[a + 1]; img[a + 6] = img[a + 2]; img[a + 7] = img[a + 3];

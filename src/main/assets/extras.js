@@ -160,7 +160,7 @@ function renderSets(m) {
   m.querySelectorAll('[data-sdel]').forEach(b => b.onclick = () => { if (confirm('Видалити набір?')) { delete sets[b.dataset.sdel]; saveSets(); render(); } });
   m.querySelectorAll('[data-sap]').forEach(b => b.onclick = () => applySet(sets[b.dataset.sap], $('#sclr').checked));
 }
-const sameCh = (a, b) => a && b && ['name','rx','off','tone','power'].every(k => String(a[k] ?? '') === String(b[k] ?? '')) && ['narrow','am','scan1','scan2','txoff'].every(k => !!a[k] === !!b[k]);
+const sameCh = (a, b) => a && b && nmLat(a.name)===nmLat(b.name) && ['rx','off','tone','power'].every(k => String(a[k] ?? '') === String(b[k] ?? '')) && ['narrow','am','scan1','scan2','txoff'].every(k => !!a[k] === !!b[k]);
 function applySet(list, clear) {
   if (!rch) return alert('Спершу зчитайте канали з рації (Рація → Редактор каналів), щоб застосунок знав, що в ній зараз.');
   const want = {}; list.forEach(c => want[c.n] = c);
@@ -188,7 +188,7 @@ function importChirpCsv(text) {
     const dup = g('Duplex'), offv = parseFloat(g('Offset')) || 0, off = dup === '-' ? -offv : dup === '+' ? offv : 0;
     const tm = g('Tone'), mode = g('Mode');
     const tone = tm === 'Tone' || tm === 'TSQL' ? String(parseFloat(g('rToneFreq'))) : tm === 'DTCS' ? 'D' + g('DtcsCode').padStart(3, '0') + (g('DtcsPolarity')[0] === 'R' ? 'I' : 'N') : '';
-    rchg[n] = {name: g('Name').replace(/[^ -~]/g, '').slice(0, 10), rx, off, tone, narrow: mode === 'NFM' || mode === 'NAM', am: mode === 'AM' || mode === 'NAM', power: 2, scan1: g('Skip') !== 'S', scan2: false};
+    rchg[n] = {name: nmFit(g('Name')), rx, off, tone, narrow: mode === 'NFM' || mode === 'NAM', am: mode === 'AM' || mode === 'NAM', power: 2, scan1: g('Skip') !== 'S', scan2: false};
     cnt.ok++;
   });
   saveR(); render();

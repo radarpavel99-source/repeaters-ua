@@ -1,6 +1,6 @@
 # Українська збірка Karina 02.11 для UV-K5 / K5(8) / K6 (процесор DP32G030). Шрифти, тексти й .data стиснуті LZ, розпаковуються під час запуску.
 import struct,sys,re
-sys.path.insert(0,'.')
+sys.path.insert(0,'..')
 from glyphs import *
 from keystone import Ks,KS_ARCH_ARM,KS_MODE_THUMB
 ks=Ks(KS_ARCH_ARM,KS_MODE_THUMB)
@@ -8,7 +8,7 @@ o=open('k5.bin','rb').read(); d=bytearray(o); assert len(o)==61380
 C0=0x80; own=[c for c in ALL if c not in SAME]; CODE={c:C0+i for i,c in enumerate(own)}; END=C0+len(own); assert END<=0xB1
 def enc(s): return bytes(CODE[c] if c in CODE else ord(SAME.get(c,c)) for c in s)+b'\0'
 def tenc(s): return enc(''.join(c.upper() if c in ALL else c for c in s))
-src=open('patch.py').read(); exec(src[src.index('def cols('):src.index('free=0x12ad0')].replace('0x11427','0xdd0c').replace('0x11d04','0xe4ef').replace('0x111ed','0xdad2').replace('0x10eef','0xd7d4'))
+src=open('../patch.py').read(); exec(src[src.index('def cols('):src.index('free=0x12ad0')].replace('0x11427','0xdd0c').replace('0x11d04','0xe4ef').replace('0x111ed','0xdad2').replace('0x10eef','0xd7d4'))
 RAM0=0x200019a4; R=bytearray()
 def put(b): 
     a=RAM0+len(R); R.extend(b); return a
@@ -170,6 +170,37 @@ dn: pop {{r4,r5,r6,r7,pc}}
 tb: .word {0}'''
 b=asm(DEC.format(0),0x8000); dec=take(len(b),4); tt=take(12*5+4,4)
 b=asm(DEC.format(tt),dec); d[dec:dec+len(b)]=b
+# «Назвати»: стрілки доходять і до українських літер (0x80…), порожні коди пропускаємо; цифра з клавіатури ставить саму цифру
+sb=asm("""adds r0,r0,r4
+uxtb r0,r0
+movs r7,#0x29
+ldrb r7,[r5,r7]
+cmp r7,#33
+bne x
+movs r2,#%d
+adds r0,r1,r4
+cmp r0,#0x7a
+bls x
+cmp r0,#0x80
+bhs x
+movs r0,#0x80
+cmp r4,#1
+beq x
+movs r0,#0x7a
+x: bx lr"""%(END-1),0x8000); at5=take(len(sb),2); d[at5:at5+len(sb)]=sb
+assert bytes(d[0x596:0x59a])==asm('adds r0,r0,r4\nuxtb r0,r0',0x596); d[0x596:0x59a]=asm('bl #%d'%at5,0x596)
+sb=asm("""adds r2,#0x72
+cmp r0,#32
+bhs x
+m: cmp r0,#10
+blo y
+subs r0,#10
+b m
+y: adds r0,#0x30
+str r0,[r4,#0x34]
+x: strb r0,[r2]
+bx lr""",0x8000); at5=take(len(sb),2); d[at5:at5+len(sb)]=sb
+assert bytes(d[0x3fc2:0x3fc2+4])==asm("adds r2,#0x72\nstrb r0,[r2]",0x3fc2); d[0x3fc2:0x3fc2+4]=asm('bl #%d'%at5,0x3fc2)
 # решту ділимо по вільних місцях
 pos=0; R=bytes(R); tot=len(z)
 while pos<len(R):
@@ -186,7 +217,7 @@ assert bytes(d[0x10e:0x112])==asm('bl #0x7a8',0x10e); d[0x10e:0x112]=asm('bl #%d
 assert len(d)<=0xF000; d=bytes(d)
 print('розмір',len(d),'.data %d→%d'%(len(data),len(z)),'шрифти й тексти %d, разом стиснуто %d'%(len(R),tot),'вільно',sum(b-a for a,b in HOLES),'RAM до',hex(RAM0+len(R)),[tuple(map(hex,s)) for s in segs])
 open('k5ua.bin','wb').write(d); open('ram.bin','wb').write(R); open('data.bin','wb').write(data)
-K=bytes(eval(re.search(r'K=bytes\((\[.*?\])\)',open('unp.py').read()).group(1))); pk=open('../../src/main/assets/fw/karina-k5.packed.bin','rb').read()
+K=bytes(eval(re.search(r'K=bytes\((\[.*?\])\)',open('../unp.py').read()).group(1))); pk=open('dl/karina-v1.packed.bin','rb').read()
 ver=bytes(b^K[(0x2000+i)%128] for i,b in enumerate(pk[0x2000:0x2010]))
 exec(src[src.index('def crc('):src.index("ver=bytes(b^K")])
 assert pack(o,ver)==pk; open('karina-k5-ua.packed.bin','wb').write(pack(d,ver)); print('ok',ver)

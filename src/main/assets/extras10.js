@@ -137,7 +137,7 @@ if (typeof CHANGES === 'object') CHANGES['4.5'] = ['Канали: кнопки �
       if (n < 1 || n > 200 || !(rx >= 18 && rx <= 1300)) return;
       const dup = g('Duplex'), ov = parseFloat(g('Offset')) || 0, tm = g('Tone'), mode = g('Mode');
       const tone = tm === 'Tone' || tm === 'TSQL' ? String(parseFloat(g('rToneFreq'))) : tm === 'DTCS' ? 'D' + g('DtcsCode').padStart(3, '0') + (g('DtcsPolarity')[0] === 'R' ? 'I' : 'N') : '';
-      out[n - 1] = {name: g('Name').replace(/[^ -~]/g, '').slice(0, 10), rx, off: dup === '-' ? -ov : dup === '+' ? ov : 0, tone, txoff: dup === 'off',
+      out[n - 1] = {name: nmFit(g('Name')), rx, off: dup === '-' ? -ov : dup === '+' ? ov : 0, tone, txoff: dup === 'off',
         narrow: mode === 'NFM' || mode === 'NAM', am: mode === 'AM' || mode === 'NAM', power: 2, scan1: g('Skip') !== 'S', scan2: false};
     });
     return out;
@@ -496,12 +496,14 @@ if (typeof CHANGES === 'object' && CHANGES['4.9']) CHANGES['4.9'].push('Спек
     {f: 'fw/k1.stock.v7.03.01.bin', n: '🏭 Заводська UV-K1 v7.03.01', d: 'оригінальна прошивка Quansheng — повернення «як з коробки»', ver: '7.03.01', sn: 'Stock'},
     {f: 'fw/k1.stock.v7.02.02.bin', n: '🏭 Заводська UV-K1 v7.02.02', d: 'попередня оригінальна версія', ver: '7.02.02', sn: 'Stock'},
     {f: 'fw/f4hwn.fusion.v7.0.0.bin', n: 'F4HWN Fusion v7.0.0', d: 'з екраном і спектром на телефоні, мультизавантаження', ver: 'v7.0.0', sn: 'Fusion'},
+    {f: 'fw/f4hwn.fusion.v8.0.0-ua.bin', n: 'F4HWN Fusion v8.0.0 українською', d: 'те саме з українським меню й назвами каналів; переклад — PavelRadar. На справжній рації ще не перевірено: спершу збережіть копію калібрування', ver: 'v8.0.0', sn: 'Fusion'},
     {f: 'fw/f4hwn.service.v7.0.0.bin', n: 'F4HWN Service v7.0.0', d: 'сервісна збірка (калібрування, тести)', ver: 'v7.0.0', sn: 'Service'},
     {f: 'fw/ukraine.v1.0.1.bin', n: 'Ukraine v1.0.1', d: 'на основі F4HWN v7.0.0', ver: 'v1.0.1', sn: 'Ukraine'},
     {f: 'fw/karina-k1.packed.bin', n: 'Каріна 22.11 для UV-K1', d: 'шифрований файл — розпаковується автоматично; без мультизавантаження', ver: '22.11', sn: 'Karina'},
-    {f: 'fw/karina-k1-ua.packed.bin', n: 'Каріна 22.11 українською для UV-K1', d: 'та сама Каріна з українським меню; переклад — PavelRadar. На справжній рації ще не перевірено: спершу збережіть копію калібрування', ver: '22.11', sn: 'Karina'},
+    {f: 'fw/karina-k1-ua.packed.bin', n: 'Каріна 22.11 українською для UV-K1', d: 'та сама Каріна з українським меню й назвами каналів; переклад — PavelRadar. На справжній рації ще не перевірено: спершу збережіть копію калібрування', ver: '22.11', sn: 'Karina'},
     {f: 'fw/karina-v3.packed.bin', n: 'Каріна 22.11 (v3, для K5 V3)', d: 'шифрований файл — розпаковується автоматично; без мультизавантаження', ver: '22.11', sn: 'Karina'},
-    {f: 'fw/karina-k5-ua.packed.bin', n: 'Каріна 02.11 українською для UV-K5, K5(8), K6', d: 'та сама Каріна з українським меню; переклад — PavelRadar. На справжній рації ще не перевірено: спершу збережіть копію калібрування', ver: '02.11', sn: 'Karina'},
+    {f: 'fw/karina-v3-ua.packed.bin', n: 'Каріна 22.11 українською (v3, для K5 V3)', d: 'та сама Каріна з українським меню й назвами каналів; переклад — PavelRadar. На справжній рації ще не перевірено: спершу збережіть копію калібрування', ver: '22.11', sn: 'Karina'},
+    {f: 'fw/karina-k5-ua.packed.bin', n: 'Каріна 02.11 українською для UV-K5, K5(8), K6', d: 'та сама Каріна з українським меню й назвами каналів; переклад — PavelRadar. На справжній рації ще не перевірено: спершу збережіть копію калібрування', ver: '02.11', sn: 'Karina'},
     {f: 'fw/karina-k5.packed.bin', n: 'Каріна 02.11 для UV-K5, K5(8), K6', d: 'оригінал англійською, щоб було на що повернутися', ver: '02.11', sn: 'Karina'}];
   const le = (u, o) => (u[o] | u[o + 1] << 8 | u[o + 2] << 16 | u[o + 3] << 24) >>> 0;
   // Пакет F4HWN v7: програма + шрифти/меню + 16 байт трейлера «FWAT»

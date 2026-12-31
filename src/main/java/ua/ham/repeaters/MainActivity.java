@@ -873,8 +873,6 @@ public class MainActivity extends Activity {
       int a = n * 16;
       if ((img[a] & 0xff) == 0xff) continue;
       long f = u32(img, a), o = u32(img, a + 4);
-      StringBuilder nm = new StringBuilder();
-      for (int i = 0; i < 10; i++) { int c = img[UvK1.NAME_BASE + n*16 + i] & 0xff; if (c == 0 || c == 0xff) break; nm.append((char) c); }
       int shift = img[a + 11] & 3;
       boolean txoff = shift == 2 && o == f;
       double off = txoff ? 0 : shift == 2 ? -o / 100000.0 : shift == 1 ? o / 100000.0 : 0;
@@ -884,7 +882,7 @@ public class MainActivity extends Activity {
       else if ((tf == 2 || tf == 3) && tc < UvK1.DCS.length) tone = String.format(java.util.Locale.US, "D%03d%s", UvK1.DCS[tc], tf == 3 ? "I" : "N");
       int attr = img[UvK1.ATTR_BASE + n] & 0xff;
       out.put(new JSONObject().put("n", n + 1).put("rx", f / 100000.0).put("off", off).put("tone", tone).put("txoff", txoff)
-          .put("name", nm.toString().trim()).put("am", (img[a + 11] & 0x10) != 0).put("narrow", (img[a + 12] & 0x02) != 0)
+          .put("name", UvK1.decName(img, UvK1.NAME_BASE + n * 16)).put("am", (img[a + 11] & 0x10) != 0).put("narrow", (img[a + 12] & 0x02) != 0)
           .put("power", (img[a + 12] >> 2) & 3).put("scan1", (attr & 0x80) != 0).put("scan2", (attr & 0x40) != 0)
           .put("rxtone", UvK1.toneName(img[a + 10] & 0x0f, img[a + 8] & 0xff)).put("bclo", (img[a + 12] & 0x10) != 0).put("rev", (img[a + 12] & 0x01) != 0)
           .put("pttid", (img[a + 13] >> 1) & 3).put("dtmfdec", (img[a + 13] & 1) != 0).put("scr", img[a + 15] & 0xff).put("step", img[a + 14] & 0xff));
@@ -1042,6 +1040,8 @@ public class MainActivity extends Activity {
         appFile = b; runOnUiThread(() -> radio("appput", null, 0, false, 2));
       } catch (Exception e) { msg("Помилка: " + e.getMessage(), true); } }).start();
     }
+    /** Чи показує прошивка рації українські літери в назвах: 0 — ні, 1 — K1 і K5 V3, 2 — K5. */
+    @JavascriptInterface public void radioNames(int mode) { UvK1.nameMode = mode; }
     @JavascriptInterface public void radioCheck() { radio("check", null, 0, false, 2); }
     @JavascriptInterface public String calList() {
       JSONArray a = new JSONArray();
