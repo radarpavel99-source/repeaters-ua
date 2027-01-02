@@ -23,7 +23,8 @@ class AppPool {
   interface Log { void p(String s); }
   static class App { int slot, ver, st; byte[] h; List<Integer> pages; String name() { return str(h, 20); } String version() { return str(h, 36); } }
 
-  final UvK1 r; final Log log; boolean pool; int slots;
+  /** GOGUFW 5 уміє читати місця (0x0760), але формат має старий, окремими місцями. */
+  boolean old; final UvK1 r; final Log log; boolean pool; int slots;
   final TreeMap<Integer, App> apps = new TreeMap<>();
   AppPool(UvK1 r, Log log) { this.r = r; this.log = log; }
 
@@ -81,7 +82,7 @@ class AppPool {
   void scan() throws IOException {
     byte[] f; try { f = ask(0x0730, new byte[]{0}, 1500, 2); } catch (IOException e) { throw new IOException("Ця прошивка не вміє додавати застосунки. Потрібна F4HWN 6.0 або новіша для UV-K1 / K5 V3"); }
     if (f.length < 6 + HDR) throw new IOException("Незрозуміла відповідь рації");
-    try { byte[] a = r.cmd(0x0760, req(0, 0, 4, null), 1200); pool = a.length >= 12 && a[5] == 0; } catch (IOException e) { pool = false; }
+    try { byte[] a = r.cmd(0x0760, req(0, 0, 4, null), 1200); pool = !old && a.length >= 12 && a[5] == 0; } catch (IOException e) { pool = false; }
     apps.clear(); slots = 0;
     for (int s = 0; s < 128; s++) {
       byte[] a = s == 0 ? f : info(s); int t = a[5] & 255; if (t == 1) break; slots = s + 1; byte[] h = Arrays.copyOfRange(a, 6, 6 + HDR);

@@ -193,7 +193,7 @@ public class MainActivity extends Activity {
   }
   volatile byte[] appFile;
   void appOp(UvK1 r, String op, String fw, String json) throws Exception {
-    AppPool p = new AppPool(r, s -> msg(s, false)); p.scan(); String done;
+    AppPool p = new AppPool(r, s -> msg(s, false)); p.old = fw != null && fw.toLowerCase().contains("gogu"); p.scan(); String done;
     if (op.equals("appput")) { byte[] f = appFile; if (f == null) throw new Exception("Файл застосунку не завантажено"); int n = p.install(f); p.scan(); done = "Готово: «" + AppPool.str(f, 20) + "» у місці " + (n + 1) + ". Запуск на рації: F, потім 7."; }
     else if (op.equals("appdel")) { JSONObject o = new JSONObject(json); p.remove(o.getInt("slot"), o.getString("name")); p.scan(); done = "Готово: «" + o.getString("name") + "» видалено."; }
     else done = "У рації застосунків: " + p.apps.size() + ".";
@@ -649,7 +649,7 @@ public class MainActivity extends Activity {
         }
         if (fw == null) throw firstErr;
         msg("Прошивка: " + fw, false);
-        boolean known = fw.matches("^v?(7\\.0[0-9]|[2-5]\\.0[0-9])\\..*") || fw.toLowerCase().matches(".*(autumn|f4hwn|egzumer|fusion|karina|карин).*");
+        boolean known = fw.matches("^v?(7\\.0[0-9]|[2-5]\\.0[0-9])\\..*") || fw.toLowerCase().matches(".*(autumn|f4hwn|gogu|egzumer|fusion|karina|карин).*");
         boolean unkWrite = !known && !op.equals("read") && !op.equals("setread") && !op.equals("rssi") && !op.equals("cal") && !op.equals("check") && !op.equals("applist");
         if (unkWrite) {
           if (!askUnknown(fw)) { msg("Запис скасовано. У рації нічого не змінено.", true); return; }

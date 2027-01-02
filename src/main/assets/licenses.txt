@@ -162,6 +162,7 @@ SOFTWARE.
 Прошивка Каріна 22.11 (autumn1rain/karina-v3-k1) — Apache License 2.0. Файл karina-k1-ua.packed.bin змінено: українські шрифти й тексти меню, набір українських назв каналів, © 2026 PavelRadar; радіочастина без змін.
 Прошивка Каріна 22.11 для K5 V3 (autumn1rain/karina-v3-k1) — Apache License 2.0. Файл karina-v3-ua.packed.bin змінено: українські шрифти й тексти меню, набір українських назв каналів, © 2026 PavelRadar; радіочастина без змін.
 Прошивка F4HWN Fusion v8.0.0 (armel/uv-k1-k5v3-firmware-custom) — Apache License 2.0. Файл f4hwn.fusion.v8.0.0-ua.bin зібрано зі зміненого коду: українські шрифти, тексти й набір назв каналів, © 2026 PavelRadar; радіочастина без змін.
+Прошивка GOGUFW 5.1.0 (Gogu-Qs/GOGUFW-UV-K1-Messenger, на основі F4HWN Fusion 7.0.0, egzumer, Dual Tachyon) — Apache License 2.0. Файли gogufw.v5.1.0-ua.bin, gogu-fmvfo.app, gogu-fmmemory.app, gogu-search.app зібрано зі зміненого коду: українські шрифти, тексти, набір повідомлень і назв каналів, © 2026 PavelRadar; вимкнено сторінку зайнятої пам'яті та запис типових частот після скидання; радіочастина без змін.
 Прошивка Каріна 02.11 для UV-K5 / K5(8) / K6 (autumn1rain/karina-v1) — Apache License 2.0. Файл karina-k5-ua.packed.bin змінено: українські шрифти й тексти меню, стиснення даних, © 2026 PavelRadar; радіочастина без змін.
 
 Версія для ПК містить також:
