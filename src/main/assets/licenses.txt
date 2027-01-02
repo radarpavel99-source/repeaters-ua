@@ -173,6 +173,10 @@ JSON-java (JSON.org) — суспільне надбання, github.com/stleary
 Apache Commons Lang — Apache License 2.0
 Java (Eclipse Temurin / OpenJDK) — GPL 2.0 з винятком Classpath, adoptium.net
 
+Конструктор корпусу для ATS Mini:
+Manifold 4.0.0 (Emmett Lalish та учасники) — Apache License 2.0, github.com/elalish/manifold
+Розміри корпусу й розміщення деталей звірено з відкритим проєктом приймача esp32s3-si4732 (Sunnygold, oshwhub.com); сам корпус накреслено заново, © 2026 PavelRadar.
+
 Онлайн-радіо й ТБ:
 hls.js 1.6.15 (Dailymotion та учасники) — Apache License 2.0, github.com/video-dev/hls.js
 Каталоги: Radio Browser (суспільне надбання), iptv-org (Unlicense)
