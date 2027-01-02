@@ -87,6 +87,9 @@ public:
   }
   int32_t textWidth(const char *s) { return textWidth(s, getFont()); }
   int32_t textWidth(const char *s, const lgfx::IFont *f) { s = uaTr(s); return LGFX_Sprite::textWidth(s, pick(s, f)); }
+  // Паролі й назви мереж показуємо як є
+  size_t drawRaw(const char *s, int32_t x, int32_t y, const lgfx::IFont *f) { return LGFX_Sprite::drawString(s, x, y, pick(s, f)); }
+  int32_t widthRaw(const char *s, const lgfx::IFont *f) { return LGFX_Sprite::textWidth(s, pick(s, f)); }
 #ifdef ARDUINO
   size_t drawString(const String &s, int32_t x, int32_t y) { return drawString(s.c_str(), x, y); }
   size_t drawString(const String &s, int32_t x, int32_t y, const lgfx::IFont *f) { return drawString(s.c_str(), x, y, f); }

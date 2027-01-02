@@ -130,6 +130,8 @@ ed('Web.cpp', [('#include "UaWeb.h"\n', '#include "UaWeb.h"\n#include "UaOnline.
   });
   server.on("/log", HTTP_GET'''), ('static const String webLogPage();', 'static const String webLogPage();\nstatic const String webOnlinePage();'),
     ('static const String webLogPage()\n{', 'static const String webOnlinePage() { return webPage("/online", uaOnline, "Online", {}, {}); }\n\nstatic const String webLogPage()\n{')])
+from wifi import wifi
+wifi(ed)
 # Датчики погоди: верхній рядок екрана й сторінка стану
 for f in ('UaSensors.h', 'UaSensors.cpp'): shutil.copy(H / f, D / f)
 for f in ('Layout-Default.cpp', 'Layout-SMeter.cpp'):

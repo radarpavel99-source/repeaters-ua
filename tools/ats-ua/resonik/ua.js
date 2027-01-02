@@ -8,6 +8,8 @@ if(/^INPUT$/i.test(n.nodeName)&&/^(submit|button)$/i.test(n.type)&&!n.name){var 
 if(!/^(SCRIPT|STYLE|TEXTAREA)$/i.test(n.nodeName))for(var c=n.firstChild;c;c=c.nextSibling)N(c)}
 document.documentElement.lang='uk';document.title=T(document.title);N(document.body);
 new MutationObserver(function(l){l.forEach(function(m){if(m.type=='childList')m.addedNodes.forEach(N);else N(m.target)})}).observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['title','placeholder']});
+document.querySelectorAll('input[name^=wifissid]').forEach(function(i){i.autocapitalize='none';i.setAttribute('autocorrect','off');i.spellcheck=false});
+document.querySelectorAll('input[name^=wifipass]').forEach(function(i){var l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.onchange=function(){i.type=c.checked?'text':'password'};l.style.display='block';l.append(c,' показати пароль');i.after(l)});
 ['confirm','alert'].forEach(function(f){var o=window[f];window[f]=function(s){return o.call(window,T(String(s)))}});
 var X=CanvasRenderingContext2D.prototype,F=X.fillText;X.fillText=function(s){arguments[0]=T(String(s));return F.apply(this,arguments)};
 })();
