@@ -296,3 +296,5 @@ offline => немає зв'язку
 Scanned => Проскановано
 Direct volume => Гучність ручкою без меню
 Online => Радіо й ТБ
+Sensors => Датчики
+none connected => не підключено

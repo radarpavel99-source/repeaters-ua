@@ -130,4 +130,11 @@ ed('Web.cpp', [('#include "UaWeb.h"\n', '#include "UaWeb.h"\n#include "UaOnline.
   });
   server.on("/log", HTTP_GET'''), ('static const String webLogPage();', 'static const String webLogPage();\nstatic const String webOnlinePage();'),
     ('static const String webLogPage()\n{', 'static const String webOnlinePage() { return webPage("/online", uaOnline, "Online", {}, {}); }\n\nstatic const String webLogPage()\n{')])
+# Датчики погоди: верхній рядок екрана й сторінка стану
+for f in ('UaSensors.h', 'UaSensors.cpp'): shutil.copy(H / f, D / f)
+for f in ('Layout-Default.cpp', 'Layout-SMeter.cpp'):
+    ed(f, [('#include "Draw.h"\n', '#include "Draw.h"\n#include "UaSensors.h"\n'), ('  // Draw WiFi icon\n', '  uaSensorsDraw(has_voltage);\n\n  // Draw WiFi icon\n')])
+ed('ats-mini.ino', [('  netInit(wifiModeIdx);\n\n  // Start Bluetooth LE', '  netInit(wifiModeIdx);\n  uaSensorsStart();\n\n  // Start Bluetooth LE'), ('#include <Wire.h>\n', '#include <Wire.h>\n#include "UaSensors.h"\n')])
+ed('PageStatus.h', [('  <TR><TD CLASS="LABEL">Running for', '  <TR><TD CLASS="LABEL">Sensors</TD><TD>{{sens}}</TD></TR>\n  <TR><TD CLASS="LABEL">Running for')])
+ed('Web.cpp', [('#include "UaWeb.h"\n', '#include "UaWeb.h"\n#include "UaSensors.h"\n'), ('  return webPage("/", pageStatus,', '  char sens[160]; if(!uaSensorsText(sens, sizeof(sens), true)) strcpy(sens, "none connected");\n  return webPage("/", pageStatus,'), ('    {"cpu_note", String(cpuNote)},', '    {"cpu_note", String(cpuNote)}, {"sens", String(sens)},')])
 print(len(w), 'рядків,', len(p), 'шаблонів, вебсловник', len(js.encode()), 'Б')
